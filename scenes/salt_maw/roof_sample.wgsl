@@ -13,7 +13,9 @@ fn roof_height(p:vec2f,sec:f32)->f32 {
         if any(cell<vec2i(0)) || any(cell>=vec2i(64,48)) {continue;}
         let a=select(1.-fract(q),fract(q),shift==vec2i(1));
         let j=base*3072u+u32(cell.x+64*cell.y);
-        sum+=a.x*a.y*mix(Roof[j].y,Roof[j+3072u].y,t-f32(base));
+        let before=Roof[j].y+Support[j].x;
+        let after=Roof[j+3072u].y+Support[j+3072u].x;
+        sum+=a.x*a.y*mix(before,after,t-f32(base));
     }
     return sum;
 }

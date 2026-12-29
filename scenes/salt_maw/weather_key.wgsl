@@ -13,7 +13,7 @@
     let cover={{DUST_CONTROLS}}().z;
     let litres={{PARCEL_SIZE}}();
     let quantum=select(0.,max(1.,round(litres*4.096)),litres>0.);
-    let budget=vec4f(cover,quantum,{{MOVING_CUT}}(),0.);
+    let budget=vec4f(cover,quantum,{{MOVING_CUT}}(),{{LIFT_DEPTH}}());
     var same=all(FlightStamp[45]==budget) && FlightStamp[9].y==playing && all(FlightStamp[9].zw==marks) && all(FlightStamp[10]=={{STRUCTURE}}())
         && all(FlightStamp[11]=={{DIVE}}()) && all(FlightStamp[12]==vec4f({{PUSH}}(),{{WEAR}}(),{{DENTITION}}().x,{{CONTACT}}()))
         && all(FlightStamp[13]=={{CONTOUR}}()) && all(FlightStamp[14]=={{FLEX}}())

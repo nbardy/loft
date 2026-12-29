@@ -44,6 +44,7 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
 {{AFTER}}
 @group(1) @binding(7) var<storage,read> Breach:array<vec4f>;
 @group(1) @binding(8) var<storage,read> Roof:array<vec4f>;
+@group(1) @binding(9) var<storage,read> Support:array<vec4f>;
 {{COVER_SAMPLE}}
 {{COVER_TOP}}
 {{SCARP}}

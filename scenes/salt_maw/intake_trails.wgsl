@@ -180,8 +180,11 @@ fn intake_trail(i:u32,t:f32){
     // Reconstruct a short column about its measured first moment.
     // A release from beneath a shelf must begin below the surface.
     let bottom=roof.w-4.2-.5*loss;
-    let a=vec2f(bottom,Roof[j].z);
-    let b=mix(a,vec2f(bottom+loss,roof.z),fraction);
+    let start_support=Support[j];
+    let end_support=Support[j+3072u];
+    let a=vec2f(bottom+start_support.x,select(-start_support.y,Roof[j].z,Roof[j].y>0.));
+    let c=vec2f(bottom+loss+end_support.x,select(-end_support.y,roof.z,roof.y>0.));
+    let b=mix(a,c,fraction);
     var first=released_sand(site,level,seed,born/24.,t,a);
     var last=released_sand(site,level,seed,(born+fraction)/24.,t,b);
     if swept && distance(first.xyz,last.xyz)>.8 {

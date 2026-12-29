@@ -46,30 +46,76 @@ def parcels(issued, cells, counted, stops, flights, litres):
     return results, checks
 
 
-def support(cover, roof):
+def foundation(history, region, strength):
+    """The coarse substrate at the 24 Hz column centres, in metres."""
+    x, z = np.meshgrid((np.arange(64)-31.5)*.72-27, (np.arange(48)-23.5)*.72)
+    a = (x.ravel()-region[0])/region[2]+31.5
+    b = (z.ravel()-region[1])/region[2]+23.5
+    i, j = np.floor(a).astype(int), np.floor(b).astype(int)
+    # Pad by one empty cell at the edge. Anything beyond remains empty.
+    rough = np.pad(history.reshape(313, 48, 64, 2)[:73, ..., 0].astype(float),
+                   ((0, 0), (1, 1), (1, 1)))
+    surface = np.zeros((73, 3072))
+    for dx in (0, 1):
+        for dz in (0, 1):
+            cell = rough[:, (1+j+dz).clip(0, 49), (1+i+dx).clip(0, 65)]
+            surface += cell*(1-abs(a-i-dx))*(1-abs(b-j-dz))
+    half = np.empty((145, 3072))
+    half[::2] = surface
+    half[1::2] = .5*(surface[:-1]+surface[1:])
+    return strength*half
+
+
+def support(cover, roof, moving=None, layer=0., base=None):
     depth = 4.2 + cover[..., 0]
     floor, gap, speed, release = np.moveaxis(roof, -1, 0)
     debit = np.diff(cover[..., 3], axis=0)
     dt = 1 / 24
-    free = dt * (speed[:-1] + .5 * 9.81 * dt)
+    lift = np.zeros_like(gap)
+    report, tests = {}, {}
+    if layer > 0:
+        height, v, pressure, extent = np.moveaxis(moving, -1, 0)
+        lift = height + base
+        v1 = v[:-1] + dt*(pressure[1:]/max(.72, layer)-9.81)
+        step = height[:-1] + .5*dt*(v[:-1]+v1)
+        err_h = np.abs(height[1:]-step.clip(min=0)).max()
+        # A height within rounding tolerance of zero can legitimately
+        # be classed as a landing or as the final instant above ground.
+        err_v = np.abs(v[1:]-np.where(height[1:] > 0, v1, 0)).max()
+        tests.update({
+            'stationary initial substrate': not moving[0].any(),
+            'finite nonnegative height and load': np.isfinite(moving).all()
+                and min(height.min(), pressure.min(), extent.min()) >= 0 and extent.max() <= 1,
+            'heave balances pressure and weight': max(err_h, err_v) < 1.e-5,
+            'no rebound at rest': not v[height == 0].any(),
+        })
+        report.update(peak_lift_m=float(height.max()), peak_rise_mps=float(v.max()),
+                      peak_pressure_per_density=float(pressure.max()),
+                      heave_step_error_m=float(err_h), heave_speed_error_mps=float(err_v))
+    # Measure gravity in world space. A rising substrate consumes
+    # empty space and a descending one may open it without a new cut.
+    drift = np.diff(lift, axis=0)
+    free = dt * (speed[:-1] + .5 * 9.81 * dt) + drift
     close = debit - np.diff(gap, axis=0)
-    # In a continuing free fall, support cannot move faster than gravity
-    # permits. The first new cut can start part way through this tick.
-    continuing = (gap[:-1] > free + .0001) & (gap[1:] > 0)
+    continuing = (gap[:-1] > np.maximum(free, 0.) + .0001) & (gap[1:] > 0)
     error = np.abs(close - free)[continuing].max(initial=0)
     acc = np.abs(np.diff(speed, axis=0) - dt*9.81)[continuing].max(initial=0)
     falling = (gap > .001) & (depth-floor > .001)
-    tests = {
+    tests.update({
         "bounded lower slab": floor.min() >= 0 and (depth - floor).min() > -1.e-5,
-        "nonnegative open depth": gap.min() >= 0 and speed.min() >= 0,
-        "gap growth requires withdrawal": close.min() > -.00001,
+        "nonnegative open depth": gap.min() >= 0,
+        "zero speed when supported": not speed[gap == 0].any(),
+        "gap growth explained by motion or withdrawal":
+            (close - np.where(gap[:-1] > 0, np.minimum(0., free), 0.)).min() > -.00001,
         "continuous fall under gravity": continuing.any() and max(error, acc) < 1.e-5,
         "centroid inside source layer": (
-            release.min() > -.0001 and (release[1:] - depth[:-1] - gap[:-1]).max() < .0001),
+            release.min() > -.0001 and
+            (release[1:] - depth[:-1] - np.where(gap[:-1] > 0,
+                np.maximum(0., gap[:-1]-free), 0.)).max() < .0001),
         "hanging layer clears": falling.any() and not gap[-1].any(),
         "charge coincides with a release": not np.any((debit > .00001) & (release[1:] <= 0)),
-    }
-    report = dict(peak_gap_m=float(gap.max()), peak_falling_speed_mps=float(speed.max()),
+    })
+    report.update(peak_gap_m=float(gap.max()), peak_falling_speed_mps=float(speed.max()),
                   free_fall_error_m=float(error),
                   sustained_falls=int(continuing.sum()),
                   peak_hanging_volume_m3=float((falling*(depth-floor)).sum(axis=1).max()*.72**2),
@@ -93,7 +139,13 @@ def measure(port, live):
                           first["Flights"], live["parcel_l"])
     if live.get("swept_bite", 0) > .5:
         roof = sample("Roof", 4).reshape(145, 3072, 4).astype(float)
-        extra, checked = support(first["Breach"].reshape(145, 3072, 4).astype(float), roof)
+        layer = live.get("lift_depth_m", 0)
+        moving = base = None
+        if layer > 0:
+            moving = sample("Support", 4).reshape(145, 3072, 4).astype(float)
+            base = foundation(first["SandPatch"], sample("FlightStamp", 4)[0], live["drawdown"])
+        extra, checked = support(first["Breach"].reshape(145, 3072, 4).astype(float), roof,
+                                 moving, layer, base)
         info.update(extra)
         tests.update(checked)
 

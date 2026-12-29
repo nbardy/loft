@@ -14,6 +14,7 @@ fn stop_settings()->vec4f {return {{STOPS}}();}
 {{NOISE}}
 @group(1) @binding(5) var<storage,read> Breach:array<vec4f>;
 @group(1) @binding(6) var<storage,read> Roof:array<vec4f>;
+@group(1) @binding(7) var<storage,read> Support:array<vec4f>;
 {{COVER_SAMPLE}}
 {{COVER_TOP}}
 

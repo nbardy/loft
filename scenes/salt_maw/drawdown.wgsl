@@ -7,6 +7,8 @@
 @group(1) @binding(3) var<storage,read> Aperture:array<vec4f>;
 @group(1) @binding(4) var<storage,read_write> Compression:array<vec4f>;
 @group(1) @binding(5) var<storage,read_write> Roof:array<vec4f>;
+@group(1) @binding(6) var<storage,read_write> Support:array<vec4f>;
+{{FOOTPRINT}}
 {{SWEEP}}
 {{PATCH}}
 {{COVER}}
@@ -56,11 +58,13 @@ fn slab_ends(h:f32,first:Exposure,last:Exposure,ceiling:f32,drop:f32)->vec4f {
     return vec4f(a.x,b.x,a.y,b.y);
 }
 struct Receipt { roof:vec4f, take:f32 }
-fn undercut(depth:f32,previous:vec4f,first:Exposure,last:Exposure,strength:f32)->Receipt {
+fn undercut(depth:f32,previous:vec4f,first:Exposure,last:Exposure,strength:f32,lift:f32)->Receipt {
     // Low slab, empty depth, downward velocity, release height above
     // substrate. Contact closes a void inelastically. The substrate is
     // a moving support, so the tests use positions relative to each end.
-    let shift=min(previous.y,DT*(previous.z+4.905*DT));
+    // Once a slab detaches its vertical momentum is in the world
+    // frame. A rising floor spends empty height before lifting the cap.
+    let shift=select(0.,min(previous.y,DT*(previous.z+4.905*DT)+lift),previous.y>0.);
     let gap=max(0.,previous.y-shift);
     let low=min(depth,previous.x);
     let height=gap+depth;
@@ -95,7 +99,7 @@ fn undercut(depth:f32,previous:vec4f,first:Exposure,last:Exposure,strength:f32)-
     var space=total;
     if gap<=0. {
         let dt=DT*(1.-saturate(debit.z/max(1.e-7,debit.x)));
-        down=9.81*dt;
+        down=9.81*dt-lift/DT;
         space=max(0.,total-4.905*dt*dt);
     }
     if space<=0. {down=0.;}
@@ -122,6 +126,7 @@ fn tangent_speed(a:f32,b:f32,c:f32,d:f32,back:u32,fwd:u32)->f32 {
     var level:array<f32,24>;
     var cross_dp:array<vec2f,24>;
     let swept=FlightStamp[45].z>.5;
+    let moving_depth=FlightStamp[45].w;
     for(var m=0u;m<24u;m++){
         let i=lane+128u*m;
         let p=vec2f(-27.,0.)+WIDTH*(vec2f(f32(i%64u),f32(i/64u))-vec2f(31.5,23.5));
@@ -180,7 +185,14 @@ fn tangent_speed(a:f32,b:f32,c:f32,d:f32,back:u32,fwd:u32)->f32 {
             let p=position[m];
             let base=height[m]+strength*sand_patch_sample(p,(f32(t)-.5)*(.5*DT),FlightStamp[0]).x;
             let prior=Roof[j-3072u+i];
-            let surface=base+old.x+prior.y;
+            let load=Support[j+i];
+            let origin=Support[j-3072u+i].xy;
+            var motion=vec2f(0.);
+            if moving_depth>0. {
+                motion=loaded_sheet(origin,load.z,moving_depth,DT);
+                Support[j+i]=vec4f(motion,load.zw);
+            }
+            let surface=base+old.x+prior.y+.5*(origin.x+motion.x);
             let diff=vec3f(p.x,surface,p.y)-lip.xyz;
             let ahead=dot(diff,axis);
             let section=vec2f(dot(diff.xy,transverse),diff.z);
@@ -199,9 +211,12 @@ fn tangent_speed(a:f32,b:f32,c:f32,d:f32,back:u32,fwd:u32)->f32 {
                 let floor_y=height[m]-THICKNESS;
                 let h0=floor_y+strength*sand_patch_sample(p,f32(t-1u)*(.5*DT),FlightStamp[0]).x;
                 let h1=floor_y+strength*sand_patch_sample(p,f32(t)*(.5*DT),FlightStamp[0]).x;
-                let first=Exposure(vec3f(p.x,h0,p.y)-first_lip,first_dir);
-                let last=Exposure(vec3f(p.x,h1,p.y)-last_lip,last_dir);
-                let result=undercut(depth,prior,first,last,strength);
+                let first=Exposure(vec3f(p.x,h0+origin.x,p.y)-first_lip,first_dir);
+                let last=Exposure(vec3f(p.x,h1+motion.x,p.y)-last_lip,last_dir);
+                // The coarse ejecta bed can move too. A free slab does
+                // not inherit that displacement after losing support.
+                let lift=(motion.x-origin.x)+select(0.,h1-h0,moving_depth>0.);
+                let result=undercut(depth,prior,first,last,strength,lift);
                 take=result.take;
                 cavity=result.roof;
             }
@@ -233,13 +248,19 @@ fn tangent_speed(a:f32,b:f32,c:f32,d:f32,back:u32,fwd:u32)->f32 {
             let inside=1.-smoothstep(-width,width,radial);
             let contact=exp(-rim*rim-.069*gap*gap);
             head[i]=pressure*contact-unload*inside*failure*failure;
+            if moving_depth>0. {
+                // Limit lateral stress by the active earth pressure.
+                // Only the signed horizontal part drives face velocity.
+                head[i]=wedge*wedge*(load.z-unload*load.w);
+            }
             // Only compression of the outside edge can launch a sheet
             // here. Unloading material inside the rim is being eaten.
             let lateral=vec2f(transverse.x*section.x,section.y);
             let facing=lateral/max(.45,length(lateral));
             let w=contact*contact*(1.-aperture)*saturate(axis.y*1.6)*saturate(depth/MOBILE);
-            Compression[j+i]=vec4f(facing,surface,w);
-            level[m]=base+cut+cavity.y;
+            let rim_load=saturate(load.z/(9.81*MOBILE))*saturate(depth/MOBILE);
+            Compression[j+i]=vec4f(facing,surface,select(w,rim_load,moving_depth>0.));
+            level[m]=base+cut+cavity.y+motion.x;
             Breach[j+i]=vec4f(cut,0.,0.,old.w+take);
         }
         // Reuse the same workgroup plane for pressure and bed height.

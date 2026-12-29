@@ -14,6 +14,7 @@ struct Ejection { start:vec4f, velocity:vec4f, record:vec4f }
 @group(1) @binding(11) var<storage,read> ToothBounds:array<vec4f>;
 @group(1) @binding(12) var<storage,read_write> ToothHits:array<vec4f>;
 @group(1) @binding(13) var<storage,read> Roof:array<vec4f>;
+@group(1) @binding(14) var<storage,read> Support:array<vec4f>;
 fn plume()->vec4f {return {{PLUME}}();}
 fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
 {{GRID}}

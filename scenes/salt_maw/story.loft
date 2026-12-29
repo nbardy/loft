@@ -93,6 +93,10 @@ fn parcel_size() -> f { select(0.0,parcel_l,action>6.5 && clod_share==0.0) }
 # Swept bite resolves unsupported sand above the moving mouth.
 param swept_bite: f = 0 in 0..1
 fn moving_cut() -> f { select(0.0,1.0,swept_bite>0.5 && drawdown>0.0 && action>6.5) }
+# Effective moving depth in the vertical load balance. A positive
+# depth transmits pressure from both measured contours through the bed.
+param lift_depth_m: f = 0 in 0..4.2
+fn lift_depth() -> f { select(0.0,max(0.72,lift_depth_m),moving_cut()>0.0 && lift_depth_m>0.0) }
 param drawdown: f = 0 in 0..1
 param dust_scatter: f = 0 in 0..1
 fn dust_controls() -> v4 {
@@ -855,7 +859,7 @@ schedule Main {
   table(LandingGrid,row: PrintRow,capacity: 961849)
   table(Flights,row: Ejection,capacity: 147456)
   pass wind_changed reads [FrameUniform,Rigging] writes [FlightStamp] {
-    dispatch("weather_key.wgsl","mark",1,moving_cut: moving_cut,parcel_size: parcel_size,dust_controls: dust_controls,launch_controls: launch_controls,span: tongue_span,bracing: bracing,softness: spread_softness,hook: hook,stroke: stroke,powder: powder,pump: pump,roll: arch_motion,puncture: puncture,capture: capture_layer,intake: intake,stance: planting,sheet: sheet_launch,separation: separation,coating: coating,contact: contact_scale,domain: contact_grid,spill: spill,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,proportions: proportions,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
+    dispatch("weather_key.wgsl","mark",1,lift_depth: lift_depth,moving_cut: moving_cut,parcel_size: parcel_size,dust_controls: dust_controls,launch_controls: launch_controls,span: tongue_span,bracing: bracing,softness: spread_softness,hook: hook,stroke: stroke,powder: powder,pump: pump,roll: arch_motion,puncture: puncture,capture: capture_layer,intake: intake,stance: planting,sheet: sheet_launch,separation: separation,coating: coating,contact: contact_scale,domain: contact_grid,spill: spill,weather: weather,rest: rest_pose,rig: rig,dive: dive,push: push,proportions: proportions,body: body,bands: bands,contour: contour,flex: flex,replacement: replacement,
       stage: stage,valves: valves,form: build_form,character: character,wear: erosion,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,flight: flight,dentition: dentition,mixing: blend_beds,surge: surge,rebound: rebound)
   }
   table(Flanks,row: Setting,capacity: 96)
@@ -1080,6 +1084,7 @@ schedule Main {
   table(GroundFlow,row: Setting,capacity: 961536)
   table(Aperture,row: Setting,capacity: 25666)
   table(Breach,row: Setting,capacity: 445440)
+  table(Support,row: Setting,capacity: 445440)
   table(Roof,row: Setting,capacity: 445440)
   table(Compression,row: Setting,capacity: 445440)
   table(BiteStamp,row: Setting,capacity: 46)
@@ -1125,9 +1130,13 @@ schedule Main {
     pass inner_lip reads [FrameUniform,BiteStamp as FlightStamp,BurrowSpine,SkinTrace] writes [Aperture] {
       dispatch(opening::measure,313)
     }
-    pass loose_cover reads [FrameUniform,BiteStamp as FlightStamp,SandPatch,Aperture] writes [Breach,Compression,Roof] {
+    pass lip_pressure reads [FrameUniform,BiteStamp as FlightStamp,Aperture,SkinTrace,SandPatch] writes [Support] {
+      dispatch("lip_pressure.wgsl","load_rim",145,noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl",
+        scarp: "scarp.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",footprint: "../../stdlib/physics/pressure_footprint.wgsl")
+    }
+    pass loose_cover reads [FrameUniform,BiteStamp as FlightStamp,SandPatch,Aperture] writes [Breach,Compression,Roof,Support] {
       dispatch("drawdown.wgsl","collapse",1,noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl",
-        scarp: "scarp.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",cover: "../../stdlib/physics/granular_cover.wgsl",sweep: "../../stdlib/physics/swept_column.wgsl")
+        scarp: "scarp.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",cover: "../../stdlib/physics/granular_cover.wgsl",sweep: "../../stdlib/physics/swept_column.wgsl",footprint: "../../stdlib/physics/pressure_footprint.wgsl")
     }
     pass sense_roof reads [FrameUniform,FlightStamp,Breach] writes [Crossing,BiteLoad] {
       dispatch(bite::respond,5)
@@ -1253,7 +1262,7 @@ schedule Main {
       mass: "cloud_mass.wgsl",clouds: fog_settings)
   }
   table(CrumbMotes,row: Mote,capacity: 141312)
-  pass falling_grit reads [FrameUniform,Flakes,SandHistory,Rain,Breach,SandPatch,Aperture,IntakeIndex,ToothPath,ToothBounds,Roof] writes [DustDensity,Pebbles,CrumbMotes,ToothHits] {
+  pass falling_grit reads [FrameUniform,Flakes,SandHistory,Rain,Breach,SandPatch,Aperture,IntakeIndex,ToothPath,ToothBounds,Roof,Support] writes [DustDensity,Pebbles,CrumbMotes,ToothHits] {
     dispatch("cascade.wgsl","spray",960,moving_cut: moving_cut,integration: integration,plume: plume,outer: outer_box,grid: "voxel.wgsl",clouds: fog_settings,
       mass: "cloud_mass.wgsl",current: current,sample: "../../stdlib/physics/sand_sample.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",
       sieve: "sieve_grains.wgsl",sweep_taper: "../../stdlib/physics/swept_taper.wgsl",fang: fang_length,dentition: dentition,coupling: coupling,
@@ -1281,7 +1290,7 @@ schedule Main {
     dispatch("lut.wgsl","bake_print",562,film: film,stock: "stock.wgsl")
   }
   table(BedCut,row: Concentration,capacity: 49601)
-  pass bend reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,SpringLag,Tension,LateBed,Breach,Roof] writes [Shell] {
+  pass bend reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,SpringLag,Tension,LateBed,Breach,Roof,Support] writes [Shell] {
     dispatch("sculpt.wgsl","sculpt",3269,cover_top: "roof_sample.wgsl",cover_sample: "breach_sample.wgsl",dust_controls: dust_controls,bank_break: bank_fracture,fang: fang_length,throat_growth: succession,fangs: "fangs.wgsl",air_mode: air_mode,roof: roof_depth,scarp: "scarp.wgsl",cliff: cliff,after: "late_sample.wgsl",capture: capture_layer,plant: "spread_lip.wgsl",softness: spread_softness,membrane: "membrane.wgsl",settle: "settle.wgsl",sag: lip_sag,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,feeding: feeding,
       landscape: "landscape.wgsl",country: country,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",fitted: "fitted.wgsl",anatomy: "anatomy.wgsl",sector: "../../stdlib/motion/spread_sector.wgsl",span: tongue_span,bracing: bracing,hook: hook,entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,ovalize: "../../stdlib/motion/ovalize.wgsl",proportions: proportions,body: body,bands: bands,replacement: replacement,contour: contour,
@@ -1380,7 +1389,7 @@ schedule Main {
     dispatch(smooth_grains::along_z,3840)
   }
   table(BankRoll,row: Setting,capacity: 51200)
-  pass lift_at_bank reads [FrameUniform,Shell,AirFrame,FlightStamp,GroundFlow,Breach,Roof,SunMap] writes [BankRoll] {
+  pass lift_at_bank reads [FrameUniform,Shell,AirFrame,FlightStamp,GroundFlow,Breach,Roof,Support,SunMap] writes [BankRoll] {
     dispatch("bank_roll.wgsl","contact_bank",400,cover_top: "roof_sample.wgsl",cover_sample: "breach_sample.wgsl",bed: "ground_height.wgsl",noise: "../../stdlib/noise/value3.wgsl",
       stops: stops,sun: "sun.wgsl",sunlight: "sun_coverage.wgsl")
   }
