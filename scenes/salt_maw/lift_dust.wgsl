@@ -306,9 +306,8 @@ fn bank_crest(p:vec3f,vent:vec4f,receiver:bool,flow:vec4f)->f32 {
     if age<=0. || vent.w>=5.5 || h<= -5. || h>=58. {return 0.;}
     let speed=AirFrame[6].x*flow.z*select(.68,.81,receiver);
     if speed<=.01 {return 0.;}
-    let travel=max(0.,h)/speed;
-    let s=h-speed*age;
-    if s>17.+3.15*AirFrame[13].z || vent.w-travel>3.5 {return 0.;}
+    let height=max(0.,h);
+    let travel=height/speed;
     let root=vec2f(vent.x,0.);
     let wind=.72*AirFrame[7].zw+vec2f(select(1.35,3.75,receiver),0.);
     let xz=p.xz-root-wind*travel;
@@ -316,6 +315,23 @@ fn bank_crest(p:vec3f,vent:vec4f,receiver:bool,flow:vec4f)->f32 {
     let radial=r-8.1-select(.59,.72,receiver)*h;
     if r<2. || abs(radial)>21. {return 0.;}
     let u=xz/r;
+    // Compare the filtered vertical impulse at tick four with a sector
+    // of the moving curtain, all per unit bulk density. Keep the
+    // launch direction's impulse after detachment. Sampling the latest
+    // release instead would make an old crest pulse with every new rib.
+    var lag=0.;
+    if !receiver && AirFrame[17].y>.5 && AirFrame[13].z>0. {
+        let source=clock::frame.eye.w-max(0.,age-4./12.);
+        let impulse=release_at(u,source,false).y;
+        let reference=(6.2831853*8.1/64.)*1.65*speed*speed/12.;
+        let deficit=(reference-impulse)/(reference+impulse);
+        // Approximate the delay as a distance. Start quadratically
+        // as the sector expands. Keep the flight time derivative
+        // above zero even for a high-impulse jet at large height.
+        lag=AirFrame[13].z*.75*deficit*height*height/(height+2.*8.1/.59);
+    }
+    let s=h+lag-speed*age;
+    if s>17.+3.15*AirFrame[13].z || vent.w-travel>3.5 {return 0.;}
     let seed=select(4.8,29.6,receiver);
     let swell=ring::collar_noise(vec3f(1.83*u,seed+.043*s));
     // Leave a split on the inside of the arc where the head passes.
@@ -338,7 +354,7 @@ fn bank_crest(p:vec3f,vent:vec4f,receiver:bool,flow:vec4f)->f32 {
         // A fast outer sheet overtakes the roll. Integrate two
         // transport speeds on the same discharge history. Using only
         // the slow speed samples an empty vent at the crown.
-        let delay=max(0.,h-1.6)/speed;
+        let delay=max(0.,h+lag-1.6)/speed;
         let now=clock::frame.eye.w;
         let slow=release_at(u,now-delay,receiver);
         let fast=release_at(u,now-.675*delay,receiver);

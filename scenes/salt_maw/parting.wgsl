@@ -90,7 +90,8 @@ fn layer(i:u32,k:u32,u:f32,limit:f32)->vec4f {
     let next=max(0.,4.2+Breach[b].x-post.x);
     var h=mix(upper,next,u);
     var top=p.y;
-    var gap=mix(pre.y,post.y,u)+4.905*dt*(DT-dt);
+    let span=mix(pre.y,post.y,u);
+    var gap=span+4.905*dt*(DT-dt);
     var v=pre.z+9.81*dt;
     var born=b;
     var since=dt;
@@ -106,25 +107,29 @@ fn layer(i:u32,k:u32,u:f32,limit:f32)->vec4f {
         born=a;
         since+=DT;
     }else if start>=0. {
-        let span=DT-start;
+        let duration=DT-start;
         let elapsed=dt-start;
-        let opened=post.y+4.905*span*span;
-        gap=max(0.,opened*saturate(elapsed/max(1.e-7,span))-4.905*elapsed*elapsed);
+        let opened=post.y+4.905*duration*duration;
+        gap=max(0.,opened*saturate(elapsed/max(1.e-7,duration))-4.905*elapsed*elapsed);
         v=-speed+9.81*elapsed;
         // The pocket is already missing at separation. Counting it
         // in the cap and in the intake would double its opacity.
         h=mix(max(0.,depth-post.x-opened),next,u);
+    }else{
+        top+=gap-span;
     }
+    // The remaining upper slab cannot exceed the column after
+    // erosion, even when the withdrawing lip consumes only part.
+    h=min(h,max(0.,4.2+mix(Breach[a].x,Breach[b].x,u)));
     // The failed fraction can occupy a range of release strains
     // within one 72 cm cell. Split that mass before interpolation.
     // A strong neighbour can no longer remove an intact column.
     let opening=limit+.08*h;
     let loose=smoothstep(.5*opening,1.5*opening,gap);
     if loose<=0. || h<=0. {return vec4f(0.);}
-    // When a wafer disappears, sculpt has already interpolated the
-    // old void toward zero. Subtract that span only once. The optical
-    // top follows the trajectory of the still falling wafer instead.
-    let span=select(gap,mix(pre.y,post.y,u),born==a);
+    // Subtract the void that sculpt actually added. The free
+    // trajectory sets the optical top and the fracture, but only
+    // the interpolated void is present in the mesh at this time.
     CapFlow[i]=flow(born,p.xz,since);
     return vec4f(h*loose,top,v,loose*(h+span));
 }

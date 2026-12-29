@@ -61,8 +61,9 @@ fn stratum(i:u32,seed:u32)->vec3u {
     // The inverse tent samples xz and u covers [0,1) in depth.
     // Their Jacobian cancels slab thickness even at a torn edge.
     let slab=airborne(q);
-    let level=select(f32(rank),f32(key.z),n==256u);
-    let depth=slab.x*(level+rnd(salt+2u))/f32(n);
+    // Keep a prefix of the same net if the pool fills. Switching
+    // strata at cell 289 moved every existing particle in depth.
+    let depth=slab.x*(f32(key.z)+rnd(salt+2u))/256.;
     let charge=.72*.72*Caps[cell].x/f32(n);
     let t=frame.eye.w;
     let speed=vec2f(cover_sample(site-vec2f(.36,0.),t).y,cover_sample(site-vec2f(0.,.36),t).z);
@@ -87,6 +88,9 @@ fn stratum(i:u32,seed:u32)->vec3u {
     // Transverse expansion exposes more independent material.
     let stretch=1.+age*flow.y/.72;
     let packing=open_area({{BUNDLE}}()/stretch);
-    let visible=charge*packing*shading*min(1.,{{CURRENT}}().w);
+    // The full parcel belongs to the ledger. A newly released
+    // parcel scatters only over the exposed fraction of the shutter.
+    let duty=select(1.,exposure/max(1.e-7,{{CURRENT}}().z),{{CURRENT}}().z>0.);
+    let visible=charge*packing*shading*min(1.,{{CURRENT}}().w)*duty;
     AirGrains[147456u+id.x]=Mote(vec4f(position,visible),vec4f(chord,-charge));
 }

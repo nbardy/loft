@@ -48,13 +48,15 @@ fn bed_clearance(p:vec3f,t:f32)->f32 {
     if r>15. || s<=173. {return 1.;}
     let ray=radial/max(.0001,r);
     let side=cross(base.axis,ray);
-    // Intersect a ray with the 60-sided section. Use the outermost
+    // Intersect a ray with the moving cross section. Use the outermost
     // crossing at a fold. A fixed bore left rings of bed behind the
     // teeth as the liner flared. Keep the cut just inside the flesh.
-    var a=meridian(236u,base.axis,base.p);
+    let detached={{RELEASE}}()>0.;
+    let step=select(4u,2u,detached);
+    var a=meridian(240u-step,base.axis,base.p);
     var prev=dot(a,side);
     var radius=0.;
-    for(var j=0u;j<240u;j+=4u){
+    for(var j=0u;j<240u;j+=step){
         let b=meridian(j,base.axis,base.p);
         let next=dot(b,side);
         if (prev<0.)!=(next<0.) {
@@ -64,6 +66,17 @@ fn bed_clearance(p:vec3f,t:f32)->f32 {
         prev=next;
     }
     let depth=-gap.y;
+    if detached {
+        // The rolled lip narrows to 31 cm. Inset the cut by half
+        // the diagonal of a 72 cm sand cell. At the rim a point
+        // must be inside both the aperture and the moving liner.
+        // Blending the two distances there could cut through a fold.
+        let margin=.72*.70710678;
+        let front=gap.x+margin;
+        let sidewall=r-radius+margin;
+        let bore=mix(max(front,sidewall),sidewall,smoothstep(1.32,3.5,depth));
+        return max(max(margin-depth,bore),174.-s)+14.*(1.-amount);
+    }
     let wall=r-radius-.56;
     let reach=mix(gap.x-.32,wall,smoothstep(.1,1.7,depth));
     return max(max(.13-depth,reach),174.-s)+14.*(1.-amount);
@@ -90,7 +103,7 @@ fn floor_drop(p:vec2f)->f32 {
     if id.x>=49601u {return;}
     let j=150721u+id.x;
     var p=Shell[j].pos.xyz;
-    if {{RELEASE}}()>0. && frame.eye.w>0. && frame.eye.w<6. {
+    if {{RELEASE}}()>0. && frame.eye.w>0. && frame.eye.w<6. && p.x<0. {
         p.y-=floor_drop(p.xz);
         // This invocation owns its bed vertex. meridian only reads
         // the disjoint range of liner vertices in the same buffer.
