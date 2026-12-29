@@ -10,6 +10,7 @@ struct Node { pos:vec4f, uv:vec4f }
 @group(1) @binding(4) var<storage,read> Roof:array<vec4f>;
 @group(1) @binding(5) var<storage,read> Support:array<vec4f>;
 @group(1) @binding(6) var<storage,read> SandPatch:array<vec2f>;
+@group(1) @binding(7) var<storage,read_write> CapFlow:array<vec4f>;
 {{PATCH}}
 var<workgroup> sizes:array<u32,128>;
 
@@ -59,6 +60,30 @@ fn layer(i:u32,k:u32,u:f32,limit:f32)->vec4f {
     return vec4f(h,top,v,limit+.08*h-gap);
 }
 
+// Time since the local support failed. Track both the current
+// and the previous interval when a wafer disappears. Reconstruct
+// the fractional release from its initial relative velocity.
+fn flow(i:u32,k:u32,u:f32)->vec4f {
+    let a=i+3072u*k;
+    var j=a+3072u;
+    if Roof[j].y<=0. {j=a;}
+    while j>=6144u && Roof[j-3072u].y>0. {j-=3072u;}
+    if j<3072u {return vec4f(0.);}
+    let p=bed_point(i);
+    let tick=j/3072u;
+    let d=sand_patch_sample(p.xz,.5*f32(tick)/24.,{{DOMAIN}}()).x
+        -sand_patch_sample(p.xz,.5*f32(tick-1u)/24.,{{DOMAIN}}()).x;
+    let speed=24.*(d+Support[j].x-Support[j-3072u].x);
+    let elapsed=clamp((Roof[j].z+speed)/9.81,0.,1./24.);
+    let age=max(0.,(f32(k)+u-f32(tick))/24.+elapsed);
+    // Bound the separation speed by the available normal impulse,
+    // including the vertical free fall over the first quarter metre.
+    let impulse=length(vec2f(speed,min(2.2,9.81*age)));
+    let slip=vec2f(Breach[j].y+Breach[j-select(0u,1u,i%64u>0u)].y,
+                   Breach[j].z+Breach[j-select(0u,64u,i>=64u)].z);
+    return vec4f(age,min(3.2,impulse),.5*slip);
+}
+
 @compute @workgroup_size(128) fn loosen(@builtin(local_invocation_index) lane:u32) {
     let limit={{RELEASE}}();
     let t=frame.eye.w*24.;
@@ -71,7 +96,11 @@ fn layer(i:u32,k:u32,u:f32,limit:f32)->vec4f {
         let cell=24u*lane+i;
         let cap=layer(cell,u32(t),fract(t),limit);
         Caps[cell]=cap;
-        if cap.x>0. {mask|=1u<<i;}
+        CapFlow[cell]=vec4f(0.);
+        if cap.x>0. {
+            mask|=1u<<i;
+            CapFlow[cell]=flow(cell,u32(t),fract(t));
+        }
     }
     sizes[lane]=countOneBits(mask);
     workgroupBarrier();

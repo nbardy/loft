@@ -1,4 +1,5 @@
 {{RIM_SAMPLE}}
+{{SHADOW}}
 fn lip_visibility(p:vec3f,t:f32)->f32 {
     let gap=rim_distance(p,t);
     let outside=smoothstep(-.42,.34,gap.x)*(1.-smoothstep(-.46,.27,gap.y));
@@ -273,7 +274,12 @@ fn pour(i:u32,row:u32,first:u32,count:u32,t:f32){
         // that of the falling layer. The interior stream then dilates.
         let edge=rim_distance(centre,t);
         let near=1.-smoothstep(.0,2.1,-edge.y);
-        resolved=mix(resolved,.56*(.74+.26*braid),near);
+        let bundle=open_area({{BUNDLE}}());
+        let ribbon=min(.30,bundle)*(.52+.48*braid);
+        resolved=mix(resolved,ribbon,near);
+        // All accepted subcells could cross at the start of a tick.
+        // Optical exposure cannot borrow the rest of its debit.
+        resolved=min(resolved,.30*saturate(24.*t-f32(row)));
     }
     let duty=select(1.,saturate(age/max(span,1.e-7)),span>0.);
     let parcel=.72*.72*loss/f32(lanes);

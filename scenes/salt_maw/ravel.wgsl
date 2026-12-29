@@ -7,7 +7,9 @@ struct Node { pos:vec4f, uv:vec4f }
 @group(1) @binding(4) var<storage,read> Shell:array<Node>;
 @group(1) @binding(5) var<storage,read> Breach:array<vec4f>;
 @group(1) @binding(6) var<storage,read> Aperture:array<vec4f>;
+@group(1) @binding(7) var<storage,read> CapFlow:array<vec4f>;
 {{NOISE}}
+{{SHADOW}}
 {{RIM_SAMPLE}}
 {{COVER_SAMPLE}}
 
@@ -89,14 +91,27 @@ fn stratum(i:u32,seed:u32)->vec3u {
     let charge=.72*.72*Caps[cell].x*width/slab.x;
     let t=frame.eye.w;
     let speed=vec2f(cover_sample(site-vec2f(.36,0.),t).y,cover_sample(site-vec2f(0.,.36),t).z);
-    let v=vec3f(speed.x,-slab.z,speed.y);
-    let position=vec3f(site.x,slab.y-depth,site.y);
+    let flow=CapFlow[cell];
+    let age=flow.x;
+    // Correlated velocities are attached to the release coordinates.
+    // The tangent varies slowly down a falling strand. Interleaving
+    // the two octaves leaves long narrow folds with torn lower edges.
+    let q0=vec3f(site-.5*age*flow.zw,.24*depth);
+    let fibre=vec2f(grain3(q0*1.47),grain3(q0*1.47+vec3f(2.1,5.3,6.5)))-.5;
+    let knot=vec3f(fibre,.37)*1.4+q0*vec3f(3.1,3.1,5.6);
+    let split=vec3f(grain3(knot),grain3(knot+vec3f(7,19,3)),grain3(knot+vec3f(8,6,11)))-.5;
+    let kick=flow.y*vec3f(1.47*fibre.x+.49*split.x,.58*split.y,1.47*fibre.y+.49*split.z);
+    let v=vec3f(speed.x,-slab.z,speed.y)+kick;
+    let position=vec3f(site.x,slab.y-depth,site.y)+age*kick;
     let exposure={{CURRENT}}().z;
     let chord=exposure*(v+vec3f(0.,4.905*exposure,0.));
     // Use the free saltation slots only on a leap. scuff resets them
     // before every exposure. Their mass remains in the roof ledger.
     let here=rim_distance(position,t);
     let shading=1.-smoothstep(.28,1.38,-here.y/max(.5,here.w));
-    let visible=charge*shading*min(1.,{{CURRENT}}().w);
+    // Transverse expansion exposes more independent material.
+    let stretch=1.+age*flow.y/.72;
+    let packing=open_area({{BUNDLE}}()/stretch);
+    let visible=charge*packing*shading*min(1.,{{CURRENT}}().w);
     AirGrains[147456u+id.x]=Mote(vec4f(position,visible),vec4f(chord,-charge));
 }
