@@ -1,3 +1,4 @@
+//@import "../noise/value3.wgsl"
 // Wrapped domains only: integer angular harmonics and a 3D noise cylinder.
 // radius_m is the basal wood radius, independent of sampling height.
 fn cedar_fluted_bark_displacement(angle_rad:f32,height_m:f32,radius_m:f32,seed:u32)->vec2f {
@@ -45,4 +46,38 @@ fn deciduous_bark_relief(angle_rad:f32,height_m:f32,radius_m:f32,seed:u32)->vec2
     let lips=smoothstep(.53,.8,grain)*smoothstep(.45,.85,plate);
     let scale=min(1.,r/.21);
     return vec2f(folds+scale*(.019*(plate-.5)+.006*lips+.032*knot),1.-smoothstep(.04,.40,plate));
+}
+
+// Hero redwood, 96 sectors. Both displacement (metres) and cleft mask stop
+// at harmonic 22. Only height drives noise and phase drift: warping the angle
+// with noise or thresholding a seam would reintroduce higher harmonics.
+fn redwood_fluted_bark_displacement(angle_rad:f32,height_m:f32,radius_m:f32,seed:u32)->vec2f {
+    let h=max(0.,height_m);
+    let r=max(0.,radius_m);
+    let a=angle_rad+6.2831853*(rnd(seed+73u)-.5);
+    let phase=6.2831853*rnd(seed+23u);
+    let lobes=5.+floor(3.*rnd(seed+19u));
+    let fold=.5+.5*cos(lobes*a+.35*sin(.6*h+phase));
+    // Approximate fold^2.5 by a quadratic/cubic blend. The uneven shoulder
+    // adds just one angular harmonic: 3*7+1 = 22.
+    let shoulder=.8+.2*cos(a+phase+.24*h);
+    let buttress=r*exp(-h/max(.10,2.10*r))*(.10+.48*fold*fold*(.5+.5*fold)*shoulder);
+
+    let domain=vec3f(9.*rnd(seed+3u),.56*h,9.*rnd(seed+57u));
+    let drift=grain3(domain)-.5;
+    let twist=select(-.04,.04,(seed&1u)!=0u)*h;
+    let plate=10.*(a+twist)+3.6*drift;
+    // Two cuts separate and rejoin with height. Squaring the raised cosine
+    // gives a quartic-flat crown. The local blend costs 2*10+2 harmonics.
+    let fork=2.9*smoothstep(.38,.72,grain3(1.25*domain+3.7));
+    let cut=.5+.5*cos(plate);
+    let split=.5+.5*cos(plate-fork);
+    let weight=.5+.45*cos(2.*a+.24*h+phase);
+    let v_cleft=mix(cut*cut,split*split,weight);
+    let bands=clamp(round(24.*r),10.,16.);
+    let fine=min(22.,round(1.92*bands));
+    let wood=.34*cos(bands*a+.85*h+phase+drift)+.16*cos(fine*a-1.63*h-2.7*drift);
+    let fade=min(1.,r/.29)*(1.-smoothstep(.72,.98,h/17.));
+    let relief=fade*(.045*(.5-v_cleft)+.032*wood-.062*v_cleft);
+    return vec2f(buttress+relief,v_cleft);
 }
