@@ -13,7 +13,10 @@ fn meshRefit(layer:u32,thread:u32,threads:u32) {
             var lo=vec3f(1.e30);
             var hi=vec3f(-1.e30);
             if (a&0x80000000u)!=0u {
-                for(var k=0u;k<b*3u;k++){
+                // Preserve the clip-table address in the leaf, but never use
+                // its tag or row index as a triangle count.
+                let count=select(b,b&255u,(b&0x80000000u)!=0u);
+                for(var k=0u;k<count*3u;k++){
                     let t=(a&0x3fffffffu)+k;
                     let vertex=bvhRow(t).w;
                     let p=bvhPoint(vertex);

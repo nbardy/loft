@@ -1333,7 +1333,7 @@ schedule Main {
   }
   quad_bvh(Shell,"patches.wgsl",1024,trace_options)
   pass clear_passage reads [FrameUniform,BedCut] writes [QuadBvh] {
-    dispatch("clear_passage.wgsl","trim",1024,coupling: coupling,options: trace_options)
+    dispatch("clear_passage.wgsl","trim",128,coupling: coupling,options: trace_options)
   }
   table(ViewFrame,row: Setting,capacity: 6)
   pass compose reads [FrameUniform,Shell,BurrowSpine,AirGrains,CrumbMotes] writes [ViewFrame] {

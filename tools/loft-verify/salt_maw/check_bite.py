@@ -8,6 +8,10 @@ from sweep import warm
 def shallow_crossings(folder):
     with warm(folder, "tools/loft-verify/salt_maw/contact.loft", "32x16") as port:
         hits = read(port, "Contacts", t=0.)
+        clipped = read(port, "Coverage", t=0.).reshape(3, 4)
+    expected = [[2., .25, .125, 0.], [1., .50, .125, 3.], [1., .75, .125, 3.]]
+    if not np.array_equal(clipped, expected):
+        raise AssertionError(f"Partial triangle or shadow mismatch {clipped}")
     # The tapered edge grows at 0.1 m/interval. Project the particle
     # onto its outer normal to predict the side contact independently.
     t,h = hits[4:6]

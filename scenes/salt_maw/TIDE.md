@@ -105,3 +105,11 @@ Use a local plane-parallel slab along the sun. The two measurements are optical 
 Solve both boundaries together with modes decaying inward, eigenvalues ±√(a²−b²). The green mode decays almost as fast as the direct beam. Use the divided difference in that limit. The two-colour additive target fits nonnegative coefficients for the returned RGB. The slab has no lateral transfer between neighbouring columns. It cannot repair a silhouette.
 
 The reference integrator agreed with the modes to 3.6e-6. The matched shot at frame 22 loses the bright gold flecks over the upper jaw. A hard triangular blade survives in the middle. Follow that defect into the surface intersection.
+
+## One cut for the camera and the sun
+
+The rasterizer uses a signed distance interpolated over the triangle. The older indirect-light rays accepted or rejected the entire triangle based on its centre. An all-or-nothing decision at this stage varies with triangulation. A single 36 cm square split diagonally can contribute different shadows on each side of the diagonal.
+
+For every partial eight-triangle leaf, store the three signed distances per triangle in the unused vertex rows of the empty tiles. There are 184,320 free rows and at most 131,072 rows of distances. Tag the count word of the leaf. At a candidate hit use unnormalized barycentric coordinates to test the interpolant before accepting, tightening the depth or returning a shadow. Equality is solid. Refit preserves the address and counts only triangles. Standard leaves retain their original layout.
+
+The test places one triangle at 1 m and a second at 2 m. Three probes at x = 0.25, 0.50 and 0.75 m should respectively find the rear, front and front triangles. Only the last two should block a 1.5 m shadow ray. All six comparisons pass on the device. The full mesh exchange must load the same version of the intersection code as the camera and the probe.

@@ -38,7 +38,13 @@ fn intersectMesh(o:vec3f,d:vec3f,near:f32,far:f32,shadow:bool)->MeshHit {
             }
         }else if !shadow || (node.left&0x40000000u)==0u {
             var tri=node.left&0x3fffffffu;
-            for(var j=0u;j<node.right;j++){
+            // A tagged leaf carries up to 255 triangles and a 23-bit
+            // row address. One extra row per triangle holds its three
+            // signed clip distances (xyz, positive side retained).
+            let clipped=(node.right&0x80000000u)!=0u;
+            let count=select(node.right,node.right&255u,clipped);
+            let masks=(node.right>>8u)&0x7fffffu;
+            for(var j=0u;j<count;j++){
                 let a=bitcast<vec3f>(bvhRow(tri).xyz);
                 let ab=bitcast<vec3f>(bvhRow(tri+1u).xyz)-a;
                 let ac=bitcast<vec3f>(bvhRow(tri+2u).xyz)-a;
@@ -51,8 +57,17 @@ fn intersectMesh(o:vec3f,d:vec3f,near:f32,far:f32,shadow:bool)->MeshHit {
                 let dist=s*dot(ac,h);
                 let den=abs(det);
                 if min(uv.x,uv.y)>=0. && uv.x+uv.y<=den && dist>den*near && dist<den*result.t && den>1.e-20 {
-                    result=MeshHit(dist/den,uv/den,tri);
-                    if shadow {return result;}
+                    var visible=true;
+                    if clipped {
+                        let sd=bitcast<vec3f>(bvhRow(masks+j).xyz);
+                        visible=dot(sd,vec3f(den-uv.x-uv.y,uv))>=0.;
+                    }
+                    // A clipped hit cannot end a shadow ray or shorten
+                    // the search for an opaque surface behind it.
+                    if visible {
+                        result=MeshHit(dist/den,uv/den,tri);
+                        if shadow {return result;}
+                    }
                 }
                 tri+=3u;
             }
