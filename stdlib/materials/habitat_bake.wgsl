@@ -242,7 +242,7 @@ fn hp_reduce(kind: u32, cell: vec2i, span: i32) -> HpChannels {
     }
     let inv = 1.0 / f32(span * span);
     let mean = sum * inv;
-    let scale = select(f32(span * span), pow(f32(span), 0.59), kind == 0u || kind == 2u);
+    let scale = select(f32(span * span), pow(f32(span), 0.59), kind <= 2u);
     let slope = hp_m2(delta * inv, scale, k_damp);
     let variance = max(0.0, energy * inv - dot(slope, slope));
     let r4 = clamp(mean.w + 0.5 * variance, HP_MIN_R4, 1.0);

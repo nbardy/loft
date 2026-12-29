@@ -28,13 +28,13 @@ fn ri_contact_ao(xz: vec2f, center: vec2f, radius: vec2f) -> f32 {
     return 1.0 - 0.52 * exp(-t) * (1.0 - smoothstep(2.0, 4.0, t));
 }
 
-// Multiply dry albedo by 1 - 0.58*W once. Only the exposed side has an air coat.
+// Multiply dry albedo by 1 - 0.58*W once. Feather the air coat across the waterline.
 fn ri_wet_shelf(h_above_water: f32, grain: f32, spray: f32, connected: f32) -> vec3f {
     let tide = cw_sat(connected);
     let pore = cw_sat(grain);
     let h_mod = h_above_water + (pore - 0.5) * 0.09;
     let wet = max(cw_sat(spray), tide * (1.0 - smoothstep(0.10, 0.34, h_mod)));
-    let coat = tide * smoothstep(0.0, 0.025, h_above_water) * (1.0 - smoothstep(0.08, 0.22, h_mod));
+    let coat = tide * smoothstep(-0.005, 0.025, h_above_water) * (1.0 - smoothstep(0.08, 0.22, h_mod));
     return vec3f(wet, coat, 0.06 + 0.06*pore);
 }
 
