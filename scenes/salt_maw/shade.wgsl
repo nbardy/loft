@@ -772,7 +772,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     // dependency, freeing slot four for blockers on the posed mesh.
     let key_seed=u32(floor(control.z+.5));
     let seed=select(continuum_hash(key_seed^f.start),key_seed,f.start==0u);
-    let patina={{PATINA}}()*control.x*(1.-tooth);
+    let patina={{PATINA}}().x*control.x*(1.-tooth);
     let substrate=tissue_finish(chart,foot,n,f.tangent,inv,wax,wear,pigment,control.x*(1.-.53*tooth),seed);
     var skin=substrate;
     var growth=vec2f(0.);
@@ -1146,7 +1146,13 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         if film.x>0. || (ch>=47. && ch<=51.) {
             var reflected:ReflectedLight;
             var direct_gloss=vec3f(0.);
-            if coated>0. {
+            // A rough dry dielectric still returns the dune and the
+            // visible sky. A wet patch displaces this interface. Adding
+            // two mirrors on top of the same diffuse exit doubled its rim.
+            let horn=select(0.,{{PATINA}}().y*(1.-coated)*(1.-.89*coating),f.start==0u);
+            let coverage=coated+horn;
+            let share=horn/max(.000001,coverage);
+            if coverage>0. {
                 let ng=cross(dp[0],dp[1]);
                 let geom=normalize(select(ng,-ng,dot(ng,view)<0.));
                 let rot=fract(.754877666*f.clip.x+.569840296*f.clip.y);
@@ -1154,7 +1160,8 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
                 // T08 lipid/water interface estimate for the exposed
                 // enamel. The throat and upper lip keep their own film.
                 let wet=select(0.,{{WET_ENAMEL}}(),f.pos.w<= -3.);
-                let f0=mix(mix(.032,.021,liquid.x),.0301,wet);
+                let wet_f0=mix(mix(.032,.021,liquid.x),.0301,wet);
+                let f0=mix(wet_f0,.042,share);
                 reflected=reflect_mesh(p,geom,N,view,mat.rough,f0,max(1u,u32(round(film.y))),phase);
                 direct_gloss=finite_sun(refl,view,l,tracing.z,mat.rough,f0)*fraction;
             }
@@ -1167,8 +1174,8 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
                 case 51u:{return vec4f(reflected.fraction,1.);}
                 default:{}
             }
-            let layered=substrate_light*(1.-reflected.albedo)+mirror*max(1.,film.x)+direct_gloss+rim;
-            measured=mix(measured,layered,saturate(film.x)*coated);
+            let layered=substrate_light*(1.-reflected.albedo)+mirror*max(1.,film.x)+direct_gloss+rim*(1.-share);
+            measured=mix(measured,layered,saturate(film.x)*coverage);
         }
         let margins=margin_settings();
         if ch==64. {

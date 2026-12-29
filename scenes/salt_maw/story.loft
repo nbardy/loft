@@ -95,6 +95,9 @@ fn launch_controls() -> v4 { [fang_m,clod_share,shell_wear,throat_growth] }
 param plume_roll: f = 0 in 0..1
 param pearl: f = 0 in 0..1
 param patina: f = 0 in 0..1
+# Fraction of exposed horn receiving indirect specular from the sky,
+# sand and self-reflections. The existing wet film stays independent.
+param horn_reflection: f = 0 in 0..1
 # Fraction of cross-grooves that follow a branching muscle fold.
 param oblique: f = 0 in 0..1
 # Fraction of the exposed lip with a dry cuticle and sand residue.
@@ -104,7 +107,7 @@ fn worn_edge() -> f { lip_wear }
 param bank_break: f = 0 in 0..1
 fn bank_fracture() -> f { bank_break }
 fn pearl_light() -> f { pearl }
-fn hide_detail() -> f { patina }
+fn hide_detail() -> v2 { [patina,horn_reflection] }
 # Litres per launch sample on the loose bed. Zero retains the original
 # whole-take stratification, also used for welded clods.
 param parcel_l: f = 0 in 0..64
