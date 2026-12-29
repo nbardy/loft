@@ -3,10 +3,12 @@ use stdlib::materials::continuum_tissue::{continuum_tissue,tissue_inputs}
 
 param specimen: f = 0 in 0..3
 param width_mm: f = 1800 in 12..12000
-param rig: f = 0 in 0..1
+# 0/1 preserve the original soft/raking studies. 2/3 integrate the
+# same pair of rigs over the aperture with the film's rectangle light.
+param rig: f = 0 in 0..3
 param seed: f = 19 in 1..65535
 param detail: f = 1 in 0..1
-# 9 is the linear direct specular lobe, scaled by 1/8.
+# 9 stores bits 31..8 of linear direct GGX luminance in RGB order.
 param channel: f = 0 in 0..9
 # Set chart_m to the station of the selected swatch. The portrait
 # looks across the lip around 10 m and into the palate near 14 m.
@@ -39,7 +41,7 @@ schedule Main {
   continuum_tissue(inputs)
   pass neutral reads [FrameUniform,ContinuumBank,ContinuumStatus] writes [Swapchain] {
     draw("studio.wgsl","screen","specimen_shot",vertices: 3,cull: none,
-      core: "../../stdlib/materials/continuum.wgsl",
+      core: "../../stdlib/materials/continuum.wgsl",area: "../../stdlib/lighting/rectangular_area.wgsl",
       horn: "horn.wgsl",furrow: "../../stdlib/materials/continuum_furrow.wgsl",
       hide: "hide.wgsl",dressing: dressing,
       tissue: "../../stdlib/materials/continuum_tissue.wgsl",

@@ -8,6 +8,7 @@
 {{FURROW}}
 {{HIDE}}
 {{CARDS}}
+{{AREA}}
 @group(1) @binding(0) var<storage,read> ContinuumBank:array<ContinuumRow>;
 @group(1) @binding(1) var<storage,read> ContinuumStatus:array<ContinuumState>;
 fn continuum_load(i:u32)->ContinuumRow {return ContinuumBank[i];}
@@ -31,6 +32,17 @@ fn trace(ro:vec3f,rd:vec3f)->f32 {
     }
     return 3.;
 }
+// The area integrator asks for a blocker before the light. Both test
+// solids are convex, so only the other one can interrupt an outward ray.
+struct Blocker { tri:u32 }
+fn intersectMesh(o:vec3f,d:vec3f,near:f32,far:f32,shadow:bool)->Blocker {
+    let sign_x=select(1.,-1.,o.x>0.);
+    if sign_x*d.x<=0. {return Blocker(0u);}
+    let plane=max(near,-o.x/d.x);
+    if plane>=far {return Blocker(0u);}
+    let t=trace(o+d*plane,d);
+    return Blocker(u32(t<far-plane));
+}
 fn gradient(p:vec3f)->vec3f {
     let e=vec2f(.0001,0);
     return normalize(vec3f(sdf(p+e.xyy)-sdf(p-e.xyy),sdf(p+e.yxy)-sdf(p-e.yxy),sdf(p+e.yyx)-sdf(p-e.yyx)));
@@ -45,7 +57,13 @@ fn swatch(p:vec3f,n:vec3f,v:vec3f,fp:f32)->Tissue {
     let surface={{DRESSING}}();
     let chart=vec2f(dot(p,tangent),p.y)+vec2f(3.11,surface.x);
     let seed=ContinuumStatus[0].seed;
-    let unit=mat2x2f(1.,0.,0.,1.);
+    let t=normalize(tangent-n*dot(tangent,n));
+    let b=cross(t,n);
+    // Chart y goes up while cross(t,n) points down at the centre.
+    // All the surface layers in the finite rig need the same pullback.
+    let inv=mat2x2f(dot(t,tangent),t.y,dot(b,tangent),b.y);
+    var unit=mat2x2f(1.,0.,0.,1.);
+    if settings.z>=1.5 {unit=inv;}
     var skin=tissue_finish(chart,fp,n,tangent,unit,wet,wear,stock,settings.w,seed);
     let outer={{CUTICLE}}();
     if id==0u && outer.x>0. {
@@ -64,11 +82,6 @@ fn swatch(p:vec3f,n:vec3f,v:vec3f,fp:f32)->Tissue {
         skin=membrane.finish;
     }
     if surface.y>0. && id!=3u {
-        // Chart y goes up the card. The material's b=cross(t,n) points
-        // down on the front face. Project both axes onto the two charts.
-        let t=normalize(tangent-n*dot(tangent,n));
-        let b=cross(t,n);
-        let inv=mat2x2f(dot(t,tangent),t.y,dot(b,tangent),b.y);
         let map=SkinMap(chart,inv,fp,fp,inv*fp);
         let finish=dress_mantle(skin,map,n,tangent,v,vec2f(0.),skin.moisture,surface.y,seed);
         skin=finish.skin;
@@ -86,13 +99,20 @@ fn swatch(p:vec3f,n:vec3f,v:vec3f,fp:f32)->Tissue {
     let mask=crust_mask(chart,fp,{{DUST}}(),seed);
     return tissue_crust(skin,chart,fp,n,tangent,unit,mask,seed);
 }
-fn direct(p:vec3f,v:vec3f,mat:Tissue,rake:bool,solid:bool)->vec3f {
+fn direct(p:vec3f,n:vec3f,v:vec3f,mat:Tissue,rake:bool,solid:bool,finite:bool)->vec3f {
     let basis=transpose(continuum_surface_frame(mat.n));
     let specular={{CONTROLS}}().x==9.;
     var radiance=select(sheet_fill(mat.n,rake)*mat.base*.56,vec3f(0.),specular);
     for(var j=0u;j<select(3u,2u,rake);j++){
         let card_light=sheet_card(j,rake,false);
         let l=normalize(card_light.axis);
+        if finite {
+            let t=normalize(cross(vec3f(0,1,0),l));
+            let box=Rectangle(p+l,card_light.extent.x*t,card_light.extent.y*cross(l,t),l,card_light.radiance);
+            let result=rectangular_area(box,p,n,mat.n,v,mat.rough,mat.base,vec3f(.028),select(0u,6u,solid));
+            radiance+=result.glossy+select(result.diffuse,vec3f(0.),specular);
+            continue;
+        }
         if dot(l,mat.n)<=0. {continue;}
         if solid && trace(p+.00035*l,l)<2. {continue;}
         let omega=4.*card_light.extent.x*card_light.extent.y;
@@ -114,7 +134,8 @@ fn direct(p:vec3f,v:vec3f,mat:Tissue,rake:bool,solid:bool)->vec3f {
     let solid=options.y<.5;
     let scale=setting.y*.001;
     let fp=scale/size.x;
-    let rake=setting.z>.5;
+    let finite=setting.z>=1.5;
+    let rake=setting.z>select(.5,2.5,finite);
     if options.x==6. || options.x==7. {
         let fine=options.x>6.5;
         let chart=uv*scale/49.152;
@@ -154,16 +175,24 @@ fn direct(p:vec3f,v:vec3f,mat:Tissue,rake:bool,solid:bool)->vec3f {
             case 2u:{return vec4f(.5+.5*m.n,1);}
             case 3u:{return vec4f(vec3f(m.rough),1);}
             case 4u:{return vec4f(vec3f(m.moisture),1);}
-            case 9u:{return vec4f(.125*direct(p,v,m,rake,solid),1.);}
+            case 9u:{
+                // Dark lobes on the gum often give less than one sRGB code.
+                // Store the sign, exponent and 15 leading mantissa bits.
+                let spec=direct(p,n,v,m,rake,solid,finite);
+                let y=bitcast<u32>(dot(spec,vec3f(.2126,.7152,.0722)));
+                let rgb=vec3f((vec3u(y)>>vec3u(24,16,8))&vec3u(255))/255.;
+                return vec4f(select(rgb/12.92,pow((rgb+.055)/1.055,vec3f(2.4)),rgb>vec3f(.04045)),1.);
+            }
             default:{}
         }
-        sum+=throughput*direct(p,v,m,rake,solid);
+        sum+=throughput*direct(p,n,v,m,rake,solid,finite);
         let ray=reflect(-v,m.n);
         let fresnel=.028+.972*pow(1.-saturate(dot(v,m.n)),5.);
         throughput*=fresnel;
         let t=select(3.,trace(p+.0004*n,ray),solid && dot(ray,n)>0.);
         if t>2. {
-            sum+=throughput*studio_light(ray,m.rough,rake,false);
+            // Finite direct already includes the glossy image of the boxes.
+            sum+=throughput*select(studio_light(ray,m.rough,rake,false),sheet_fill(ray,rake),finite);
             break;
         }
         width=continuum_advance_cone(width,t*scale,fp,m.rough);
