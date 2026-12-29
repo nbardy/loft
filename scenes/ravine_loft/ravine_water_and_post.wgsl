@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
+//@import "ravine_gorge.wgsl"
+
 // One parcel clock for the sheet, reflected veil, foam and expanding rings.
-fn plunge() -> vec3f { return ri_fall_pos(LIP, fall_vel(), ri_fall_tau(LIP.y, .21)); }
 fn discharge(u: f32, birth: f32) -> f32 {
     let streak = cw_value_noise2(vec2f(34.*u, 5.*birth));
     let jet = cw_value_noise2(vec2f(11.*u, 2.5*birth));
     return .25+.75*smoothstep(.19,.79,.59*jet+.41*streak);
 }
-const HAZE_SCALE = .52;
-fn scatter(f:vec2f) -> vec3f { return vec3f(.84,.95,.92)*f.x+vec3f(.16,.015,-.08)*f.y; }
+const HAZE_SCALE = .56;
+fn scatter(f:vec2f) -> vec3f { return vec3f(.92,.95,.88)*f.x+vec3f(.32,.16,-.05)*f.y; }
 fn shaft(p:vec3f) -> vec2f {
     let roof=p.xz+SUN.xz*((8.4-p.y)/SUN.y);
-    let slit=bell((roof.x-1.85)/.98)*bell((roof.y+12.64)/2.52);
-    let rim=bell((roof.x-1.06)/.62)*bell((roof.y+10.4)/1.67);
-    let beam=SOLAR.y*(.32*slit+.15*rim)*smoothstep(.03,1.1,p.y);
-    return beam*vec2f(1.,slit*slit*smoothstep(3.6,7.4,p.y));
+    let slit=bell((roof.x-.55)/1.55)*bell((roof.y+11.8)/3.10);
+    let rim=bell((roof.x-1.35)/.90)*bell((roof.y+10.2)/2.10);
+    let beam=SOLAR.y*(.36*slit+.16*rim)*smoothstep(.03,1.1,p.y);
+    return beam*vec2f(1.,slit*smoothstep(2.4,7.2,p.y));
 }
 
 @compute @workgroup_size(8,8,1) fn wave_cs(@builtin(global_invocation_id) id: vec3u) {
@@ -149,8 +150,8 @@ fn transmitted(c: SrCam, p: vec3f, v: vec3f, n: vec3f, raw: vec4f, depth: f32) -
     let v = unit(c.eye-p);
     let pixel = 2.*dist*c.tan_half_fov/(f32(frame.size.y)*max(.12,v.y));
     let slope = f.grad-bank.yz;
-    let d = max(.001,length(slope));
-    let rim = ri_meniscus_slope(depth/d,pixel)*slope/d;
+    let d = max(.05,length(slope));
+    let rim = ri_meniscus_slope(depth/d,pixel)*smoothstep(0.,.015,depth)*slope/d;
     let grad = f.grad/(1.+34.*pixel*pixel)+rim;
     let normal = unit(vec3f(-grad.x,1,-grad.y));
     let n = unit(normal+v*max(0.,-dot(normal,v)));
@@ -202,9 +203,13 @@ fn transmitted(c: SrCam, p: vec3f, v: vec3f, n: vec3f, raw: vec4f, depth: f32) -
 @vertex fn screen_vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
     return vec4f(2.*vec2f(f32((i<<1u)&2u),f32(i&2u))-1.,0,1);
 }
+fn sky_eval(dir:vec3f) -> vec3f {
+    let sun_c = saturate(dot(dir,SUN));
+    let base = mix(vec3f(.94,.96,.86),vec3f(.66,.82,.95),saturate(dir.y));
+    return base+SOLAR*(.45*pow(sun_c,10.)+.95*pow(sun_c,48.));
+}
 @fragment fn sky_fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-    let dir = rav_ray(rav_camera(),pos.xy/vec2f(frame.size.xy));
-    return vec4f(mix(vec3f(.81,.88,.86),SKY,saturate(dir.y))+SOLAR*.20*pow(saturate(dot(dir,SUN)),24.),0);
+    return vec4f(sky_eval(rav_ray(rav_camera(),pos.xy/vec2f(frame.size.xy))),0.);
 }
 
 struct ResolveTap { rgb: vec3f, dist: f32, medium: f32 }
@@ -238,7 +243,7 @@ fn air_end(dist:f32) -> f32 { return select(28.,min(28.,dist),dist>0.); }
         fog+=tr*weight*(shaft(p)+vec2f(.066+.50*cloud/sigma,0.));
         tr*=1.-weight;
     }
-    // Store cool scatter and its upper-core correction separately from transmittance and range.
+    // Store humid scatter and its sunlit core separately from transmittance and range.
     return vec4f(fog,tr,end);
 }
 

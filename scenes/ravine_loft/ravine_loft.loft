@@ -1,5 +1,6 @@
 use wgsl "../../stdlib/materials/habitat_bake.wgsl" as pg
 use wgsl "../../stdlib/lighting/canopy_bake.wgsl" as gi
+use wgsl "ravine_gi.wgsl" as rav_gi
 use wgsl "ravine_loft.wgsl" as s
 
 param anim: f = 0 in 0..1
@@ -36,6 +37,9 @@ schedule Main {
   pass rest_sites on load writes [Rest as RestOut] {
     dispatch(s::rest_cs, Rest)
   }
+  pass grow_flora on load reads [Rest] writes [Flora as FloraWrite, Instances as InstWrite] {
+    dispatch(s::grow_flora, 289)
+  }
   pass inject on load reads [Rest, Pigment, Relief, Linear] writes [Vox as VoxOut] {
     dispatch(s::inject_cs, Vox)
   }
@@ -43,13 +47,10 @@ schedule Main {
     dispatch(gi::cg_reduce, Coarse)
   }
   pass return_light on load reads [Vox, Coarse] writes [Exitant as ExitantOut] {
-    dispatch(gi::cg_return, Exitant)
+    dispatch(rav_gi::rav_return_cs, Exitant)
   }
   pass gather on load reads [Exitant] writes [Bounce as BounceOut, Opening as OpeningOut] {
     dispatch(gi::cg_gather, Bounce)
-  }
-  pass grow_flora on load reads [Rest] writes [Flora as FloraWrite, Instances as InstWrite] {
-    dispatch(s::grow_flora, 289)
   }
   pass waves writes [Wave as WaveOut] {
     dispatch(s::wave_cs, Wave)

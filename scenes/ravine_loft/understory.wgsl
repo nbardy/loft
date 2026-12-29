@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+//@import "ravine_botany.wgsl"
+
 // Load only. Each organ starts on a triangle or a station shared by both adjoining spans.
 fn culm(i:u32, s:f32) -> RsBranchEnd {
     let k=hash_u(0x40bb0u+i);
@@ -26,7 +28,7 @@ const FORWARD = vec3f(1,0,0);
 fn on_wall(id:u32,z:f32,y:f32) -> Record { return support(id,vec2f((z+19.)/25.4,(y+2.)/14.)); }
 fn cleft(h:vec4f) -> Record {
     let x=LIP.x+select(-1.,1.,h.z>.5)*(.53+1.94*h.x);
-    return support(3u,vec2f((x+6.)/12.,(5.86+4.64*h.y)/rear_height(x)));
+    return support(3u,vec2f((x+6.)/12.,.54+.40*h.y));
 }
 // Two exposed shelves. Wrap the azimuth across the sphere seam before triangle lookup.
 fn shelf_site(i:u32,h:vec4f) -> Record {
@@ -74,7 +76,8 @@ fn place(i:u32) -> PlantInst {
         let tip=(i-944u)%44u;
         root=segment(tip/2u,9u+5u*(tip%2u)+(k%4u)).n.xyz;
         wind=flex(tip/2u); offset=17264u+25u*(k%12u);
-        scale*=select(.72,1.,tip<18u); y=unit(UP-(1.72*h.z-.88)*d);
+        scale*=select(.72,1.,tip<18u)*(1.-.85*canopy_aperture(root));
+        y=unit(UP-(1.72*h.z-.88)*d);
     } else if i>=752u {
         let j=i-752u; offset=16544u+120u*(k%6u);
         if j<44u { root=branch_tip(j); wind=flex(j/2u); }

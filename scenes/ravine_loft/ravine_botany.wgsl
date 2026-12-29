@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// First six pairs close the old wedge. Parents 4, 6 and 9 reach into the raised view.
+//@import "ravine_gorge.wgsl"
+
+// The first nine pairs frame the opening above the falls.
 struct Fork { base:vec3f, joint:vec3f, a:vec3f, b:vec3f }
 fn fork_at(i:u32) -> Fork {
     let parents = array(16u,17u,18u,19u,20u,21u,4u,6u,9u,0u,1u,2u,3u,5u,7u,8u,10u,11u,12u,13u,14u,15u);
@@ -16,8 +18,8 @@ fn fork_at(i:u32) -> Fork {
     var z = -14.5+17.5*(f32(id)+.45*rnd(124u+id))/16.;
     var f:Fork;
     if i<9u {
-        f.a = tips[2u*i];
-        f.b = tips[2u*i+1u];
+        f.a = part_gap_tip(tips[2u*i]);
+        f.b = part_gap_tip(tips[2u*i+1u]);
         let mid = .5*(f.a+f.b);
         z = mid.z;
         y = mid.y-.42;
@@ -66,10 +68,6 @@ fn branch_segment(s:u32) -> Record {
     let foot = select(mix(child,.008,t),.58*r,!lateral && j==8u);
     return Record(vec4f(bend_span(start,end,t,phase),foot),vec4f(bend_span(start,end,t+.2,phase),mix(child,.008,t+.2)));
 }
-fn segment(i:u32,j:u32) -> Record {
-    let k = 86272u+18u*i+j;
-    return Record(pos(k),normal_ao(k));
-}
 fn branch_tip(i:u32) -> vec3f { return segment(i/2u,12u+5u*(i%2u)).n.xyz; }
 fn flex(i:u32) -> f32 { return select(.55,1.,i<9u); }
 fn limb(q:u32,c:vec2f) -> FloraVertex {
@@ -109,19 +107,13 @@ fn plant(pt:RsPoint,root:vec3f,axis:vec3f,organ:u32,key:u32,age:f32,wind:f32,len
     let attr = vec4f(wind,.72+.28*smoothstep(0.,.6,pt.uv.y),len/2.5,width);
     return rs_pack(RsPoint(root+pt.p,pt.n,pt.uv),axis,tag,attr);
 }
-// Preserve the nine sightline-closing forks and their original spray seeds.
+// Keep each spray attached to its fork as the tips move apart.
 fn crown(q:u32,c:vec2f) -> FloraVertex {
     let i = q/250u; let k = q/25u%10u; let key = 4096u+192u*i+12u*k;
     let d = unit(heading(RS_TAU*rnd(100u+i)+2.39996323*f32(k))+UP*(-.88+1.73*rnd(key)));
     let pt = rs_bough(d,unit(cross(UP,d)),.59+.43*rnd(key+1u),key,q%25u,c);
     let stem = q%25u<9u;
     return plant(pt,branch_tip(i),d,select(8u,18u,stem),key,select(.47,8./255.,stem),1.,.38,.24);
-}
-@compute @workgroup_size(64) fn grow_flora(@builtin(global_invocation_id) id:vec3u) {
-    if id.x<4912u { InstWrite[id.x]=place(id.x); }
-    if id.x>=18442u { return; }
-    let corners = array(vec2f(0,0),vec2f(1,0),vec2f(1,1),vec2f(0,1));
-    for(var j=0u;j<4u;j++) { FloraWrite[4u*id.x+j]=grow_pair(id.x,corners[j]); }
 }
 
 struct LeafV {
@@ -179,7 +171,8 @@ fn plant_vertex(i:u32) -> LeafV {
     let vis = rav_vis(i.p,select(n,-n,dot(n,SUN)<0.));
     let fp = hp_footprint(dot(i.p-c.eye,c.fwd),c.tan_half_fov,f32(frame.size.y),dot(n,v));
     let light = GfLight(v,SUN,SOLAR,vis,unit(a.moment),SKY,a.opening,
-                        RS_PI*gorge_light(a,front),RS_PI*gorge_light(b,-front),fp);
+                        RS_PI*(gorge_light(a,front)+sandbar_bounce(i.p,front)),
+                        RS_PI*(gorge_light(b,-front)+sandbar_bounce(i.p,-front)),fp);
     let organ = i.tag&255u; let key = (i.tag>>8u)&65535u; let age = f32(i.tag>>24u)/255.;
     var normal = n; var tint = vec3f(1);
     if organ==14u {
@@ -189,19 +182,25 @@ fn plant_vertex(i:u32) -> LeafV {
     }
     let lit = gf_leaf_light(organ,key,age,i.uv,normal,unit(i.axis),i.attr,light);
     if organ==2u || organ==3u {
-        let gloss=.32*vis*SOLAR*gf_ggx_spec(front,v,SUN,.38,.035);
-        return vec4f(lit.rgb*vec3f(.52,.79,1.39)+gloss,range_m);
+        let leaf_h = rnd(key+6u);
+        let warm = mix(vec3f(.86,1.04,.78),vec3f(1.16,1.05,.74),saturate(.45*leaf_h+.25*age));
+        let vein_rib = 1.-smoothstep(.02,.12,abs(2.*i.uv.x-1.));
+        let rough_leaf = mix(.26,.48,.5*vein_rib+.5*i.uv.y);
+        let gloss = .14*vis*SOLAR*gf_ggx_spec(normal,v,SUN,rough_leaf,.028);
+        return vec4f(lit.rgb*warm+gloss*(1.-.5*vein_rib),range_m);
     }
     if organ==15u {
         let node = 1.-smoothstep(.005,.065,abs(fract(8.*i.uv.y+.5)-.5));
-        tint = mix(vec3f(.84,1.83,.68),vec3f(1.89,2.51,1.54),node);
+        tint = mix(vec3f(.95,1.28,.58),vec3f(1.42,1.65,.95),node);
     }
     if organ==16u { tint=mix(vec3f(1.26,.94,.66),vec3f(2.24,2.31,1.57),rnd(key+3u)); }
     if organ==11u { tint=moss_tint(grain3(3.73*i.p)+.11*i.axis.y); }
     if organ<11u {
         let gold = saturate(.36*rnd(key+6u)+.16*age+vis*abs(dot(n,SUN))*(.24+.38*i.uv.y));
         tint = mix(vec3f(.77,1.,1.03),vec3f(1.37,1.06,.87),gold);
-        if dot(n,v)<0. { tint *= vec3f(1.13,1.03,1.51); }
+        if dot(n,v)<0. { tint *= vec3f(1.26,1.16,.64); }
+        let sss = pow(saturate(dot(-v,SUN)),3.)*vis*(.25+.75*a.opening);
+        tint += vec3f(.65,.72,.16)*sss;
     }
     return vec4f(tint*lit.rgb,range_m);
 }

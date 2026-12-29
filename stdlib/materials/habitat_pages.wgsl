@@ -56,10 +56,10 @@ fn hp_read_biplanar(pigment_tex: texture_2d<f32>, relief_tex: texture_2d<f32>, s
                     footprint_m: f32, slope_scale: f32) -> HpWorldSample {
     let n = wh_safe_norm(n_geo);
     let v = wh_safe_norm(v_dir);
-    let q = (n * n) * (n * n);
-    let w = q - min(q.x, min(q.y, q.z));
-    let tie = smoothstep(0.0, 0.015, max(w.x, max(w.y, w.z)));
-    let weights = mix(vec3f(1.0 / 3.0), w / max(w.x + w.y + w.z, 1e-12), tie);
+    // Continuous triplanar weights keep the third chart through normal ties.
+    let an = abs(n);
+    let w = an * an * sqrt(an);
+    let weights = w / max(w.x + w.y + w.z, 1e-12);
     var pigment = vec4f(0.0);
     var optics = vec2f(0.0);
     var g = vec3f(0.0);
@@ -108,7 +108,7 @@ fn hp_ggx(n: vec3f, v: vec3f, l: vec3f, h: vec3f, rough: f32, f0: f32) -> f32 {
 fn hp_lit(m: HpSample, n_shaded: vec3f, n_geo: vec3f, v: vec3f, l: vec3f, direct_rgb: vec3f,
           indirect_rgb: vec3f, sky_rgb: vec3f, sky_open: f32, wet_shelf: vec3f) -> vec3f {
     let h = wh_safe_norm(v + l);
-    let sun = direct_rgb * step(0.0, dot(n_geo, l));
+    let sun = direct_rgb * smoothstep(-0.04, 0.06, dot(n_geo, l));
     let rho = m.albedo * (1.0 - 0.58 * wh_sat(wet_shelf.x));
     let f0 = mix(0.04, 0.0035, wh_sat(wet_shelf.x));
     let diffuse = rho * ((1.0 - f0) / 3.14159265);
