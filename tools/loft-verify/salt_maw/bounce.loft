@@ -1,0 +1,22 @@
+# A directional sky over an unoccluded receiver has known irradiance
+# A + (2/3) B.n. Check its angular response across the frame seam.
+use stdlib::lighting::mesh_exchange::{VertexLamp,mesh_exchange}
+use stdlib::render::quad_bvh::{MeshWord}
+use wgsl "bounce.wgsl" as probe
+
+param rays: f = 8 in 1..64
+param contrast: f = 1 in 0..1
+fn environment(d:rgb) -> rgb { [0.5,0.5,0.5]+d*(0.375*contrast) }
+fn controls() -> v4 { [1,rays,0,1] }
+
+schedule Main {
+  table(QuadBvh,row: MeshWord,capacity: 1)
+  table(VertexLamps,row: VertexLamp,capacity: 97)
+  pass dome reads [FrameUniform] writes [VertexLamps,QuadBvh] {
+    dispatch(probe::receivers,2)
+  }
+  mesh_exchange(97,environment,controls)
+  pass show reads [FrameUniform,MeshGradient] writes [Swapchain] {
+    draw(probe::screen,probe::preview,vertices: 3,cull: none)
+  }
+}
