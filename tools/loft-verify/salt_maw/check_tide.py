@@ -135,6 +135,37 @@ def support(cover, roof, moving=None, layer=0., base=None):
     return report, tests
 
 
+def packed_edge(plain, cap, available, packed):
+    """A duplicated edge debit can pass the mesh checks if grains pay it too."""
+    xyz = plain.reshape(193, 257, 8)[49:145:2, 25:153:2, :3].astype(float)
+    drop = cap[:, 3].reshape(48, 64).astype(float)
+    y = xyz[..., 1] - drop
+    stock = np.maximum(0., available.astype(float) - cap[:, 0]).reshape(y.shape)
+    # Visit each undirected edge once. The GPU visits both directions
+    # separately, so a one-sided limit would create or destroy volume.
+    edges = [(np.s_[:, :-1], np.s_[:, 1:], .125),
+             (np.s_[:-1, :], np.s_[1:, :], .125),
+             (np.s_[:-1, :-1], np.s_[1:, 1:], .0625),
+             (np.s_[:-1, 1:], np.s_[1:, :-1], .0625)]
+    face = np.zeros_like(y)
+    for a, b, _ in edges:
+        distance = np.linalg.norm((xyz[a]-xyz[b])[..., ::2], axis=-1)
+        height = y[a]-y[b]
+        side = drop[b]-drop[a]
+        face[a] = np.maximum(face[a], np.minimum(side, height-.62*distance))
+        face[b] = np.maximum(face[b], np.minimum(-side, -height-.62*distance))
+    raw = np.minimum(.5*face, stock)
+    room = stock-raw
+    expected = raw.copy()
+    for a, b, weight in edges:
+        t = np.clip(np.maximum(drop[a], drop[b])/(.62*.72), 0., 1.)
+        flux = weight*(1.-t)**2*(1.+2.*t)*np.clip(raw[b]-raw[a], -room[b], room[a])
+        expected[a] += flux
+        expected[b] -= flux
+    actual = packed.reshape(y.shape).astype(float)
+    return float(abs(actual-expected).max()), float(.72**2*abs(actual.sum()-raw.sum()))
+
+
 def suspension(port, live, roof, bed, offset):
     """Detect premature opening, missing floor displacement and inconsistent extinction."""
     from negative import buffer
@@ -154,6 +185,7 @@ def suspension(port, live, roof, bed, offset):
     max_age = max_drop = max_error = peak = packed_peak = total_peak = 0.
     missing = overdraft = buried = below = falling_count = 0
     integral_error = solid_error = local_error = worst = returned = 0.
+    edge_error = edge_volume = 0.
     for frame in (16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 28, 30):
         k = frame+30
         t = (k+.5)*dt
@@ -212,6 +244,9 @@ def suspension(port, live, roof, bed, offset):
         cut = read(port, "BedCut").reshape(193,257).astype(float)
         before = read(port, "Shell").reshape(-1, 8)[mesh]
         plain = read(port, "Shell", t=t, live=live | {"release_gap_m": 0}).reshape(-1, 8)[mesh]
+        point, total = packed_edge(plain, cap, available, toe[:, 0])
+        edge_error = max(edge_error, point)
+        edge_volume = max(edge_volume, total)
         # Integrate the actual triangles on both sides of each diagonal.
         # A correct nodal replay can still lose mass at a change of pitch.
         mesh_pos = before.reshape(193, 257, 8).astype(float)
@@ -286,6 +321,7 @@ def suspension(port, live, roof, bed, offset):
                        float(abs(height.reshape(-1,2)[~inside]).max()))
 
     report = dict(local_overdraft_m=local_error, old_overdraft_m=worst, returned_m3=returned,
+                  edge_error_m=edge_error, edge_volume_error_m3=edge_volume,
                   release_samples=samples, release_age_error_s=max_age, floor_error_m=max_drop,
                   premature_cells=premature, peak_suspended_m3=peak, peak_packed_m3=packed_peak,
                   peak_rendered_m3=total_peak, overdrawn_cells=overdraft, bad_cell_lists=missing,
@@ -298,6 +334,8 @@ def suspension(port, live, roof, bed, offset):
               "each donor listed once": not missing,
               "retained bed": max_drop < 2.e-5,
               "retained solid and air fit local stock": local_error < 2.e-5,
+              "packed bank shares both sides of an edge": edge_error < 2.e-5,
+              "redistribution preserves packed volume": edge_volume < .001,
               "packed grains rest on triangles": not buried,
               "falling grains clear retained triangles": not below and falling_count > 0,
               "integrated mesh displacement": bool(integral_error < .001),

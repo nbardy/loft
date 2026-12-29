@@ -271,11 +271,28 @@ T(i,j) = min(Hᵢ, Wⱼ) + max(0, Wᵢ − Hⱼ)
 
 When the second term is positive, the first is at most Hⱼ, so the total is at most Wᵢ. Otherwise the total is at most Hᵢ. Exchanging i and j gives T(i,j) + T(j,i) = Wᵢ + Wⱼ. The reverse contribution has the same weight and integrated triangle area. Ghost columns carry the original 4.2 m of material with no gap or request. The sums therefore agree across the edge, too. An untouched bed receives exactly zero correction.
 
-In 12 sampled exposures the original reconstruction overdrew a knot by as much as 0.4584 m. The new maximum was 1.91 µm, with at most 1.799 m³ reassigned in a single exposure. The test integrates the actual triangles as well as checking each knot.
+In 12 sampled exposures the original reconstruction overdrew a knot by as much as 0.4584 m. In Foothold the new maximum was 1.91 µm, with at most 1.799 m³ reassigned in a single exposure. The test integrates the actual triangles as well as checking each knot.
 
 ### What happens at a sharp face
 
 In Repose, frame 16, 106 of the 1,024 falling samples began below the retained surface. The worst missed it by 55.6 mm. The test for packed grains had passed. In Foothold the source column is raised just enough to clear the actual triangle while preserving all the vertical separations. After a lateral kick, a grain that ends inside another retained triangle sticks there. The signed aperture still lets it fall through the open bore. This checks endpoints. A fast grain can still cross a thin obstacle between endpoints.
+
+### Why a diagonal line survived
+
+In Foothold, the remaining line in frame 19 lay on the upper left of the hole. A reconstruction of the grazing camera ray put the background almost three metres behind the foreground shelf in adjacent pixels. The signed clearance was positive on both faces. Increasing the number of light samples could never remove that discontinuity.
+
+The steep face was represented by one row of packed granular material. In Talus, share that representation with supported neighbours before building the drawing surface. Let P be the represented thickness, R the remaining unrepresented solid thickness and D the drop from the opening. For each neighbour, update Pᵢ with a contribution
+
+```
+s = 1 − smoothstep(0, 0.62 × 0.72, max(Dᵢ, Dⱼ))
+Δᵢⱼ = wᵢⱼ s clamp(Pⱼ − Pᵢ, −Rⱼ, Rᵢ)
+```
+
+Use the same old values in both directions. The weight is ⅛ across a side and 1/16 across a corner. Swapping the indices reverses the sign. The sum of the eight weights is ¾, so no column spends all its thickness or receives more than its capacity. At a fully supported straight edge one quarter moves to the next row. At frame 19 the central sample went from a single 1.86 m step to 1.39 m followed by 0.46 m. A deeper undercut closes the exchange. The falling layer and its velocity are untouched. This stencil represents the visible breadth of the granular edge. It does not diffuse actual sand back across the hole.
+
+For a before and after test, use a 1920 × 960 centre exposure at frame 19. Follow x = 847 + 0.85(y − 440) for rows 400 to 465. Subtract the mean in the central nine pixels from the mean of two strips 10 to 20 pixels on either side. Search ±24 pixels horizontally so sliding the edge does not count as removing it. The strongest signal went from 10.63 to 3.67 luma codes. At the original trace it fell from 10.03 to 1.38. Across frames 14–30, 38, 45 and 63, the falling buffers were identical and the largest packed-volume difference was 2.39 × 10⁻⁷ m³.
+
+The five-sample film shutter gave 10.72 and 3.68 luma codes on the same test. Across the first 72 film frames, only frames 16–46 changed. At frame 18, the largest change, 1.61% of pixels differed by more than three luma codes. The largest increase in RMS difference between successive frames of a continuous shot was 0.79%. This screen-space measure can flag a discontinuity. It cannot rule out a local flicker.
 
 ### Wind across the unbroken dune
 
@@ -304,3 +321,13 @@ The first full-length negative used scene revision `809a21f2`. The graph passed 
 The second negative used revision `4d05ab0c`. Its 117 scene checks cover an intake of 281.318 m³. Over frames 17, 19, 21, 22, 24, 26 and 28 the verifier found 858 active falling donors and no premature openings. The peak sampled falling and packed volumes were 105.16 and 37.94 m³ respectively. It found no buried packed samples within a 50 µm tolerance. Maximum vertex error was 4.11 µm. Integrating the actual triangles gave a maximum geometric volume error of 2.82 × 10⁻⁵ m³ including the air gap, and a mineral debit discrepancy of 8.01 × 10⁻⁶ m³ against the particle buffer. These compare the rendered surfaces before clipping. All 208,320 occupied voxel comparisons agreed. A separate replay on frames 18, 23 and 28 checked 26,751 lip vertices against their contact histories.
 
 Foothold uses revision `9dc3ea46`. All 123 scene checks passed. Across frames 16 through 24, 26, 28 and 30, the independent replay saw 1,310 active release observations, no premature openings and a maximum age discrepancy of 0.379 µs. All 47,979 falling samples over retained terrain cleared it within 50 µm. Maximum geometric volume error was 4.05 × 10⁻⁵ m³ and mineral debit error was 1.87 × 10⁻⁵ m³. All 319,240 sampled nonempty voxel comparisons agreed between the camera and the sun.
+
+The release uses Talus at `9125558d`. All 123 scene checks passed again. Over the same 12 instants there were 44,675 falling samples over retained triangles and no buried samples. More exposed cells divide the same finite pool of samples. The maximum geometric and mineral volume errors were 3.92 × 10⁻⁵ m³ and 2.19 × 10⁻⁵ m³. All 339,509 sampled occupied voxels agreed.
+
+The last two checks bring the total to 125. Reconstruct the steep edge on the uncut mesh in double precision, visit each of its undirected links once and transfer equal amounts in opposite directions. This catches a double charge that could get past the mesh test if both the grains and the mesh used the same faulty amount. Across the 12 exposures the largest discrepancy was 1.18 µm locally and 7.26 × 10⁻⁶ m³ for total packed volume.
+
+For the release print, only the first 114 frames can run the two changed passes. At simulation time 6 s the graph clears the active list and stops parting the bed. The shutter of frame 114 opens at 6.01713 s. The release uses all 114 fresh frames and six independently rendered witnesses at frames 114, 124, 165, 230, 255 and 347. Each witness matched the Repose source PNG byte for byte. The other 228 frames use that common source. See Frame sources in the gallery for per-frame origins and checksums.
+
+### Large prints
+
+The film is 1920 × 960, 24 fps, 10-bit AV1 with 48 kHz stereo audio. The four prints are new 3072 × 1536 exposures on the same shutter intervals. Frames 23 and 28 use 12 temporal samples each, frame 46 uses 16 and frame 165 uses 10. Increasing the output resolution does not increase the underlying simulation grid. Fine fangs and the wet edge benefit most. The large cloud shapes still come from the same atmospheric field.
