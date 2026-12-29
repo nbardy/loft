@@ -17,7 +17,7 @@ fn shade_skiff(f:Fragment,p:vec3f,n:vec3f,view:vec3f,foot:f32)->vec4f {
     }
     let sun_colour=vec3f(2.97,2.23,1.51);
     let paint=skiff_pigment(f.pos.w,f.uv);
-    let lit=surface_field(f);
+    let lit=surface_field(f).field;
     let sky=lit.sky.rgb+.092*(lit.ground.rgb+lit.body.rgb);
     let visual=abs(dot(view,n));
     let edge=pow(1.-saturate(visual),3.);

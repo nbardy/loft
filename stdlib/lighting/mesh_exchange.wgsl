@@ -1,7 +1,7 @@
 struct VertexLamp { position:vec4f, axis:vec4f, albedo:vec4f, source:vec4f }
 struct FirstField { sky:vec4f, body:vec4f, ground:vec4f }
-@group(1) @binding(1) var<storage,read> VertexLamps:array<VertexLamp>;
-@group(1) @binding(2) var<storage,read> QuadBvh:array<vec4u>;
+@group(1) @binding(2) var<storage,read> VertexLamps:array<VertexLamp>;
+@group(1) @binding(3) var<storage,read> QuadBvh:array<vec4u>;
 fn bvhRow(i:u32)->vec4u {return QuadBvh[i];}
 fn hit_vertices(h:MeshHit)->vec3u {
     return vec3u(bvhRow(h.tri).w,bvhRow(h.tri+1u).w,bvhRow(h.tri+2u).w);

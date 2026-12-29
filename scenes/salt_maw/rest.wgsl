@@ -1,10 +1,16 @@
-struct SkinMap { chart:vec2f, inv:mat2x2f, pitch:f32, minor:f32 }
 // Grid indices are material labels, even when the animal extrudes
 // through the vent. A rolled rim adds distance before the return.
 fn material_address(local:vec2f,mantle:bool)->vec4f {
     if !mantle {
         let pitch=vec2f(.99,.88)/8.;
         return vec4f(local*pitch,pitch);
+    }
+    // The crossing uses a 192 m shaft, plus nine metres of collar.
+    // The early stills used 55+9. Correct position AND the differential
+    // or a mark changes scale and blur at the tangent of the lip.
+    let strata={{SHELL_WEAR}}();
+    if local.y<400. && (strata.y>0. || strata.z>0.) && stage_settings().x>5.5 {
+        return vec4f(.2048*local.x,9.+.5025*(local.y-400.),.2048,.5025);
     }
     let arc=.66*3.14159265/16.;
     let s=-55.+.16*min(400.,local.y)+arc*clamp(local.y-400.,0.,16.)+.16875*max(0.,local.y-416.);
@@ -39,7 +45,7 @@ fn skin_map(f:Fragment,c:Camera,n:vec3f,v:vec3f)->SkinMap {
     let map=dc*dual*mat2x3f(x,y)*scale;
     let big=continuum_major_axis(dot(map[0],map[0]),dot(map[0],map[1]),dot(map[1],map[1]));
     let small=abs(determinant(map))/max(big,1.e-10);
-    return SkinMap(address.xy,inv,big,small);
+    return SkinMap(address.xy,inv,big,small,map);
 }
 fn chart_ramp(q:vec2f)->vec4f {
     let t=fract(q/.049152);

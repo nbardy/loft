@@ -98,7 +98,7 @@ fn build_form() -> v4 { [shoulder,spacing,bias,teeth] }
 fn lens() -> v4 { [yaw,elevation,height,closeup] }
 fn stops() -> v4 { [pan,rise,sun,altitude] }
 fn mode() -> f { channel }
-fn mantle_wear() -> f { 0.0 }
+fn mantle_wear() -> v4 { [0,0,0,0] }
 
 struct Node { pos: v4, uv: v4 }
 target SunMap: depth32f 1536x1536
@@ -109,7 +109,7 @@ schedule Main {
   table(Shell,row: Node,capacity: 150721)
   pass bend reads [FrameUniform,BurrowSpine] writes [Shell] {
     dispatch("shell.wgsl","sculpt",2356,arc: arc,form: build_form,valves: valves,
-      path: "../../stdlib/motion/burrow.wgsl",anatomy: "anatomy.wgsl",sector: "../../stdlib/motion/spread_sector.wgsl",span: tongue_span,bracing: bracing,hook: hook,entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,ovalize: "../../stdlib/motion/ovalize.wgsl",proportions: proportions,body: body,bands: bands,replacement: replacement,contour: contour,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,shell_wear: mantle_wear,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,dentition: dentition)
+      path: "../../stdlib/motion/burrow.wgsl",anatomy: "anatomy.wgsl",sector: "../../stdlib/motion/spread_sector.wgsl",span: tongue_span,bracing: bracing,hook: hook,entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,ovalize: "../../stdlib/motion/ovalize.wgsl",proportions: proportions,body: body,bands: bands,replacement: replacement,contour: contour,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,shell_wear: mantle_wear,rugae: "rugae.wgsl",horn: "horn.wgsl",helix: helix,thread_shape: thread_shape,dentition: dentition)
   }
   pass cast reads [FrameUniform,Shell,BurrowSpine] writes [SunMap] {
     draw("mesh.wgsl","sun_vertex","shadow",vertices: 884736,cull: none,

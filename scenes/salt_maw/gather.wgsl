@@ -3,12 +3,15 @@ struct VertexLamp { position:vec4f, axis:vec4f, albedo:vec4f, source:vec4f }
 struct FirstField { sky:vec4f, body:vec4f, ground:vec4f }
 struct SurfaceLight { sky:vec4f, body:vec4f, ground:vec4f, second:vec4f, through:vec4f, outgoing:vec4f }
 @group(1) @binding(0) var<storage,read_write> SurfaceMap:array<SurfaceLight>;
-@group(1) @binding(1) var<storage,read> VertexLamps:array<VertexLamp>;
-@group(1) @binding(2) var<storage,read> Through:array<vec4f>;
-@group(1) @binding(3) var<storage,read> MeshFirst:array<FirstField>;
-@group(1) @binding(4) var<storage,read> MeshSecond:array<vec4f>;
-@group(1) @binding(5) var<storage,read> SheetBlur:array<vec4f>;
-@group(1) @binding(6) var<storage,read> ArcExposure:array<vec4f>;
+@group(1) @binding(2) var<storage,read> VertexLamps:array<VertexLamp>;
+@group(1) @binding(3) var<storage,read> Through:array<vec4f>;
+@group(1) @binding(4) var<storage,read> MeshFirst:array<FirstField>;
+@group(1) @binding(5) var<storage,read> MeshSecond:array<vec4f>;
+@group(1) @binding(6) var<storage,read> SheetBlur:array<vec4f>;
+@group(1) @binding(7) var<storage,read> ArcExposure:array<vec4f>;
+struct IrradianceSlope { x:vec4f, y:vec4f, z:vec4f }
+@group(1) @binding(1) var<storage,read_write> BounceSlope:array<IrradianceSlope>;
+@group(1) @binding(8) var<storage,read> MeshGradient:array<IrradianceSlope>;
 // Carry available sunlight around a folded edge, including the parts
 // facing away from the eye. Spacing varies with both roll and stretch.
 fn margin_source(i:u32,clear_fraction:f32)->vec2f {
@@ -47,6 +50,7 @@ fn margin_source(i:u32,clear_fraction:f32)->vec2f {
     let i=id.x;
     if {{TRANSPORT}}().x<=0. || i>=220826u {return;}
     if i>=200322u && VertexLamps[i].axis.w==0. {
+        BounceSlope[i]=IrradianceSlope();
         SurfaceMap[i]=SurfaceLight(vec4f(0.),vec4f(0.),vec4f(0.),vec4f(0.),vec4f(0.),vec4f(0.));
         return;
     }
@@ -56,6 +60,7 @@ fn margin_source(i:u32,clear_fraction:f32)->vec2f {
     var wall=vec4f(0);
     var sand=vec4f(0);
     var extra=vec4f(0);
+    var grad=mat3x3f();
     var thin=vec4f(0);
     var rim=0.;
     let lit_arc={{ARC_LAMP}}().x>0. && i<96400u;
@@ -70,6 +75,8 @@ fn margin_source(i:u32,clear_fraction:f32)->vec2f {
             // may move along a fold, but must not blur across the cleft.
             let w=exp(-.43*f32(x*x+y*y)-.51*dot(delta,delta))*cosine*cosine;
             let first=MeshFirst[j];
+            let dr=MeshGradient[j];
+            grad+=mat3x3f(dr.x.xyz,dr.y.xyz,dr.z.xyz)*w;
             sky+=w*first.sky;
             wall+=w*vec4f(first.body.rgb,adj.source.w);
             sand+=w*vec4f(first.ground.rgb,adj.albedo.w);
@@ -107,6 +114,7 @@ fn margin_source(i:u32,clear_fraction:f32)->vec2f {
     // Keep the bounce RGB. The scene has no use for a second hit
     // count after filtering, so in SurfaceLight this lane carries
     // irradiance behind the wet cover (outgoing.w has the full wall).
+    BounceSlope[i]=IrradianceSlope(vec4f(grad[0]*inv,0.),vec4f(grad[1]*inv,0.),vec4f(grad[2]*inv,0.));
     SurfaceMap[i]=SurfaceLight(sky*inv,vec4f(wall.rgb*inv,wall.w),vec4f(sand.rgb*inv,sand.w),
         vec4f(extra.rgb*inv,across.y),passed,vec4f(radiance,across.x));
 }

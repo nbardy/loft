@@ -39,7 +39,15 @@ fn soft_light(f:Fragment)->mat3x4f {
     let b=lamp(first+240u+x)*(1.-fract(u))+lamp(first+240u+y)*fract(u);
     return a+(b-a)*(v-f32(r));
 }
-fn surface_field(f:Fragment)->SurfaceLight {
+struct IrradianceSlope { x:vec4f, y:vec4f, z:vec4f }
+@group(1) @binding(9) var<storage,read> BounceSlope:array<IrradianceSlope>;
+fn receiver_slope(i:u32)->mat3x3f {
+    let g=BounceSlope[i];
+    return mat3x3f(g.x.xyz,g.y.xyz,g.z.xyz);
+}
+struct IncidentLight { field:SurfaceLight, gradient:mat3x3f }
+fn surface_field(f:Fragment)->IncidentLight {
+    var gradient=mat3x3f();
     // Invert the two affine halves of this quad, including the tooth
     // charts. A bilinear filter would spill energy across the diagonal.
     let limit=select(select(vec2u(8,8),vec2u(256,192),f.start==150721u),vec2u(240,576),f.start==0u);
@@ -51,12 +59,18 @@ fn surface_field(f:Fragment)->SurfaceLight {
     let second=h.x+h.y>1.;
     let u=select(h,1.-h,second);
     let v=1.-u.x-u.y;
+    if {{SHELL_WEAR}}().w>0. && f.start==0u {
+        gradient=receiver_slope(select(origin,origin+stride+1u,second))*v
+            +receiver_slope(origin+select(1u,stride,second))*u.x
+            +receiver_slope(origin+select(stride,1u,second))*u.y;
+    }
     let a=SurfaceMap[select(origin,origin+stride+1u,second)];
     let b=SurfaceMap[origin+select(1u,stride,second)];
     let c=SurfaceMap[origin+select(stride,1u,second)];
-    return SurfaceLight(v*a.sky+u.x*b.sky+u.y*c.sky,v*a.body+u.x*b.body+u.y*c.body,
+    let light=SurfaceLight(v*a.sky+u.x*b.sky+u.y*c.sky,v*a.body+u.x*b.body+u.y*c.body,
         v*a.ground+u.x*b.ground+u.y*c.ground,v*a.second+u.x*b.second+u.y*c.second,
         v*a.through+u.x*b.through+u.y*c.through,v*a.outgoing+u.x*b.outgoing+u.y*c.outgoing);
+    return IncidentLight(light,gradient);
 }
 fn returned(a:f32,row:f32)->mat3x4f {
     let uv=vec2f(60.*fract(a/6.2831853),clamp((row-408.)*.25,0.,31.));
@@ -408,12 +422,8 @@ fn bright_seam(x:f32,w:f32,p:f32)->f32 {
     let d=x/width;
     return w*exp(-d*d)/width;
 }
-// Keep the material meridian closed. The other period exceeds the full
-// 64 m back, rolled lip and 27 m lining. xy are derivatives per metre.
-fn mantle_grain(q:vec2f,cells:vec2i,seed:u32)->vec3f {
-    let a=tissue_field(q/vec2f(49.152,98.304),cells*vec2i(1,2),seed);
-    return vec3f(a.xy*vec2f(cells)/49.152,a.z);
-}
+{{FURROW}}
+{{HIDE}}
 struct Patina { finish:Tissue, through:vec3f, film:f32 }
 fn mantle_finish(under:Tissue,map:SkinMap,n:vec3f,along:vec3f,front:vec2f,
                  inner:f32,lip:f32,depth:f32,amount:f32,seed:u32)->Patina {
@@ -617,8 +627,11 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     let attenuation=mix(1.,light_at(p).z,cloud_settings().x)*high_beam(p);
     let tracing=transport();
     var lit:SurfaceLight;
+    var light_gradient=mat3x3f();
     if tracing.x>0. {
-        lit=surface_field(f);
+        let sample_light=surface_field(f);
+        lit=sample_light.field;
+        light_gradient=sample_light.gradient;
         switch u32(round(channel_id())){
             case 23u:{return vec4f(vec3f(lit.ground.w),1.);}
             case 24u:{return vec4f(3.*lit.sky.rgb,1.);}
@@ -871,7 +884,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             skin.base=mix(skin.base,gum*rake,.67*collar);
         }
     }
-    if (ch>=57. && ch<=60.) || ch>=89. {return vec4f(0.,0.,0.,1.);}
+    if (ch>=57. && ch<=60.) || (ch>=89. && ch<=92.) {return vec4f(0.,0.,0.,1.);}
     let treatment=lining_finish()*control.x;
     var glands=vec3f(0.);
     var liquid=vec3f(0.);
@@ -919,6 +932,17 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         liquid.x=max(liquid.x,coat.film);
         tissue_filter=coat.through;
     }
+    let layers={{SHELL_WEAR}}();
+    var shelter=0.;
+    if layers.z>0. && f.start==0u {
+        let detail=dress_mantle(skin,map,n,f.tangent,view,growth,liquid.x,layers.z,seed);
+        skin=detail.skin;
+        tissue_filter*=detail.filter_rgb;
+        liquid.x=detail.film;
+        shelter=detail.shelter;
+        if ch==93. {return vec4f(detail.marks,1.);}
+    }
+    if ch==93. {return vec4f(0.,0.,0.,1.);}
     var coating=0.;
     var mat=skin;
     var binder=vec3f(0.);
@@ -1067,7 +1091,21 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         let area=max(0.,lit.ground.w+fraction*change);
         let direct=vec3f(2.97,2.23,1.51)*area;
         let scatter=(lit.ground.rgb+lit.body.rgb)*saturate(tracing.w)+lit.second.rgb*saturate(tracing.w-1.);
-        let broad=lit.sky.rgb+radiance.z*scatter;
+        var broad=lit.sky.rgb+radiance.z*scatter;
+        if layers.w>0. && f.start==0u {
+            // Angular response of sky + first bounce. The derivative
+            // carries their unscaled sum. Apply the local channel gain
+            // and keep the (already very broad) second bounce fixed.
+            let first=lit.body.rgb+lit.ground.rgb;
+            let arriving=lit.sky.rgb+radiance.z*saturate(tracing.w)*first;
+            let fraction=arriving/max(vec3f(.0001),lit.sky.rgb+first);
+            let shift=light_gradient*(N-n*dot(n,N))*fraction;
+            let change=clamp(shift,-.69*arriving,.95*arriving);
+            let access=1.-.29*shelter*(1.-coating);
+            if ch==94. {return vec4f(.5+.46*change/max(vec3f(.001),arriving),1.);}
+            broad=mix(broad,(broad+change)*access,layers.w);
+        }
+        if ch==94. {return vec4f(.5,.5,.5,1.);}
         let source_path=select(lit.through.rgb,seat.through,covered_gum);
         let coming=control.w*vec3f(2.17,.98,.48)*source_path*texture_response*(1.-.91*coating);
         let rim=vec3f(1.47,.42,.076)*grazing*max(0.,dot(n,l)+.37)*fraction;

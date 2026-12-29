@@ -107,24 +107,7 @@ fn hood_at(a:f32,s:f32,d:f32,roll:f32,settings:vec4f)->Hood {
     return Hood(roof,shelf,crest,shade,pad,cut,seam,line,fall);
 }
 
-// Four properties of growing horn share the same support. Only the
-// circumference wraps. Wrapping s would stamp the same break four times
-// down the back. Use the Continuum integer mixer on all four corners.
-fn horn_stock(turn:f32,row:f32,count:u32)->vec4f {
-    let p=vec2f(fract(turn)*f32(count),row);
-    let x=u32(p.x)%count;
-    let y=bitcast<u32>(i32(floor(row)));
-    let next=(x+1u)%count;
-    var h=vec4u(x,next,x,next)+vec4u(y,y,y+1u,y+1u)*count+vec4u(count*0x9e3779b9u);
-    h=(h^(h>>vec4u(16u)))*0x7feb352du;
-    h=(h^(h>>vec4u(15u)))*0x846ca68bu;
-    h^=h>>vec4u(16u);
-    let f=fract(p);
-    let w=f*f*(3.-2.*f);
-    let lo=mix(unpack4x8unorm(h.x),unpack4x8unorm(h.y),w.x);
-    let hi=mix(unpack4x8unorm(h.z),unpack4x8unorm(h.w),w.x);
-    return 2.*mix(lo,hi,w.y)-1.;
-}
+{{HORN}}
 
 // Metres of relief, exposed crown, phase in turns and blend into the
 // neck. Geometry, Continuum and the grip forecast use the same lands.
@@ -138,7 +121,7 @@ fn screw_ridge(a:f32,s:f32)->vec4f {
     // angles or multiply the start count by the neck taper. Either
     // would leave a vertical step at the back of the animal.
     var ridge=turns+.015*sin(3.*a+.18*s)+.006*cos(7.*a-.42*s);
-    let wear={{SHELL_WEAR}}();
+    let wear={{SHELL_WEAR}}().x;
     let turn=a*.1591549431;
     var bank=vec4f(0.);
     if wear>0. {
@@ -200,7 +183,7 @@ fn growth_front(a:f32,s:f32,settings:vec4f,plating:f32,bands:vec2f)->vec4f {
     var phase=(station+8.5*bands.x*u)/settings.y;
     var pitch=settings.y/(1.+bands.x*(1.-u*u));
     var relief=1.;
-    let wear={{SHELL_WEAR}}();
+    let wear={{SHELL_WEAR}}().x;
     if wear>0. && s< -1.6 {
         // Integrate the change of spacing from the collar. Scaling the
         // accumulated phase there would crowd the first few plates.

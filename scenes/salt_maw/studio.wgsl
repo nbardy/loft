@@ -4,6 +4,9 @@
 {{MINERAL}}
 {{MUCOSA}}
 {{SCUTE}}
+{{HORN}}
+{{FURROW}}
+{{HIDE}}
 {{CARDS}}
 @group(1) @binding(0) var<storage,read> ContinuumBank:array<ContinuumRow>;
 @group(1) @binding(1) var<storage,read> ContinuumStatus:array<ContinuumState>;
@@ -32,14 +35,15 @@ fn gradient(p:vec3f)->vec3f {
     let e=vec2f(.0001,0);
     return normalize(vec3f(sdf(p+e.xyy)-sdf(p-e.xyy),sdf(p+e.yxy)-sdf(p-e.yxy),sdf(p+e.yyx)-sdf(p-e.yyx)));
 }
-fn swatch(p:vec3f,n:vec3f,fp:f32)->Tissue {
+fn swatch(p:vec3f,n:vec3f,v:vec3f,fp:f32)->Tissue {
     let settings={{SETUP}}();
     let id=u32(settings.x);
     let stock=array(vec3f(.214,.107,.05),vec3f(.35,.048,.022),vec3f(.51,.146,.055),vec3f(.47,.245,.109))[id];
     let wet=array(0.,.86,.54,.78)[id];
     let wear=array(.12,0.,.38,.73)[id];
     let tangent=select(vec3f(1,0,0),vec3f(0,0,1),abs(n.x)>.95);
-    let chart=vec2f(dot(p,tangent),p.y)+vec2f(3.11,2.64);
+    let surface={{DRESSING}}();
+    let chart=vec2f(dot(p,tangent),p.y)+vec2f(3.11,surface.x);
     let seed=ContinuumStatus[0].seed;
     let unit=mat2x2f(1.,0.,0.,1.);
     var skin=tissue_finish(chart,fp,n,tangent,unit,wet,wear,stock,settings.w,seed);
@@ -59,6 +63,16 @@ fn swatch(p:vec3f,n:vec3f,fp:f32)->Tissue {
         let membrane=continuum_mucosa(skin,chart,fp,n,tangent,unit,f32(id==1u),f32(id==2u),treatment,seed);
         skin=membrane.finish;
     }
+    if surface.y>0. && id!=3u {
+        // Chart y goes up the card. The material's b=cross(t,n) points
+        // down on the front face. Project both axes onto the two charts.
+        let t=normalize(tangent-n*dot(tangent,n));
+        let b=cross(t,n);
+        let inv=mat2x2f(dot(t,tangent),t.y,dot(b,tangent),b.y);
+        let map=SkinMap(chart,inv,fp,fp,inv*fp);
+        let finish=dress_mantle(skin,map,n,tangent,v,vec2f(0.),skin.moisture,surface.y,seed);
+        skin=finish.skin;
+    }
     let wet_sand={{BINDER}}();
     if wet_sand>=0. {
         let layer=continuum_silt(skin,chart,fp,n,tangent,unit,{{DUST}}(),wet_sand,seed);
@@ -74,14 +88,17 @@ fn swatch(p:vec3f,n:vec3f,fp:f32)->Tissue {
 }
 fn direct(p:vec3f,v:vec3f,mat:Tissue,rake:bool,solid:bool)->vec3f {
     let basis=transpose(continuum_surface_frame(mat.n));
-    var radiance=sheet_fill(mat.n,rake)*mat.base*.56;
+    let specular={{CONTROLS}}().x==9.;
+    var radiance=select(sheet_fill(mat.n,rake)*mat.base*.56,vec3f(0.),specular);
     for(var j=0u;j<select(3u,2u,rake);j++){
         let card_light=sheet_card(j,rake,false);
         let l=normalize(card_light.axis);
         if dot(l,mat.n)<=0. {continue;}
         if solid && trace(p+.00035*l,l)<2. {continue;}
         let omega=4.*card_light.extent.x*card_light.extent.y;
-        let brdf=continuum_fast_far_brdf(basis*v,basis*l,mat.base,max(mat.rough,.42),vec3f(.028));
+        let rough=select(max(mat.rough,.42),mat.rough,{{DRESSING}}().y>0.);
+        var brdf=continuum_fast_far_brdf(basis*v,basis*l,mat.base,rough,vec3f(.028));
+        if specular {brdf=continuum_smooth_ggx_lobe(basis*v,basis*l,mat.rough,vec3f(.028));}
         radiance+=omega*card_light.radiance*brdf*max(0.,dot(mat.n,l));
     }
     return radiance;
@@ -131,12 +148,13 @@ fn direct(p:vec3f,v:vec3f,mat:Tissue,rake:bool,solid:bool)->vec3f {
         n=gradient(p);
     }
     for(var bounce=0;bounce<3;bounce++){
-        let m=swatch(p*scale,n,width/max(.18,dot(n,v)));
+        let m=swatch(p*scale,n,v,width/max(.18,dot(n,v)));
         switch u32(options.x){
             case 1u,8u:{return vec4f(m.base,1);}
             case 2u:{return vec4f(.5+.5*m.n,1);}
             case 3u:{return vec4f(vec3f(m.rough),1);}
             case 4u:{return vec4f(vec3f(m.moisture),1);}
+            case 9u:{return vec4f(.125*direct(p,v,m,rake,solid),1.);}
             default:{}
         }
         sum+=throughput*direct(p,v,m,rake,solid);

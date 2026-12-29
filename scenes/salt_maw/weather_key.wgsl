@@ -14,7 +14,10 @@
     let litres={{PARCEL_SIZE}}();
     let quantum=select(0.,max(1.,round(litres*4.096)),litres>0.);
     let budget=vec4f(cover,quantum,{{MOVING_CUT}}(),{{LIFT_DEPTH}}());
-    var same=all(FlightStamp[45]==budget) && FlightStamp[9].y==playing && all(FlightStamp[9].zw==marks) && all(FlightStamp[10]=={{STRUCTURE}}())
+    // A new crest changes sand capture even at a fixed spine and pose.
+    // Keep optical edits out of this expensive dependency.
+    let topography={{SHELL_WEAR}}().y;
+    var same=FlightStamp[46].x==topography && all(FlightStamp[45]==budget) && FlightStamp[9].y==playing && all(FlightStamp[9].zw==marks) && all(FlightStamp[10]=={{STRUCTURE}}())
         && all(FlightStamp[11]=={{DIVE}}()) && all(FlightStamp[12]==vec4f({{PUSH}}(),{{WEAR}}(),{{DENTITION}}().x,{{CONTACT}}()))
         && all(FlightStamp[13]=={{CONTOUR}}()) && all(FlightStamp[14]=={{FLEX}}())
         && all(FlightStamp[15]=={{HOOD}}()) && all(FlightStamp[16]=={{REPLACEMENT}}())
@@ -75,4 +78,5 @@
     FlightStamp[42]={{SPILL}}();
     FlightStamp[44]={{LAUNCH_CONTROLS}}();
     FlightStamp[45]=budget;
+    FlightStamp[46]=vec4f(topography,0.,0.,0.);
 }

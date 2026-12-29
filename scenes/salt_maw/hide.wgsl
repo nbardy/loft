@@ -1,0 +1,112 @@
+struct SkinMap { chart:vec2f, inv:mat2x2f, pitch:f32, minor:f32, axes:mat2x2f }
+// Keep the material meridian closed. The warp breaks the shorter repeat along the
+// rolled lip and the 27 m lining. xy are derivatives per metre.
+fn mantle_grain(q:vec2f,cells:vec2i,seed:u32)->vec3f {
+    let a=tissue_field(q/vec2f(49.152,98.304),cells*vec2i(1,2),seed);
+    return vec3f(a.xy*vec2f(cells)/49.152,a.z);
+}
+// A worn exterior, a working edge and the glistening inside share a
+// material chart. Pigment, occlusion and water follow the same cuts.
+struct MantleDetail {
+    skin:Tissue,
+    filter_rgb:vec3f,
+    film:f32,
+    shelter:f32,
+    marks:vec3f,
+}
+fn dress_mantle(base:Tissue,map:SkinMap,n:vec3f,axis:vec3f,view:vec3f,
+                growth:vec2f,film:f32,amount:f32,seed:u32)->MantleDetail {
+    let q=map.chart;
+    let rim=smoothstep(7.38,9.46,q.y)*(1.-smoothstep(10.62,12.4,q.y));
+    let inside=smoothstep(10.12,11.34,q.y);
+    let outside=1.-smoothstep(7.1,9.9,q.y);
+    let stock=mantle_layers(q);
+    let key=continuum_hash(seed^0x76431521u);
+    let major=mantle_grain(q,vec2i(13,9),key);
+    let buckle=mantle_grain(q,vec2i(48,23),key+1u);
+    let raw=mantle_grain(q,vec2i(78,64),key+2u);
+    let shear=.118;
+    let u=q+vec2f(shear*q.y+.72*major.z+.163*buckle.z+.046*raw.z,
+                   -.54*major.z+.267*buckle.z-.067*raw.z);
+    let du=vec2f(1.,shear)+.72*major.xy+.163*buckle.xy+.046*raw.xy;
+    let dv=vec2f(0.,1.)-.54*major.xy+.267*buckle.xy-.067*raw.xy;
+    let j=transpose(mat2x2f(du,dv));
+    let span=j*map.axes;
+    let pull=transpose(j*map.inv);
+    let fx=length(vec2f(span[0].x,span[1].x));
+    let fy=length(vec2f(span[0].y,span[1].y));
+
+    // Discontinuous axial splits cross short transverse lamellae. Do
+    // not march a periodic wave around the lip or along the back.
+    let bundle=mantle_grain(u,vec2i(73,18),key+3u);
+    let part=mantle_grain(u,vec2i(29,81),key+4u);
+    let fib=mantle_grain(u,vec2i(161,63),key+5u);
+    let edge=mantle_grain(u,vec2i(61,168),key+6u);
+    let ga=continuum_band_gain(max(1.49*fx,.37*fy),.46,1.33);
+    let gb=continuum_band_gain(max(.59*fx,1.65*fy),.46,1.33);
+    let gc=continuum_band_gain(max(3.28*fx,1.28*fy),.5,1.56);
+    let gd=continuum_band_gain(max(1.24*fx,3.42*fy),.5,1.56);
+    let rake=continuum_furrow(bundle+.28*gc*fib,span,pull,.079,.042,.39);
+    let flap=continuum_furrow(part+.31*gd*edge,span,pull,.065,.031,.44);
+    let vein=continuum_furrow(fib-.23*bundle,span,pull,.037,.013,.77);
+    let crease=continuum_furrow(edge+.26*part,span,pull,.031,.011,.71);
+    // Ring compression shortens the distance represented by a chart
+    // metre. Reweight wrinkles without changing their material phase.
+    let compression=smoothstep(.83,1.67,length(map.inv[1]));
+    let scars=smoothstep(-.29,.18,buckle.z+.33*major.z+.24*stock.x);
+    let stress=.55+.45*compression;
+    let a=ga*(.34+.67*scars)*(.75+.34*rim+.19*inside);
+    let b=gb*(.29+.71*(1.-scars))*(.85*outside+.66*rim+stress*.87*inside);
+    let c=gc*(.22+.61*scars+.18*inside);
+    let d=gd*(.18+.73*stress)*(1.-.52*scars);
+    let incision=saturate(a*rake.bed+b*flap.bed+.72*(c*vein.bed+d*crease.bed));
+    let polish=saturate(a*rake.shoulder+b*flap.shoulder+.33*growth.x+.14*stock.y);
+    let cut=a*rake.slope+b*flap.slope+c*vein.slope+d*crease.slope;
+    let lost=a*a*rake.lost+b*b*flap.lost+c*c*vein.lost+d*d*crease.lost;
+
+    // Restricted, directional grain on the intact fibre and the cut.
+    let hf=continuum_band_gain(max(8.9*fx,3.9*fy),.45,1.5);
+    let hg=continuum_band_gain(max(5.7*fx,12.8*fy),.45,1.5);
+    var hair=vec3f(0.);
+    var fringe=vec3f(0.);
+    if hf>0. {hair=mantle_grain(u,vec2i(437,192),key+7u);}
+    if hg>0. {fringe=mantle_grain(u,vec2i(281,629),key+8u);}
+    let fine=.016*hf*hair+.009*hg*fringe;
+    let intact=.052*ga*bundle+.029*gb*part+.034*gc*fib+.021*gd*edge+fine;
+    let t=normalize(axis-n*dot(axis,n));
+    let cross_axis=cross(t,n);
+    let prior=-vec2f(dot(base.n,t),dot(base.n,cross_axis))/max(.26,dot(n,base.n));
+    // The lip receives little water on the sand-facing side. Save
+    // polished film for the protected troughs inside the turn.
+    let shelter=saturate(.66*incision+.41*stock.z+.17*growth.y);
+    let pool=saturate(.52+.64*buckle.z-.45*ga*bundle.z+.73*incision+.37*stock.z-.51*polish);
+    let water=saturate((.19*rim+.91*inside)*(.21+.79*pool)+.51*rim*pool*pool);
+    let detail=1.-.26*water;
+    let g0=prior*(1.-min(1.,amount)*.35)+amount*detail*(cut+pull*intact.xy);
+    let g=g0*inverseSqrt(1.+.41*dot(g0,g0));
+    var normal=normalize(n-g.x*t-g.y*cross_axis);
+    // Do not let a bent shading normal turn the viewer into an
+    // internal ray at grazing incidence. Keep the tangent component.
+    normal=normalize(normal+max(0.,min(.084,dot(n,view))-dot(normal,view))*view);
+    let variance=(26./175.)*(.024*(1.-hf*hf)+.017*(1.-hg*hg)+.018*(1.-gc*gc));
+    let dry_rough=.67-.212*polish+.067*stock.z-.11*growth.x;
+    let wet_rough=.53-.298*water+.058*incision-.092*polish;
+    let rough=mix(base.rough,mix(wet_rough,dry_rough,outside),min(1.,amount));
+    let spread=continuum_fold_residual_variance(max(.18,rough),amount*amount*detail*detail*(lost+variance));
+    // A light, frayed mineral margin sits on the polished dark horn.
+    // Silt adhering to a split must still be illuminated by the scene.
+    let scrap=saturate(.63*polish+.29*stock.y+.28*growth.x);
+    let residue=smoothstep(.35,.84,shelter+.34*major.z+.19*buckle.z);
+    let grain=gc*fib.z+.57*gd*edge.z+.44*hf*hair.z+.27*hg*fringe.z;
+    let corneous=base.base*vec3f(.97,1.02,1.09)*(.94+.34*stock.x+.54*scrap);
+    let dry=mix(corneous,vec3f(.53,.287,.137),.38*residue+.09*scrap);
+    let wet=base.base*vec3f(1.03,.87,.83)*(1.+.24*(stock.w-.5)+.23*polish);
+    let tissue=mix(wet,dry,outside)*(1.+.47*grain-.14*buckle.z);
+    let colour=saturate(mix(base.base,tissue*exp(-incision*vec3f(.62,.81,.77)),min(1.,amount)));
+    let skin=Tissue(colour,normal,min(.89,spread),mix(base.moisture,water,min(1.,amount)));
+    // Incoming transmission has already been spread over the wall.
+    // Restore local optical depth only on the final trip to the surface.
+    let absorb=.56*incision+.14*stock.z-.15*polish-.32*grain+.18*(stock.w-.38);
+    let tint=exp(-vec3f(.91,1.39,1.62)*(1.-outside)*absorb*amount);
+    return MantleDetail(skin,tint,mix(film,water,min(1.,amount)),shelter,vec3f(incision,polish,water));
+}

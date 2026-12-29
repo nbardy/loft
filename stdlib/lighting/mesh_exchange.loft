@@ -13,14 +13,18 @@
 pub struct VertexLamp { position:v4, axis:v4, albedo:v4, source:v4 }
 pub struct FirstField { sky:v4, body:v4, ground:v4 }
 pub struct SecondField { energy:v4 }
+# RGB derivative of the first field with respect to a tangent tilt of
+# the receiver normal in world space. The incident rays are reused.
+pub struct IrradianceSlope { x:v4, y:v4, z:v4 }
 pub schedule mesh_exchange(count,sky,controls) {
   table(MeshFirst,row: FirstField,capacity: count)
   table(MeshSecond,row: SecondField,capacity: count)
-  pass trace_incident reads [FrameUniform,VertexLamps,QuadBvh] writes [MeshFirst] {
+  table(MeshGradient,row: IrradianceSlope,capacity: count)
+  pass trace_incident reads [FrameUniform,VertexLamps,QuadBvh] writes [MeshFirst,MeshGradient] {
     dispatch("mesh_first.wgsl","first",(count+63)/64,sky: sky,controls: controls,
       trace: "../render/indexed_bvh.wgsl",common: "mesh_exchange.wgsl",basis: "mesh_basis.wgsl")
   }
-  pass trace_reflected reads [FrameUniform,VertexLamps,QuadBvh,MeshFirst] writes [MeshSecond] {
+  pass trace_reflected reads [FrameUniform,MeshFirst,VertexLamps,QuadBvh] writes [MeshSecond] {
     dispatch("mesh_second.wgsl","second",(count+63)/64,controls: controls,
       trace: "../render/indexed_bvh.wgsl",common: "mesh_exchange.wgsl",basis: "mesh_basis.wgsl")
   }

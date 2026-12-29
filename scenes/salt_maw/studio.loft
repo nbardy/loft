@@ -6,7 +6,13 @@ param width_mm: f = 1800 in 12..12000
 param rig: f = 0 in 0..1
 param seed: f = 19 in 1..65535
 param detail: f = 1 in 0..1
-param channel: f = 0 in 0..8
+# 9 is the linear direct specular lobe, scaled by 1/8.
+param channel: f = 0 in 0..9
+# Set chart_m to the station of the selected swatch. The portrait
+# looks across the lip around 10 m and into the palate near 14 m.
+param chart_m: f = 2.64 in -192..38
+param cuticle_detail: f = 0 in 0..1.5
+fn dressing() -> v2 { [chart_m,cuticle_detail] }
 param flat: f = 0 in 0..1
 # Negative for the earlier single layer. Otherwise the wet fraction.
 param wet_sand: f = -1 in -1..1
@@ -34,6 +40,8 @@ schedule Main {
   pass neutral reads [FrameUniform,ContinuumBank,ContinuumStatus] writes [Swapchain] {
     draw("studio.wgsl","screen","specimen_shot",vertices: 3,cull: none,
       core: "../../stdlib/materials/continuum.wgsl",
+      horn: "horn.wgsl",furrow: "../../stdlib/materials/continuum_furrow.wgsl",
+      hide: "hide.wgsl",dressing: dressing,
       tissue: "../../stdlib/materials/continuum_tissue.wgsl",
       silt: "../../stdlib/materials/continuum_silt.wgsl",binder: binder,
       mineral: "../../stdlib/materials/continuum_enamel.wgsl",tooth_finish: tooth_finish,

@@ -98,7 +98,28 @@ fn cleft(angle:f32,pose:Pose)->f32 {
     let strain=.18+.82*smoothstep(.52,.94,v.y/rest_valves().y);
     return max(.35,1.2+v.y*arch*(1.+form_settings().z*cos(q))+strain*1.33*c.x*ragged+arch*follow+asymmetry-strain*bite+cut+scallop+tip);
 }
+// Arbitrary contact probes arrive in physical stations. The mesh already
+// knows the chart position. Invert the same cubic only for these probes.
 fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
+    var q=s;
+    if {{SHELL_WEAR}}().y>0. && s> -6. {
+        let angle=acos(clamp(side,-1.,1.));
+        if s>=edge {
+            q=9.+.66*angle;
+        }else{
+            q=clamp(-6.+15.*(s+6.)/(edge+6.),-6.,9.);
+            for(var k=0;k<6;k++){
+                let u=saturate((q+6.)/15.);
+                let residual=q+(edge-9.)*u*u*(3.-2.*u)-s;
+                let derivative=1.+(edge-9.)*.4*u*(1.-u);
+                q=clamp(q-residual/derivative,-6.,9.);
+            }
+            if side<0. {q=18.+.66*.5*TAU-q;}
+        }
+    }else if side<0. {q=18.+.66*.5*TAU-q;}
+    return tissue_at(a,s,edge,side,cap,pose,q);
+}
+fn tissue_at(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose,rest_m:f32)->Node {
     let settings=pose.arc;
     let form=form_settings();
     let v=pose.jaw;
@@ -296,6 +317,17 @@ fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     let tail_mask=select(1.,sqrt(max(0.,1.-taper_back*taper_back)),stage_settings().x>4.5);
     var p=b.p+radial*(radius*tail_mask)+b.axis*(cap*edge_thickness+advance*tail_mask)
         +follow_tip(a-v.z,s,edge,open,b.axis,time);
+    let peak={{SHELL_WEAR}}().y;
+    if peak>0. && root>0. {
+        // Displace through the turn of the lip. Moving the outside alone
+        // would leave a step at the join. Keep room in a closing cleft
+        // and taper the same field to zero at the two poles.
+        let strata=mantle_layers(vec2f(49.152*(a/TAU),rest_m));
+        let mouth=smoothstep(5.8,9.,rest_m);
+        let squeeze=mix(1.,.41+.28*open,mouth);
+        let z=peak*strata.x*squeeze*tail_mask*root;
+        p+=z*(side*radial+cap*b.axis);
+    }
     let fan={{SPAN}}();
     if any(fan.xy!=vec2f(0.)) && open>0. && s> -9. {
         // A rolled edge doubles back through the same chart station.
@@ -338,15 +370,15 @@ fn mantle(turn:f32,y:f32,pose:Pose)->Node {
         let rear=original-max(0.,pose.arc.x-spare)*(1.-smoothstep(0.,85.,y))-tunnel;
         let q=select(rear,mix(-pose.arc.x,9.,y/400.),stage_settings().x>4.5);
         let s=q+(edge-9.)*smoothstep(-6.,9.,q);
-        return tissue(a,s,edge,1.,0.,pose);
+        return tissue_at(a,s,edge,1.,0.,pose,q);
     }
     // A single sheet turns back through a semicircle into the gullet.
     if y<=416. {
         let t=(y-400.)*TAU/32.;
-        return tissue(a,edge,edge,cos(t),sin(t),pose);
+        return tissue_at(a,edge,edge,cos(t),sin(t),pose,9.+.66*t);
     }
     let q=mix(9.,-18.,(y-416.)/160.);
-    return tissue(a,q+(edge-9.)*smoothstep(-6.,9.,q),edge,-1.,0.,pose);
+    return tissue_at(a,q+(edge-9.)*smoothstep(-6.,9.,q),edge,-1.,0.,pose,18.+.66*.5*TAU-q);
 }
 fn inner_station(y:u32,edge:vec2f)->vec2f {
     let q=9.-.16875*f32(y-416u);

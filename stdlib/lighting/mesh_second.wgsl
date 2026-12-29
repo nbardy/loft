@@ -2,7 +2,7 @@
 {{TRACE}}
 {{COMMON}}
 @group(1) @binding(0) var<storage,read_write> MeshSecond:array<vec4f>;
-@group(1) @binding(3) var<storage,read> MeshFirst:array<FirstField>;
+@group(1) @binding(1) var<storage,read> MeshFirst:array<FirstField>;
 fn reflected(i:u32)->vec3f {
     let first=MeshFirst[i];
     return (first.sky.rgb+first.body.rgb+first.ground.rgb)*VertexLamps[i].albedo.rgb;
