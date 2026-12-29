@@ -87,29 +87,38 @@ const LOG_START=vec3f(-3.73,.63,-2.38);
 const LOG_END=vec3f(-2.08,.224,-5.58);
 const LOG_BOW=vec3f(.09,.135,-.02);
 fn log_axis(t:f32)->vec3f { return mix(LOG_START,LOG_END,t)+LOG_BOW*sin(RS_PI*t); }
-fn log_dir(t:f32)->vec3f { return rs_unit(LOG_END-LOG_START+RS_PI*cos(RS_PI*t)*LOG_BOW); }
+fn log_tangent(t:f32)->vec3f { return LOG_END-LOG_START+RS_PI*cos(RS_PI*t)*LOG_BOW; }
+fn log_dir(t:f32)->vec3f { return rs_unit(log_tangent(t)); }
+fn log_arc(t:f32)->f32 {
+    // Composite Simpson integration over four intervals of the bowed centreline.
+    let ends=length(log_tangent(0.))+length(log_tangent(t));
+    let odd=length(log_tangent(.25*t))+length(log_tangent(.75*t));
+    return (t/12.)*(ends+4.*odd+2.*length(log_tangent(.5*t)));
+}
 fn timber_node(k:u32,id:u32,a:f32,v:f32,pole:bool)->vec4f {
     if k==6u {
         let axis=log_dir(v);
         let b=rs_side(axis,RS_Y);
         let r=.28-.07*v+.035*exp(-8.*v)+.012*cos(6.*a+3.*v)+.006*cos(9.*a-2.*v);
-        return vec4f(log_axis(v)+select(r,0.,pole)*rs_turn(b,cross(b,axis),a),.79+.21*cos(6.*a+3.*v));
+        return vec4f(log_axis(v)+select(r,0.,pole)*rs_turn(b,cross(b,axis),a),1.);
     }
     let t=ns_tree(id);
     let s=v*(.22+.78*v);
     let h=t.height*s;
     let u=a+RS_TAU*rnd(id+73u);
-    var raw:vec2f;
-    if k==4u { raw=cedar_fluted_bark_displacement(a,h,t.radius,id); }
+    var relief:f32;
+    if k==4u { relief=cedar_fluted_bark_displacement(a,h,t.radius,id).x; }
     else {
         let fold=exp(-h/(1.75*t.radius))*(.27+.19*cos(5.*u));
         let rib=cos(6.*u+.28*h);
-        raw=vec2f(t.radius*(fold+.041*rib+.018*cos(9.*u-.18*h)),.5-.5*rib);
+        relief=t.radius*(fold+.022*rib+.018*cos(9.*u-.18*h));
     }
-    let r=max(.18*t.radius,t.radius*(1.-.75*s)+(1.-.4*smoothstep(.78,1.,s))*raw.x);
+    // Limit cuts relative to the remaining wood. The material owns cavity shading.
+    let shaft=t.radius*(1.-.75*s);
+    let r=max(.14*t.radius,shaft+(1.-.4*smoothstep(.78,1.,s))*max(relief,-.45*shaft));
     var p=trunk_axis(t,id,h);
     if id==5u && v==1. { p.y+=select(.48*cos(5.*u)+.26*sin(9.*u),-.68,pole); }
-    return vec4f(p+select(r,0.,pole)*azimuth(a),1.-.42*raw.y);
+    return vec4f(p+select(r,0.,pole)*azimuth(a),1.);
 }
 
 fn post(i:u32)->vec3f { return .223*azimuth(1.265+f32(i)*RS_PI*.5); }
@@ -133,11 +142,12 @@ fn carving(k:u32,id:u32,j:u32,a:f32,pole:bool)->vec4f {
                 vec2f(.569,1.052),vec2f(.450,1.076),vec2f(.308,1.144),vec2f(.198,1.218),
                 vec2f(.114,1.267),vec2f(.108,1.282),vec2f(.087,1.301),vec2f(.126,1.327),
                 vec2f(.116,1.373),vec2f(.064,1.429),vec2f(.008,1.488))[j];
-            let ridge=1.-abs(2.*fract(2.*a/RS_PI)-1.);
+            let ridge=smoothstep(0.,1.,1.-abs(2.*fract(2.*a/RS_PI)-1.));
             let eave=smoothstep(.26,.60,ring.x);
             let hip=smoothstep(.104,.28,ring.x);
             ring.y+=.109*eave*pow(ridge,3.)+.026*hip*smoothstep(.77,1.,ridge);
-            ring.x*=mix(1.,.795/max(abs(cos(a)),abs(sin(a))),hip);
+            let sq=pow(pow(abs(cos(a)),8.)+pow(abs(sin(a)),8.),.125);
+            ring.x*=mix(1.,.795/sq,hip);
         }
         case 9u: {
             base+=post(id);
@@ -159,7 +169,7 @@ fn carving(k:u32,id:u32,j:u32,a:f32,pole:bool)->vec4f {
         p+=radial*ring.x;
         if k!=10u {
             let chip=grain3(p*19.)+.38*grain3(p*58.)-.69;
-            p+=(radial+.58*RS_Y)*chip*select(.003,.007,k==8u && ring.x>.42);
+            p+=(radial+.58*RS_Y)*chip*select(.003,.002,k==8u && ring.x>.42);
         }
     }
     return vec4f(p,select(1.,.69,k==7u && j>=15u));
@@ -212,10 +222,11 @@ fn node(k:u32,id:u32,xy:vec2i)->vec4f {
         if k!=0u && (xy.y==0 || xy.y==i32(g.w)+2) {
             normal=select(-1.,1.,xy.y>0)*sign_v*select(RS_Y,log_dir(f32(xy.y>0)),k==6u);
         }
-        var retain=array(.53,1.,1.,.10,.47,.47,.96,0.,.28,0.,0.)[k];
+        var retain=array(.76,1.,1.,.10,0.,0.,.96,.14,.34,0.,0.)[k];
         if k==0u {
             let bench=(a.xz-vec2f(2.76,-.40))/vec2f(1.88,2.30);
             retain+=.45*(1.-smoothstep(.46,1.,dot(bench,bench)));
+            retain+=.20*smoothstep(2.,4.8,a.x)*smoothstep(-14.,-1.,a.z);
         }
         var moss=0.;
         if retain>0. && normal.y>0. { moss=habitat(a.xyz,normal,retain); }
@@ -252,13 +263,15 @@ fn donor(p:vec3f)->vec4f {
     let roof=max(radius-.59+1.22*max(0.,q.y-1.04),abs(q.y-1.20)-.275);
     stone=min(stone,min(pedestal,roof));
     for(var i=0u;i<4u;i++) { stone=min(stone,max(length(q.xz-post(i).xz)-.039,abs(q.y-.72)-.21)); }
-    let t=saturate((p.z-LOG_START.z)/(LOG_END.z-LOG_START.z));
+    let log_v=LOG_END-LOG_START;
+    let t=saturate(dot(p-LOG_START,log_v)/dot(log_v,log_v));
     var wood=distance(log_axis(t),p)-(.28-.07*t);
     for(var i=0u;i<20u;i++) {
         let tree=ns_tree(i);
         let h=p.y-tree.base.y;
-        if h<0. || h>tree.height || distance(p.xz,tree.base.xz)>1.68 { continue; }
+        if h<0. || h>tree.height { continue; }
         let axis=trunk_axis(tree,i,h);
+        if distance(p.xz,axis.xz)>1.68 { continue; }
         let delta=p-axis;
         let uv=vec2f(fract(atan2(delta.z,delta.x+1e-9)/RS_TAU),(sqrt(.0484+3.12*h/tree.height)-.22)/1.56);
         wood=min(wood,length(delta)-distance(axis.xz,timber(i,uv).p.xz));
@@ -292,7 +305,7 @@ fn donor(p:vec3f)->vec4f {
     textureStore(VoxOut,vec2i(id.xy),solid+vec4f(.076,.147,.039,1)*foliage);
 }
 
-struct SolidIndex { k:u32,id:u32,px:vec2i,uv:vec2f }
+struct SolidIndex { k:u32,id:u32,px:vec2i,uv:vec2f,cap:bool }
 fn solid_index(i:u32)->SolidIndex {
     let k=chart(i/6u,1u);
     let g=CHARTS[k];
@@ -310,7 +323,7 @@ fn solid_index(i:u32)->SolidIndex {
     }
     let px=address(g.x+id*count(g)+ij.x+ij.y*(g.z+1u));
     let uv=vec2f(f32(ij.x)/f32(g.z),saturate((f32(ij.y)-1.)/f32(g.w)));
-    return SolidIndex(k,id,px,uv);
+    return SolidIndex(k,id,px,uv,row==g.w);
 }
 @vertex fn solid_shadow_vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
     return ns_sun_clip(textureLoad(Rest,solid_index(i).px,0).xyz);
@@ -321,6 +334,7 @@ struct SolidV {
     @builtin(position) clip:vec4f, @location(0) p:vec3f, @location(1) n:vec3f,
     @location(2) uv:vec2f, @location(3) mask:vec2f, @location(4) axis:vec3f,
     @location(5) @interpolate(flat) key:vec2u,
+    @location(6) metric:vec4f, // basal circumference, taper ratio, axial metres, cap fan
 }
 // A triangle's plane stays visible through the bevel. Use chart positions
 // instead of screen derivatives, including the cap fans and the post corners.
@@ -338,25 +352,41 @@ fn facet_normal(i:u32,p:vec3f,n:vec3f)->vec3f {
     var p=a.xyz;
     var uv=m.uv;
     var axis=RS_Y;
+    var n=b.xyz;
+    var metric=vec4f(1.,1.,uv.y,0.);
     if m.k>=4u && m.k<=6u {
-        var radius=.25;
+        var r_base=.245;
+        var r_local:f32;
+        var h_actual:f32;
         if m.k==6u {
             axis=log_dir(uv.y);
-            uv.y*=distance(LOG_START,LOG_END);
+            h_actual=log_arc(uv.y);
+            r_local=length(p-log_axis(uv.y));
         } else {
             let id=TREES[m.id+select(0u,4u,m.k==5u)];
             let tree=ns_tree(id);
-            radius=tree.radius;
-            uv.y*=tree.height*(.22+.78*uv.y);
-            axis=rs_unit(trunk_axis(tree,id,uv.y+.05)-trunk_axis(tree,id,uv.y-.05));
+            r_base=tree.radius;
+            // The broken snag rim has a different rest height at each azimuth.
+            h_actual=max(0.,p.y-tree.base.y);
+            r_local=length(p-trunk_axis(tree,id,h_actual));
+            axis=rs_unit(trunk_axis(tree,id,h_actual+.05)-trunk_axis(tree,id,h_actual-.05));
+            if m.k==4u && !m.cap { n=rs_unit(mix(n,facet_normal(i,p,n),.28)); }
         }
-        uv.x*=.512*max(1.,round(RS_TAU*radius/.512));
+        // Classify the whole fan, including its rim. A pole-only flag interpolates
+        // bark into half of every end-grain triangle.
+        metric=vec4f(RS_TAU*r_base,r_base/max(.04,r_local),h_actual,f32(m.cap));
+        if m.cap {
+            uv.x=select(r_local,0.,i%3u==0u);
+            n=select(-axis,axis,uv.y>.5);
+            if m.k==5u && TREES[m.id+4u]==5u && uv.y>.5 { n=facet_normal(i,p,n); }
+        }
     }
     if m.k==10u { p+=sway(uv.y); }
-    var n=b.xyz;
-    if m.k>=7u && m.k<=9u { n=rs_unit(mix(n,facet_normal(i,p,n),select(.76,.94,m.k==9u))); }
-    if m.k==1u || m.k==2u { n=rs_unit(mix(n,facet_normal(i,p,n),.34)); }
-    return SolidV(project(camera(),p),p,n,uv,vec2f(a.w,b.w),axis,vec2u(m.k,m.id));
+    // The rounded roof (8) uses only the continuous rest normals.
+    if m.k==7u { n=rs_unit(mix(n,facet_normal(i,p,n),.18)); }
+    if m.k==9u { n=rs_unit(mix(n,facet_normal(i,p,n),.85)); }
+    if m.k==1u || m.k==2u { n=rs_unit(mix(n,facet_normal(i,p,n),.08)); }
+    return SolidV(project(camera(),p),p,n,uv,vec2f(a.w,b.w),axis,vec2u(m.k,m.id),metric);
 }
 
 // Direct flux through the open firebox, plus diffuse return from the glowing
@@ -385,9 +415,9 @@ fn ns_lantern_light(p:vec3f,n:vec3f)->vec3f {
     let direct=vis*cosine*(1.+.46*(1.-smoothstep(.09,.30,rr)))/(.032+rr);
     let edge=vec3f(d.x,0,d.z)*(.285/max(.001,radius))-.15*RS_Y-d;
     let spill=(.24+.76*saturate(dot(n,rs_unit(edge))))/(.18+dot(edge,edge));
-    let bounce=.246*spill*smoothstep(.08,.34,-d.y);
+    let bounce=.085*spill*smoothstep(.08,.18,-d.y)*(1.-smoothstep(.26,.42,-d.y));
     let power=(direct+bounce)*flicker()*(1.-smoothstep(1.12,2.40,sqrt(rr)));
-    return vec3f(.810,.301,.062)*power;
+    return NS_FLAME_COL*power;
 }
 fn flame(p:vec3f,v:vec3f)->vec3f {
     var trans=1.;
@@ -400,19 +430,22 @@ fn flame(p:vec3f,v:vec3f)->vec3f {
         let core=exp(-5.8*r*r-5.4*(t-.39)*(t-.39));
         let mantle=exp(-2.3*r*r)*(1.-smoothstep(.49,1.,t));
         let a=.34*saturate(1.-r*r);
-        let color=vec3f(.58,.124,.013)+mantle*vec3f(2.18,.68,.062)+core*vec3f(6.,3.6,1.27);
+        let color=NS_FLAME_COL*(.61+2.29*mantle)+core*vec3f(6.,3.6,1.27);
         emission+=trans*a*color;
         trans*=1.-a;
     }
-    return flicker()*(emission+trans*vec3f(.29,.066,.009));
+    return flicker()*(emission+.30*trans*NS_FLAME_COL);
 }
 fn indirect(g:CgLight,p:vec3f,n:vec3f)->vec3f {
     // Convert hemispherical mean radiance once. The wick already supplies irradiance.
-    return RS_PI*cg_indirect_irradiance(g,n,NS_SKY_COL)+ns_lantern_light(p,n);
+    return RS_PI*(g.bounce+NS_SKY_COL*ns_cg_sky(g,n))+ns_lantern_light(p,n);
 }
 fn duff(xz:vec2f,fp:f32)->vec3f {
     let stain=cw_value_noise2(xz*2.9+.45*cw_value_noise2(xz*1.48));
-    let body=mix(vec3f(.029,.016,.009),vec3f(.107,.048,.019),stain);
+    let macro_mat=cw_value_noise2(xz*.72+.35*cw_value_noise2(xz*1.9));
+    var body=mix(vec3f(.015,.011,.008),vec3f(.044,.028,.016),stain);
+    let far_mottle=mix(.72,1.18,macro_mat)*(.85+.30*cw_value_noise2(xz*5.8));
+    body*=mix(1.,far_mottle,1.-smoothstep(.18,.40,fp));
     if fp>=.034 { return body; }
     // Fallen needles sit in short aligned drifts, with a different heading in each pocket.
     let p=xz*10.;
@@ -423,16 +456,49 @@ fn duff(xz:vec2f,fp:f32)->vec3f {
     let stem=abs(dot(q,vec2f(-d.y,d.x)));
     let width=.019+fp*5.;
     let fibre=(1.-smoothstep(.0,width,stem))*(1.-smoothstep(.13,.38,abs(dot(q,d))));
-    return body+vec3f(.137,.075,.031)*fibre*(.019/width)*(1.-smoothstep(.01,.034,fp));
+    return body+vec3f(.095,.052,.022)*fibre*(.019/width)*(1.-smoothstep(.01,.034,fp));
+}
+fn bark_surface(f:SolidV,n:vec3f,fp:f32)->HpWorldSample {
+    let ax=rs_unit(f.axis);
+    let circ=f.metric.x;
+    if f.metric.w>.5 || abs(dot(n,ax))>.90 {
+        // On the fan, u is distance from the local pole, including on the tilted log.
+        let radius=select(circ/(RS_TAU*f.metric.y),f.uv.x,f.metric.w>.5);
+        let ring=.5+.5*sin(120.*radius);
+        let wood=mix(vec3f(.095,.052,.028),vec3f(.165,.108,.062),ring);
+        return HpWorldSample(wood,.86,n,.88,.5);
+    }
+    // The last 12% overlaps the first column's continuation. Mix roughness
+    // in fourth powers along with the other linear channels before decoding.
+    let offset=vec2f(.173,.317)*f32(f.key.y);
+    let chart_m=vec2f(f.uv.x*circ,f.metric.z)+offset;
+    var m=hp_lookup(Pigment,Relief,Linear,1u,chart_m,fp);
+    let seam=smoothstep(.88,1.,f.uv.x);
+    if seam>0. {
+        let wrapped=vec2f((f.uv.x-1.)*circ,f.metric.z)+offset;
+        let other=hp_lookup(Pigment,Relief,Linear,1u,wrapped,fp);
+        m.pigment=mix(m.pigment,other.pigment,seam);
+        m.relief=mix(m.relief,other.relief,seam);
+    }
+    // The shared bark page stores square-texel M2 slopes with span^2 damping.
+    // Rescale the filtered moment for 2:1 texels and span^0.59 before local taper.
+    let s=m.relief.xy;
+    let d=s*vec2f(1.,.5);
+    let lod=clamp(log2(max(1.,256.*fp/hp_period(1u).x))-.55,0.,5.);
+    let den=(.49*.49-dot(s,s))*exp2(-1.41*lod)+dot(d,d);
+    let slope=.49*d*inverseSqrt(max(1e-8,den))*vec2f(clamp(f.metric.y,.45,3.5),1.);
+    // Both azimuth() and the log ring advance from n towards cross(n,axis).
+    let tu=rs_unit(cross(n,ax));
+    let tv=cross(tu,n);
+    let shade=rs_unit(n-tu*slope.x-tv*slope.y);
+    let silver=smoothstep(.58,.86,m.relief.w);
+    let albedo=mix(m.pigment.rgb*vec3f(1.28,1.18,1.08),vec3f(.165,.162,.156),.38*silver);
+    let rough=pow(clamp(m.relief.z,HP_MIN_R4,1.),.25);
+    return HpWorldSample(albedo,mix(.58,1.,m.pigment.a),shade,rough,m.relief.w);
 }
 fn substrate(f:SolidV,n:vec3f,v:vec3f,fp:f32,h:f32)->HpWorldSample {
     let k=f.key.x;
-    if k>=4u && k<=6u {
-        let m=hp_read(Pigment,Relief,Linear,1u,f.uv,fp);
-        let t=rs_side(n,f.axis);
-        let shade=rs_unit(n-cross(n,t)*m.slope.x-t*m.slope.y);
-        return HpWorldSample(m.albedo*mix(.71,1.09,f.mask.y),m.ao,shade,m.rough,m.height);
-    }
+    if k>=4u && k<=6u { return bark_surface(f,n,fp); }
     let scale=select(1.,2.35,k>=7u);
     let page=select(0u,3u,k==0u);
     var m=hp_read_biplanar(Pigment,Relief,Linear,page,f.p*scale,n,v,fp*scale,select(.77,.27,k>=7u));
@@ -440,7 +506,7 @@ fn substrate(f:SolidV,n:vec3f,v:vec3f,fp:f32,h:f32)->HpWorldSample {
         case 0u: {
             // Keep the substrate fixed in the streambed as the optical interface passes over it.
             let sediment=1.-smoothstep(.072,.31,h);
-            let humus=duff(f.p.xz,fp)*(.58+.81*m.height);
+            let humus=duff(f.p.xz,fp)*(.74+.34*m.height);
             m.albedo=mix(humus,m.albedo*vec3f(.38,.44,.51),sediment);
             m.rough=mix(.86,m.rough,sediment);
             if sediment>0. && fp>.032 {
@@ -469,7 +535,7 @@ fn substrate(f:SolidV,n:vec3f,v:vec3f,fp:f32,h:f32)->HpWorldSample {
         case 3u: { m.albedo*=mix(vec3f(.49,.64,.76),vec3f(1.72,1.44,1.19),rnd(f.key.y)); }
         case 7u,8u,9u: {
             let chip=(grain3(47.*f.p)-.5)*(1.-smoothstep(.006,.022,fp));
-            let tone=clamp(.205+.13*(m.height-.5)+.071*chip,.17,.24);
+            let tone=clamp(.155+.10*(m.height-.5)+.055*chip,.12,.19);
             let y=f.p.y-NS_SHRINE_BASE.y;
             let foot=1.-smoothstep(.006,.082,y);
             let waist=1.-smoothstep(.068,.146,abs(y-.274));
@@ -478,14 +544,34 @@ fn substrate(f:SolidV,n:vec3f,v:vec3f,fp:f32,h:f32)->HpWorldSample {
             let eave=select(0.,smoothstep(1.,3.,ring)*(1.-smoothstep(8.,11.,ring)),k==8u);
             let hollow=max(foot,max(.66*waist,eave*saturate(-n.y)));
             let damp=max(foot,eave)*smoothstep(.19,.81,grain3(8.5*f.p)+.24*chip);
-            m.albedo=mix(vec3f(1.02,.99,.95),vec3f(.76,.84,.56),damp)*tone;
+            m.albedo=mix(vec3f(.86,.90,.93),vec3f(.72,.80,.58),damp)*tone;
             m.rough=clamp(.78-.11*chip-.09*damp,.63,.91);
             m.ao=mix(m.ao,1.,.26)*(1.-.34*hollow);
-            if k==7u && y>.527 { m.albedo*=vec3f(.44,.215,.074); }
+            if k==7u && y>.527 { m.albedo=mix(m.albedo,vec3f(.044,.028,.012),.72); m.rough=.37; }
         }
         default: {}
     }
     return m;
+}
+// Soften the geometric horizon before evaluating the relief lobe. The same
+// dry sky return sits beneath the Fresnel layer as the film grows.
+fn ns_lit(m:HpWorldSample,n:vec3f,v:vec3f,l:vec3f,direct:vec3f,irradiance:vec3f,opening:f32,wet:vec3f)->vec3f {
+    let h=wh_safe_norm(v+l);
+    let sun=direct*smoothstep(-.06,.10,dot(n,l));
+    let f0=mix(.04,.0035,wet.x);
+    let diffuse=m.albedo*((1.-.58*wet.x)*(1.-f0)/RS_PI);
+    let base=sun*(diffuse*saturate(dot(m.n_shaded,l))+hp_ggx(m.n_shaded,v,l,h,max(.08,m.rough),f0));
+    let graz=pow(1.-saturate(dot(m.n_shaded,v)),4.);
+    let dry_sheen=NS_SKY_COL*(opening*graz*.18*(1.-wet.x)*smoothstep(.45,.90,m.rough));
+    let bounce=(diffuse*irradiance+dry_sheen)*m.ao;
+    let dry=base+bounce;
+    if wet.y==0. { return dry; }
+    let nc=wh_safe_norm(mix(n,m.n_shaded,.25));
+    let fv=hp_fresnel(.02037,dot(nc,v));
+    let fl=hp_fresnel(.02037,dot(nc,l));
+    let glint=hp_ggx(nc,v,l,h,clamp(wet.z,.06,.12),.02037);
+    let coated=(1.-fv)*((1.-fl)*base+bounce)+sun*glint+NS_SKY_COL*(opening*fv);
+    return mix(dry,coated,wet.y);
 }
 @fragment fn solid_fs(f:SolidV)->@location(0) vec4f {
     let cam=camera();
@@ -507,17 +593,23 @@ fn substrate(f:SolidV,n:vec3f,v:vec3f,fp:f32,h:f32)->HpWorldSample {
         let fleck=grain3(14.7*p)-.5;
         let edge=.33*fleck+.41*(moss.height-.5);
         cover=smoothstep(.115,.59,f.mask.x+edge)*smoothstep(.013,.116,h);
-        var tint=mix(vec3f(.52,.72,.68),vec3f(.93,.88,.74),saturate(.5+fleck+.47*(moss.height-.5)));
-        if f.key.x==1u || f.key.x==2u { tint*=vec3f(1.14,.99,.91); }
+        let broad=grain3(1.9*p);
+        let fresh=.69*grain3(p*4.8+.53*broad)+.31*grain3(p*16.);
+        var tint=mix(vec3f(.58,.88,.82),vec3f(1.32,1.24,.72),smoothstep(.31,.69,fresh));
+        if f.key.x==1u || f.key.x==2u { tint*=vec3f(1.08,.99,.90); }
+        if f.key.x==7u || f.key.x==8u { tint*=vec3f(1.04,1.02,.96); }
         m.albedo=mix(m.albedo,tint*moss.albedo,cover);
         m.n_shaded=rs_unit(mix(m.n_shaded,moss.n_shaded,cover*.89));
         m.rough=mix(m.rough,moss.rough,cover);
         m.ao=mix(m.ao,moss.ao,cover);
     }
-    let gi=cg_sample(Bounce,Opening,Linear,p,n);
+    let wood=f.key.x>=4u && f.key.x<=6u;
+    // Clear the flutes before cg_sample adds its own 15 cm half-cell bias.
+    let gi_p=p+select(vec3f(0),.12*n,wood);
+    let gi=cg_sample(Bounce,Opening,Linear,gi_p,n);
     var wet=ri_wet_shelf(h,m.height,0.,tide);
     // The mineral water film retreats among absorbent shoots and broken facets.
-    wet.y*=mix(.44,.79,m.height)*(1.-.86*cover)*smoothstep(.0,.024,h);
+    wet.y*=mix(.44,.79,m.height)*(1.-.86*cover);
     var l=NS_SUN_DIR;
     let visible=shadow(p,n);
     var direct=visible*NS_SUN_COL;
@@ -536,8 +628,9 @@ fn substrate(f:SolidV,n:vec3f,v:vec3f,fp:f32,h:f32)->HpWorldSample {
         l=rs_unit(mix(l,bent,film));
         direct=mix(direct,filtered,film);
     }
-    let mat=HpSample(m.albedo,m.ao*f.mask.y,vec2f(0),m.rough,m.height);
-    let lit=hp_lit(mat,m.n_shaded,n,v,l,direct,indirect(gi,p,n),NS_SKY_COL,gi.opening,wet);
+    if !wood { m.ao*=f.mask.y; }
+    let n_ind=rs_unit(mix(n,m.n_shaded,.72));
+    let lit=ns_lit(m,n,v,l,direct,indirect(gi,p,n_ind),gi.opening,wet);
     return vec4f(lit,dist);
 }
 
@@ -579,14 +672,57 @@ fn bent_vertex(i:u32)->LeafV {
     let b=rs_bent(p,n,axis,attr.x,seconds());
     return LeafV(vec4f(2,2,2,1),b.p,b.n,b.axis,unpack2x16unorm(row.uv16),attr,tag);
 }
-@vertex fn leaf_shadow_vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
-    let f=bent_vertex(i);
-    return select(f.clip,ns_sun_clip(f.p),f.tag!=0u);
+fn leaf_cutout(organ:u32,uv:vec2f,wind:f32,fp:f32)->bool {
+    let edge=abs(2.*uv.x-1.);
+    switch organ {
+        case 9u,10u: {
+            let taper=pow(max(0.,sin(RS_PI*pow(saturate(uv.y),.78))),.68)*(1.-.18*uv.y);
+            let freq=select(34.,22.,organ==9u);
+            let notch=select(.42,.24,organ==9u);
+            let frill=1.-notch+notch*(.5+.5*sin(uv.y*freq+wind*14.));
+            return edge>taper*mix(frill,1.,smoothstep(.012,.045,fp));
+        }
+        case 1u,8u: {
+            if fp>=.012 { return false; }
+            let tooth=select(.18,.12,organ==8u);
+            let phase=select(25.13274,31.41593,organ==8u)*uv.y;
+            return edge>1.-tooth*(.5+.5*cos(phase));
+        }
+        default: { return false; }
+    }
 }
-@fragment fn leaf_shadow_fs() {}
+struct LeafShadowV {
+    @builtin(position) clip:vec4f, @location(0) uv:vec2f,
+    @location(1) wind:f32, @location(2) @interpolate(flat) organ:u32,
+}
+@vertex fn leaf_shadow_vs(@builtin(vertex_index) i:u32)->LeafShadowV {
+    let f=bent_vertex(i);
+    return LeafShadowV(select(f.clip,ns_sun_clip(f.p),f.tag!=0u),f.uv,f.attr.x,f.tag&255u);
+}
+@fragment fn leaf_shadow_fs(f:LeafShadowV) {
+    // Project the same full-detail margins without depending on the view camera.
+    if leaf_cutout(f.organ,f.uv,f.wind,0.) { discard; }
+}
+fn is_stem(organ:u32)->bool { return organ==15u || organ==18u || organ==19u; }
 @vertex fn leaf_vs(@builtin(vertex_index) i:u32)->LeafV {
     var f=bent_vertex(i);
-    if f.tag!=0u { f.clip=project(camera(),f.p); }
+    if f.tag==0u { return f; }
+    let cam=camera();
+    if is_stem(f.tag&255u) {
+        // attr.z includes the instance scale. Expand only the eye pass and
+        // preserve the original coverage for the opaque fragment pass.
+        let z=max(cam.near_z,dot(f.p-cam.eye,cam.fwd));
+        let px_m=2.*cam.tan_half_fov*z/resolution().y;
+        let r_orig=max(.0005,.05*f.attr.z);
+        let r_min=min(.016,.58*px_m);
+        f.attr.w=1.;
+        if r_orig<r_min {
+            let radial=ns_unit(f.n-dot(f.n,f.axis)*f.axis,f.n);
+            f.p+=radial*(r_min-r_orig);
+            f.attr.w=saturate(r_orig/r_min);
+        }
+    }
+    f.clip=project(cam,f.p);
     return f;
 }
 // Linear reflectance, backlit transmission and cuticle roughness are tied to
@@ -608,7 +744,7 @@ fn species(organ:u32,age:f32,u:f32,tip:f32)->Tissue {
             let needle=mix(vec3f(.031,.086,.036),vec3f(.092,.166,.045),u);
             return Tissue(needle*(.89+.35*tip),.40+.17*tip,.59);
         }
-        case 11u: { return Tissue(mix(vec3f(.028,.056,.009),vec3f(.143,.227,.048),tip),.28,.87); }
+        case 11u: { return Tissue(mix(vec3f(.024,.052,.009),vec3f(.235,.295,.055),tip),.30,.87); }
         case 16u: { return Tissue(mix(vec3f(.068,.028,.009),vec3f(.177,.086,.024),u),0.,.85); }
         case 17u: { return Tissue(vec3f(.69,.54,.37),.30,.61); }
         default: { return Tissue(mix(vec3f(.058,.033,.017),vec3f(.129,.067,.032),u),0.,.79); }
@@ -622,20 +758,27 @@ fn species(organ:u32,age:f32,u:f32,tip:f32)->Tissue {
     let v=rs_unit(cam.eye-f.p);
     var n=rs_unit(f.n);
     let fp=hp_footprint(1./f.clip.w,cam.tan_half_fov,resolution().y,dot(n,v));
+    if leaf_cutout(organ,f.uv,f.attr.x,fp) { discard; }
+    let u=rnd(key);
+    // Spent rachises still need the stem radius clamp but retain the dry blade colour.
+    let material=select(organ,16u,organ==18u && age==1.);
+    let leaf=species(material,age,u,select(f.uv.y,f.attr.w,organ==11u));
+    var rho=leaf.rho;
     if organ==14u {
-        let g=rs_bark_fibers(f.uv.x,32.*f.uv.y,2.5*f.attr.z,age,fp,key);
-        n=rs_unit(n-g.x*cross(n,f.axis)-g.y*f.axis);
+        let r_local=.25*f.attr.z;
+        let tu=rs_unit(cross(n,f.axis));
+        let tv=cross(tu,n);
+        let g=rs_bark_fibers(f.uv.x,32.*f.uv.y,r_local,max(r_local,age),fp,key);
+        n=rs_unit(n-g.x*tu-g.y*tv);
+        rho=mix(vec3f(.095,.045,.022),vec3f(.155,.148,.138),g.z);
     }
     n=select(-n,n,dot(n,v)>=0.);
-    let u=rnd(key);
-    let leaf=species(organ,age,u,select(f.uv.y,f.attr.w,organ==11u));
     let a=cg_sample(Bounce,Opening,Linear,f.p+.02*n,n);
     let l=NS_SUN_DIR;
     let nl=dot(n,l);
     let sun=NS_SUN_COL*shadow(f.p,select(-n,n,nl>0.));
-    let front=indirect(a,f.p,n)+sun*max(0.,nl);
-    var light=front;
-    var rho=leaf.rho;
+    let ambient=indirect(a,f.p,n);
+    var light=ambient+sun*max(0.,nl);
     var spec=vec3f(0);
     if leaf.trans>0. {
         let b=cg_sample(Bounce,Opening,Linear,f.p-.02*n,-n);
@@ -657,6 +800,7 @@ fn species(organ:u32,age:f32,u:f32,tip:f32)->Tissue {
             spec=.024*rim*(a.opening+.16*sun)*vec3f(.66,1.,.32);
         }
     }
-    let lit=rho*light*(mix(.61,1.,f.attr.y)/RS_PI)+spec;
+    var lit=rho*light*(mix(.61,1.,f.attr.y)/RS_PI)+spec;
+    if is_stem(organ) { lit=mix(ambient*vec3f(.38,.44,.40),lit,mix(.48,1.,f.attr.w)); }
     return vec4f(lit,distance(f.p,cam.eye));
 }

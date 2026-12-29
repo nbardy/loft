@@ -32,6 +32,8 @@ struct PlantPose { origin:vec4f, along:vec4f, up:vec4f }
 
 const NS_SHRINE_BASE = vec3f(.84,.74,.14);
 const NS_FLAME_POS = NS_SHRINE_BASE + vec3f(0,.68,0);
+const NS_FLAME_COL = vec3f(.95,.52,.12);
+const NS_CAM2_EYE = vec3f(-.80,1.68,-.56);
 const NS_SUN_DIR = vec3f(-.46485723,.7747654,-.4285398);
 const NS_SUN_COL = vec3f(6.45,5.8,4.7);
 const NS_SKY_COL = vec3f(.68,.83,1.02);
@@ -39,6 +41,10 @@ const WAVE_ORIGIN = vec2f(-6.4,-18.5);
 fn seconds()->f32 { return 6.*loft_params[3].x; }
 fn resolution()->vec2f { return vec2f(max(frame.size.xy,vec2u(1))); }
 fn ns_unit(v:vec3f,fallback:vec3f)->vec3f { return select(fallback,rs_unit(v),dot(v,v)>1e-12); }
+fn ns_cg_sky(g:CgLight,n:vec3f)->f32 {
+    // A tilted relief normal can turn away from the first moment of an open canopy.
+    return clamp(.55*g.opening+.85*dot(rs_unit(n),g.moment),.14*g.opening,1.);
+}
 fn flicker()->f32 { return 1.+.068*sin(seconds()*11.3)+.047*cos(seconds()*17.9+1.2); }
 fn sway(t:f32)->vec3f {
     return t*t*vec3f(.019*sin(7.4*seconds()+3.*t),.012*sin(9.1*seconds()),.013*cos(6.3*seconds()+2.*t));
@@ -50,7 +56,7 @@ fn corner(i:u32)->vec2u {
 fn camera()->SrCam {
     let a=smoothstep(0.,1.,loft_params[4].x);
     let b=smoothstep(1.,2.,loft_params[4].x);
-    let eye=mix(mix(vec3f(-1.28,1.76,5.45),vec3f(-1.15,1.05,3.18),a),vec3f(-.80,1.68,-.56),b);
+    let eye=mix(mix(vec3f(-1.28,1.76,5.45),vec3f(-1.15,1.05,3.18),a),NS_CAM2_EYE,b);
     let aim=mix(mix(vec3f(.16,.81,-1.25),vec3f(.52,1.14,.05),a),vec3f(-.72,1.07,-9.6),b);
     let f=rs_unit(aim-eye);
     let r=rs_unit(cross(f,RS_Y));
@@ -133,8 +139,9 @@ fn fault(p:vec3f)->f32 {
 }
 fn habitat(p:vec3f,n:vec3f,retention:f32)->f32 {
     let h=p.y-ns_water_mean_y(p.z);
-    let pad=smoothstep(.39,.55,distance(p.xz,NS_SHRINE_BASE.xz));
-    let garden=rs_moss_edge(p,n,h,.43+.25*n.y,.53+.28*exp(-.78*max(h,0.)),pad);
+    // Keep the seating pad clear while allowing moss on the stone ledges above it.
+    let pad=max(smoothstep(.39,.55,distance(p.xz,NS_SHRINE_BASE.xz)),smoothstep(.02,.06,p.y-NS_SHRINE_BASE.y));
+    let garden=rs_moss_edge(p,n,h,.43+.25*n.y,.53+.28*exp(-.26*max(h,0.)),pad);
     let colony=.57*grain3(2.75*p+garden.w*.21)+.28*grain3(6.7*p)+.15*garden.w;
     let crack=fault(p);
     let grip=smoothstep(.18,.78,n.y+.29*crack);
@@ -176,7 +183,7 @@ fn valley(xz:vec2f)->f32 {
     let relief=.041*sin(dot(xz,vec2f(2.13,-1.81)))+.028*cos(dot(xz,vec2f(4.14,2.79)));
     let ridge=smoothstep(16.75,19.3,-xz.y+.33*cos(2.*x))*(.96+.17*sin(3.*x));
     let hummock=smoothstep(.12,1.6,bank)*(.46*grain3(.94*vec3f(xz,2.1))+.19*grain3(vec3f(xz*3.2,.3))-.34);
-    return ns_water_mean_y(xz.y)-.43+.48*smoothstep(.11,1.16,d)+bank*(.36+.065*bank)+shelf+relief+ridge+hummock;
+    return ns_water_mean_y(xz.y)-.43+.48*smoothstep(.11,1.16,d)+bank*(.36+.046*min(bank,4.2))+shelf+relief+ridge+hummock;
 }
 struct NsTree { base:vec3f,radius:f32,height:f32 }
 fn ns_tree(id:u32)->NsTree {

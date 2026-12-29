@@ -6,6 +6,12 @@ fn tissue(o: vec3f, pt: RsPoint, axis: vec3f, organ: u32, seed: u32, age: f32, w
     let params = vec4f(wind,.72+.28*smoothstep(0.,.60,pt.uv.y),size*vec2f(.4,1));
     return rs_pack(RsPoint(o+pt.p,pt.n,pt.uv),axis,rs_pack_tag(organ,seed,u32(round(255.*age))),params);
 }
+fn stem_tissue(o: vec3f, pt: RsPoint, axis: vec3f, organ: u32, seed: u32, age: f32, wind: f32, r_m: f32) -> FloraVertex {
+    // The tube normal is the exact radial even on curled stems. Keep the growth
+    // axis perpendicular to it so leaf_vs can widen the tube along that radial.
+    let params=vec4f(wind,.72+.28*smoothstep(0.,.60,pt.uv.y),clamp(r_m/.05,0.,1.),0.);
+    return rs_pack(RsPoint(o+pt.p,pt.n,pt.uv),rs_side(pt.n,axis),rs_pack_tag(organ,seed,u32(round(255.*age))),params);
+}
 
 // Each fork starts inside the triangulated skin. Score *whole* headings, including both
 // daughter tips. Pushing individual sprays aside would break their woody connections.
@@ -23,7 +29,11 @@ fn branch_fork(i: u32) -> Fork {
     let height = 2.34+1.55*f32(tier)+.93*rnd(key)+select(0.,.76,tree==0u || tree==6u);
     let level = select(min(height/tr.height,.68),.39+.22*f32(tier),tree==5u);
     let v = (sqrt(.0484+3.12*level)-.22)/1.56;
-    let yaw = select(RS_PI,0.,tr.base.x<ns_creek_x(tr.base.z))+1.86*(rnd(key+1u)-.5)+.84*rs_hand(tree+tier)*f32(tier);
+    let creek = ns_creek_x(tr.base.z);
+    let base_yaw = select(RS_PI,0.,tr.base.x<creek);
+    let right_upper = tr.base.x>creek && tier>=1u;
+    let yaw = select(base_yaw+1.86*(rnd(key+1u)-.5)+.84*rs_hand(tree+tier)*f32(tier),
+                     RS_PI*f32((tree+tier)&1u)+2.2*(rnd(key+1u)-.5),right_upper);
     let r = min(.08+.04*rnd(key+2u),.49*tr.radius);
     let span = (1.32+1.19*rnd(key+3u))*clamp(4.2*tr.radius,.58,1.);
     var best: Fork;
@@ -31,7 +41,7 @@ fn branch_fork(i: u32) -> Fork {
     for(var j=0u; j<5u; j++) {
         let a = yaw+rs_hand(j)*.45*f32((j+1u)/2u);
         let skin = timber(tree,vec2f(fract(a/RS_TAU),v));
-        let f = Fork(skin.p-1.18*r*azimuth(a),a,span,r,key);
+        let f = Fork(skin.p-1.15*r*rs_unit(skin.n),a,span,r,key);
         let elbow = f.root+fork_delta(f,0u);
         let tips = min(gap(elbow+fork_delta(f,1u)),gap(elbow+fork_delta(f,2u)));
         let clearance = min(min(gap(mix(f.root,elbow,.58)),gap(elbow)),tips);
@@ -41,8 +51,8 @@ fn branch_fork(i: u32) -> Fork {
     return best;
 }
 
-// Planar arcs have a constant transverse Bishop seam. Path 1 reuses the last
-// primary ring; path 2 starts one station back, with its collar buried in wood.
+// Path 1 reuses the entire last primary ring, including its four-sided seam.
+// Path 2 starts one station back, with its collar buried in wood.
 fn station(f: Fork, path: u32, k: u32) -> RsBranchEnd {
     let primary = fork_delta(f,0u);
     let continuation = path==1u && k==0u;
@@ -53,23 +63,35 @@ fn station(f: Fork, path: u32, k: u32) -> RsBranchEnd {
     let scale = length(v);
     let origin = f.root+join*primary+select(0.,.058*length(primary),branch==2u)*RS_Y;
     let p = origin+t*v+(.116*scale*sin(RS_PI*t))*RS_Y;
-    let axis = rs_unit(v+(.116*scale*RS_PI*cos(RS_PI*t))*RS_Y);
+    let primary_end_axis = rs_unit(primary-(.116*length(primary)*RS_PI)*RS_Y);
+    let raw_axis = rs_unit(v+(.116*scale*RS_PI*cos(RS_PI*t))*RS_Y);
+    let axis = select(raw_axis,rs_unit(mix(primary_end_axis,raw_axis,smoothstep(0.,.35,t))),branch==1u);
     let split = .4+.2*rnd(f.key+24u);
     let collar = .58*f.radius*sqrt(select(split,1.-split,branch==2u));
-    let radius = select(mix(collar,.008,t),f.radius*(1.-.42*t),branch==0u);
-    return RsBranchEnd(p,axis,rs_across(RS_Y,v),radius,join*length(primary)+t*scale);
+    let flare = pow(1.-smoothstep(0.,.22,t),2.);
+    let r_primary = f.radius*(1.-.42*t)*(1.+.36*flare);
+    // The first daughter station is t=.25. Ease across two intervals so its
+    // radius still carries half the parent's collar at that station.
+    let r_fork1 = mix(.58*f.radius,mix(collar,.008,t),smoothstep(0.,.50,t));
+    let r_fork2 = mix(collar,.008,t)*(1.+.25*flare);
+    let radius = select(select(r_fork1,r_fork2,branch==2u),r_primary,branch==0u);
+    return RsBranchEnd(p,axis,rs_across(RS_Y,axis),radius,join*length(primary)+t*scale);
 }
 fn limb(q: u32, c: vec2f) -> FloraVertex {
     let f = branch_fork(q/56u);
     let j = (q%56u)/4u;
     let path = u32(j>=6u)+u32(j>=10u);
     let k = j-select(0u,2u+4u*path,path>0u);
+    let t_local = (f32(k)+c.y)/select(4.,6.,path==0u);
     let a = station(f,path,k);
     let b = station(f,path,k+1u);
     let pt = rs_limb(a,b,q%4u,c);
     let tag = rs_pack_tag(14u,f.key,u32(round(255.*f.radius)));
     let r = mix(a.radius,b.radius,c.y);
-    return rs_pack(pt,mix(a.axis,b.axis,c.y),tag,vec4f(.20*32.*pt.uv.y,.39,r/2.5,0.));
+    // Shade both sides of the shared primary/daughter ring alike.
+    let collar_t = select(t_local,min(t_local,1.-t_local),path==0u);
+    let ao = mix(.36,.86,smoothstep(0.,.28,collar_t));
+    return rs_pack(pt,mix(a.axis,b.axis,c.y),tag,vec4f(.20*32.*pt.uv.y,ao,clamp(r/.25,0.,1.),0.));
 }
 // Each row describes one contiguous batch in both the draw and the bank.
 // (first drawn quad, first stored quad, first placement, quads per prototype)
@@ -78,7 +100,7 @@ const REDWOOD=vec4u(149042,27386,3312,25);
 const SWORD=vec4u(213242,27986,5880,36);
 const SALAL=vec4u(268538,28850,7416,45);
 const TUFT=vec4u(323978,30290,8648,44);
-const NEAR_BLADE=.55;
+const NEAR_BLADE=1.00;
 fn batch(q:u32)->vec4u {
     if q<REDWOOD.x { return CEDAR; }
     if q<SWORD.x { return REDWOOD; }
@@ -96,34 +118,38 @@ fn spray(q:u32,c:vec2f,cedar:bool)->FloraVertex {
     let d=rs_unit(vec3f(1,.38*rnd(key)-.17,0));
     let wing=rs_across(RS_Y,d);
     var pt:RsPoint;
-    var wood=k<9u;
     if cedar {
         pt=rs_cedar_spray(d,wing,1.,key,k,c);
         if k>=9u {
             let part=(k-9u)%7u;
-            wood=part==0u;
-            if !wood {
-                // Expand the feather about its joint, never about the spray origin.
+            if part==0u {
+                // Green lateral stems share the needle material. Keep the strip
+                // on the midrib so the cutout leaves both ends attached.
+                pt.uv.x=.5;
+            } else {
                 let base=rs_cedar_spray(d,wing,1.,key,k,vec2f(0)).p;
                 let delta=pt.p-base;
                 let tip=rs_cedar_spray(d,wing,1.,key,k,vec2f(1)).p;
-                pt.p=base+1.74*delta+.78*(delta-pt.uv.y*(tip-base));
+                let axial=pt.uv.y*(tip-base);
+                let lateral=delta-axial;
+                pt.p=base+1.28*axial+.68*lateral;
             }
         }
     } else {
         pt=rs_bough(d,wing,1.,(key&0xffffffu)|(10u<<24u),k,c);
-        if wood {
-            let axis=rs_chord(d,-.17*RS_Y,pt.uv.y);
-            pt.p=axis+.64*(pt.p-axis);
-        } else {
+        if k>=9u {
             let t=.22+.104*f32((k-9u)/2u);
             let base=rs_chord(d,-.17*RS_Y,t);
-            pt.p=base+1.36*(pt.p-base);
+            pt.p=base+1.05*(pt.p-base);
         }
     }
-    // The short lateral axes of a cedar fan still carry green scales.
-    let organ=select(select(10u,9u,cedar),15u,k<9u);
-    return tissue(vec3f(0),pt,d,organ,key,rnd(key+1u),.155*length(pt.p),vec2f(.17,.049));
+    let wind=.155*length(pt.p);
+    if k<9u {
+        let r=select(mix(.011,.002,pt.uv.y),.0072*(1.-.65*pt.uv.y),cedar);
+        let axis=select(d-.34*pt.uv.y*RS_Y,d,cedar);
+        return stem_tissue(vec3f(0),pt,axis,15u,key,rnd(key+1u),wind,r);
+    }
+    return tissue(vec3f(0),pt,d,select(10u,9u,cedar),key,rnd(key+1u),wind,vec2f(.17,.049));
 }
 
 fn bank_site(z: f32, side: f32, extra: f32) -> Site {
@@ -184,7 +210,7 @@ fn sword(q:u32,c:vec2f,mid:bool)->FloraVertex {
         pt=rs_mid_frond(d,wing,l,age,key,part,c);
         if part>=12u {
             let base=rs_mid_frond(d,wing,l,age,key,part-(part%2u),vec2f(1,0)).p;
-            pt.p=base+1.44*select(NEAR_BLADE,.86,i==2u)*(pt.p-base);
+            pt.p=base+select(1.05*NEAR_BLADE,.86,i==2u)*(pt.p-base);
         }
     } else {
         pt=rs_frond(d,wing,l,age,key,part,c);
@@ -209,8 +235,9 @@ fn sword(q:u32,c:vec2f,mid:bool)->FloraVertex {
     if spent { pt.p-=.16*l*mix(sag.x*sag.x,sag.y*sag.y,fract(t*rows))*RS_Y; }
     let amplitude = .68*u*(.339+.661*u);
     let wind = mix(amplitude.x,amplitude.y,fract(t*rows))+select(.18*pt.uv.y*pt.uv.y,0.,stem);
-    let organ = select(select(1u,18u,stem),16u,spent);
-    return tissue(root.p-.002*root.n,pt,d,organ,key,select(age,1./255.,stem),wind,l*vec2f(.151,.041));
+    let o = root.p-.002*root.n;
+    if stem { return stem_tissue(o,pt,d,18u,key,select(1./255.,1.,spent),wind,l*.0052*(1.-.72*t)); }
+    return tissue(o,pt,d,select(1u,16u,spent),key,age,wind,l*vec2f(.151,.041));
 }
 fn salal(q:u32,c:vec2f)->FloraVertex {
     let k=q%45u;
@@ -218,21 +245,19 @@ fn salal(q:u32,c:vec2f)->FloraVertex {
     let d=vec3f(.31+.40*rnd(key+1u),.23+.51*rnd(key+2u),0);
     let wing=rs_across(RS_Y,d);
     let l=length(d);
-    var pt:RsPoint;
+    let arch=4.*(.10+.13*rnd(key))*RS_Y;
     if k<9u {
-        pt=rs_salal_cane(d,wing,l,key,k,c);
-        pt.p+=pt.n*(.0016-.0008*pt.uv.y);
+        let pt=rs_salal_cane(d,wing,l,key,k,c);
+        let axis=d+(1.-2.*pt.uv.y)*arch;
+        return stem_tissue(vec3f(0),pt,axis,15u,key,rnd(key+7u),.56*length(pt.p),l*mix(.011,.0032,pt.uv.y));
     }
-    else {
-        // Six rounded blades, each with three longitudinal spans and a fixed petiole.
-        let j=(k-9u)/6u;
-        let v=(f32(((k-9u)%6u)/2u)+c.y)/3.;
-        pt=rs_salal_cane(d,wing,l,key,9u+4u*j+(k-9u)%2u,vec2f(c.x,2.*v));
-        let arch=4.*(.10+.13*rnd(key))*RS_Y;
-        let base=rs_chord(d+arch,-arch,(f32(j)+.40)/7.1);
-        pt.p=base+1.41*select(NEAR_BLADE,.87,q/45u>=16u)*(pt.p-base);
-    }
-    return tissue(vec3f(0),pt,d,select(4u,15u,k<9u),key,rnd(key+7u),.56*length(pt.p),vec2f(.17,.108));
+    // Six rounded blades, each with three longitudinal spans and a fixed petiole.
+    let j=(k-9u)/6u;
+    let v=(f32(((k-9u)%6u)/2u)+c.y)/3.;
+    var pt=rs_salal_cane(d,wing,l,key,9u+4u*j+(k-9u)%2u,vec2f(c.x,2.*v));
+    let base=rs_chord(d+arch,-arch,(f32(j)+.40)/7.1);
+    pt.p=base+select(.98*NEAR_BLADE,.87,q/45u>=16u)*(pt.p-base);
+    return tissue(vec3f(0),pt,d,4u,key,rnd(key+7u),.56*length(pt.p),vec2f(.17,.108));
 }
 
 // Alder and vine leaves start at the sampled arm or petiole, in its own growth frame.
@@ -251,8 +276,9 @@ fn alder(q: u32, c: vec2f) -> FloraVertex {
     let axis=(1.23+.95*rnd(seed+3u))*RS_Y+.31*azimuth(RS_TAU*rnd(seed+4u));
     if k<12u {
         let t=.25*(f32(k/3u)+c.y);
-        let pt=rs_tube(t*axis,axis,vec3f(1,0,0),.019-.014*t,t,k,c);
-        return tissue(o,pt,axis,15u,seed,.02,.31*t,vec2f(.7,.02));
+        let r=.019-.014*t;
+        let pt=rs_tube(t*axis,axis,vec3f(1,0,0),r,t,k,c);
+        return stem_tissue(o,pt,axis,15u,seed,.02,.31*t,r);
     }
     let j=(k-12u)/38u;
     let part=(k-12u)%38u;
@@ -264,8 +290,9 @@ fn alder(q: u32, c: vec2f) -> FloraVertex {
     let root=o+t*axis;
     if part<6u {
         let s=.5*(f32(part/3u)+c.y);
-        let pt=rs_tube(v*s,v,wing,.011-.007*s,s,part,c);
-        return tissue(root,pt,v,15u,key,.01,.31*t+.19*s,vec2f(.2,.01));
+        let r=.011-.007*s;
+        let pt=rs_tube(v*s,v,wing,r,s,part,c);
+        return stem_tissue(root,pt,v,15u,key,.01,.31*t+.19*s,r);
     }
     let leaf=(part-6u)/8u;
     let s=.24+.245*f32(leaf);
@@ -286,14 +313,16 @@ fn vine(q: u32, c: vec2f) -> FloraVertex {
     let wind=.20*host.arc+.24*t;
     if k<24u {
         let a=vec3f(.375*cos(5.*t),-l,-.232*sin(4.*t));
-        return tissue(host.center,rs_tube(p,a,vec3f(1,0,0),.006-.004*t,t,k,c),a,19u,key,.01,wind,vec2f(l,.01));
+        let r=.0075-.0038*t;
+        return stem_tissue(host.center,rs_tube(p,a,vec3f(1,0,0),r,t,k,c),a,19u,key,.01,wind,r);
     }
     let d=azimuth(RS_TAU*rnd(key+21u)+3.55*f32(j));
     let stem=.035*d-.012*RS_Y;
     let part=(k-24u)%7u;
     if part<3u {
-        let pt=rs_tube(p+c.y*stem,stem,RS_Y,.002,c.y,part,c);
-        return tissue(host.center,pt,stem,18u,key,7./255.,wind,vec2f(.035,.004));
+        let r=.0035;
+        let pt=rs_tube(p+c.y*stem,stem,RS_Y,r,c.y,part,c);
+        return stem_tissue(host.center,pt,stem,18u,key,7./255.,wind,r);
     }
     let pt=blade_grid(p+stem,rs_unit(d-.62*RS_Y),.061+.055*rnd(key+j),key+j,part-3u,vec2f(c.x,2.*c.y+f32((part-3u)/2u)));
     return tissue(host.center,pt,d,7u,key+j,.42,wind+.07*pt.uv.y,vec2f(.09,.054));
@@ -303,25 +332,38 @@ fn vine(q: u32, c: vec2f) -> FloraVertex {
 // longer, and each whorl is rooted at the interpolated centre of a leader ring.
 fn leader(i:u32)->vec4f {
     let key=hash_u(i+873u);
-    let z=1.6-1.34*(f32(i/2u)+rnd(key));
-    var o=bank_site(z,rs_hand(i),1.52+2.73*rnd(key+1u)).p;
-    if i>=28u { o=bed(vec2f(-3.21+1.83*f32(i-28u),-18.6-.84*rnd(key))).p; }
+    var o:vec3f;
+    if i>=28u {
+        o=bed(vec2f(-3.21+1.83*f32(i-28u),-18.6-.84*rnd(key))).p;
+    } else if i>=18u && i<26u && (i&1u)==0u {
+        // Four existing leaders screen the upper bank, one per depth band.
+        let z=-1.5-10.5*(f32((i-18u)/2u)+rnd(key))*.25;
+        let extra=2.8+2.1*rnd(key+1u);
+        o=bed(vec2f(1.8+extra,z)).p;
+    } else {
+        let z=1.6-1.34*(f32(i/2u)+rnd(key));
+        o=bank_site(z,rs_hand(i),1.52+2.73*rnd(key+1u)).p;
+    }
     return vec4f(o-.065*RS_Y,2.38+2.26*rnd(key+2u));
 }
 fn sapling(q:u32,c:vec2f)->FloraVertex {
     let i=q/18u;
     let l=leader(i);
     let u=(f32((q%18u)/3u)+c.y)/6.;
-    let pt=rs_tube(l.w*u*RS_Y,RS_Y,vec3f(1,0,0),.056-.050*u,u,q,c);
-    return tissue(l.xyz,pt,RS_Y,15u,i,.5,.29*u,vec2f(l.w,.1));
+    let r=.056-.050*u;
+    let pt=rs_tube(l.w*u*RS_Y,RS_Y,vec3f(1,0,0),r,u,q,c);
+    return stem_tissue(l.xyz,pt,RS_Y,15u,i,.5,.29*u,r);
 }
 fn hanging_spray(p:vec3f,yaw:f32,span:f32,wind:f32,first:u32,key:u32)->PlantPose {
-    let x=rs_unit(azimuth(yaw)+(.11-.45*rnd(key+7u))*RS_Y);
+    var x=rs_unit(azimuth(yaw)+(.11-.45*rnd(key+7u))*RS_Y);
+    let d_cam2=min(distance(p,NS_CAM2_EYE),distance(p+.5*span*x,NS_CAM2_EYE));
+    if d_cam2<1.25 { x=rs_unit(x+.28*RS_Y); }
     let up=rs_side(x,RS_Y);
     let y=rs_turn(up,cross(x,up),1.22*(rnd(key+8u)-.5));
     // Prune towards the same shaft used by the fork search and light bake.
     let reach=min(gap(p),gap(p+.64*span*x));
-    let size=span*(.62+.30*rnd(key+6u))*mix(.31,1.,smoothstep(.54,1.65,reach));
+    let clear=smoothstep(.65,1.35,d_cam2);
+    let size=span*(.62+.30*rnd(key+6u))*mix(.31,1.,smoothstep(.54,1.65,reach))*clear;
     return pose(p,x,y,size,wind,first);
 }
 fn crown(i:u32,cedar:bool)->PlantPose {
@@ -380,7 +422,7 @@ fn bank_patch(i:u32,key:u32)->Site {
         return rock(id,vec2f(fract(u+.34*(jitter.x-.5)),.11+.16*jitter.y));
     }
     let z=-1.07-.68*(f32((i-56u)%8u)+jitter.y);
-    return bank_site(z,1.,1.05+.98*(f32((i-56u)/8u)+jitter.x));
+    return bank_site(z,1.,1.45+1.35*(f32((i-56u)/8u)+jitter.x));
 }
 fn undergrowth(i:u32,fern:bool)->PlantPose {
     let stride=select(7u,8u,fern);
@@ -465,8 +507,9 @@ fn deadfall(q:u32,c:vec2f)->FloraVertex {
     let xz=o.xz+l*(t*dir.xz+.094*sin(t*4.)*vec2f(dir.z,-dir.x));
     let s=bed(xz);
     let r=(.023+.036*rnd(key+2u))*(1.-.81*t);
-    let pt=rs_tube(s.p+.43*r*s.n,rs_side(s.n,dir),s.n,r,t,q,c);
-    return tissue(vec3f(0),pt,dir,15u,key,.93,0.,vec2f(l,r));
+    let axis=rs_side(s.n,dir);
+    let pt=rs_tube(s.p+.43*r*s.n,axis,s.n,r,t,q,c);
+    return stem_tissue(vec3f(0),pt,axis,15u,key,.93,0.,r);
 }
 fn litter(q: u32, c: vec2f, curled: bool) -> FloraVertex {
     let cells = select(6u,8u,curled);
@@ -483,7 +526,7 @@ fn litter(q: u32, c: vec2f, curled: bool) -> FloraVertex {
     } else {
         let t=.5*(f32(part/3u)+c.y);
         let p=l*(t*d+.09*sin(RS_PI*t)*cross(RS_Y,d))+.0025*RS_Y;
-        pt=rs_tube(p,d,RS_Y,.004-.0028*t,t,part,c);
+        pt=rs_tube(p,d,RS_Y,.0045-.0013*t,t,part,c);
     }
     let floor_pt = bed(o.xz+pt.p.xz);
     if o.y<ns_water_mean_y(o.z) { return rs_empty_vertex(); }
@@ -501,8 +544,9 @@ fn bloom(q: u32, c: vec2f) -> FloraVertex {
     let tip=(.087+.14*rnd(key+7u))*axis;
     if cell<6u {
         let t=.5*(f32(cell/3u)+c.y);
-        let pt=rs_tube(t*tip,axis,vec3f(1,0,0),.0017,t,cell,c);
-        return tissue(site.p,pt,axis,18u,key,4./255.,.16*t,vec2f(.2,.003));
+        let r=.0035;
+        let pt=rs_tube(t*tip,axis,vec3f(1,0,0),r,t,cell,c);
+        return stem_tissue(site.p,pt,axis,18u,key,4./255.,.16*t,r);
     }
     let d=rs_side(axis,azimuth(RS_TAU*(rnd(key)+.2*f32((cell-6u)/2u))));
     let l=.016+.017*rnd(key+63u);
