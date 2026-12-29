@@ -35,7 +35,7 @@ fn margin_source(i:u32,clear_fraction:f32)->vec2f {
     }
     // Pair the same rest station across the wall, including the
     // unequal steps on the two sides of the chart.
-    let opposite=400.-1.0546875*f32(row-416u);
+    let opposite={{MATE}}(f32(row));
     let j=241u*u32(opposite)+x;
     let a=VertexLamps[j];
     let b=VertexLamps[j+241u];

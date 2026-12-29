@@ -19,9 +19,8 @@ fn stage_settings()->vec4f{return {{STAGE}}();}
     let dx=Shell[row*241u+(col+1u)%240u].pos.xyz-Shell[row*241u+(col+239u)%240u].pos.xyz;
     let dy=Shell[i+241u].pos.xyz-Shell[i-241u].pos.xyz;
     let area=max(.0001,.25*length(cross(dx,dy)));
-    // Match the same axial coordinate before deformation. These are
-    // the outer and inner spacings of the rolled chart, 0.16 and 0.16875.
-    let mate=400.-1.0546875*f32(row-416u);
+    // The source and exit agree in metres, including on the long shaft.
+    let mate={{MATE}}(f32(row));
     let j=u32(mate)*241u+col;
     let a=VertexLamps[j];
     let b=VertexLamps[j+241u];

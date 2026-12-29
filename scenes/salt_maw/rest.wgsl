@@ -8,9 +8,9 @@ fn material_address(local:vec2f,mantle:bool)->vec4f {
     // The crossing uses a 192 m shaft, plus nine metres of collar.
     // The early stills used 55+9. Correct position AND the differential
     // or a mark changes scale and blur at the tangent of the lip.
-    let strata={{SHELL_WEAR}}();
-    if local.y<400. && (strata.y>0. || strata.z>0.) && stage_settings().x>5.5 {
-        return vec4f(.2048*local.x,9.+.5025*(local.y-400.),.2048,.5025);
+    let dy_outer={{BACK_PITCH}}();
+    if local.y<400. && dy_outer!=.16 {
+        return vec4f(.2048*local.x,9.+dy_outer*(local.y-400.),.2048,dy_outer);
     }
     let arc=.66*3.14159265/16.;
     let s=-55.+.16*min(400.,local.y)+arc*clamp(local.y-400.,0.,16.)+.16875*max(0.,local.y-416.);

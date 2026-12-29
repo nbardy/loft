@@ -81,6 +81,15 @@ param relief_m: f = 0 in 0..0.28
 param cuticle_detail: f = 0 in 0..1.5
 param relief_light: f = 0 in 0..1
 fn mantle_wear() -> v4 { [shell_wear,relief_m,cuticle_detail,relief_light] }
+# The exterior has 400 axial intervals. The extended shaft in
+# leap_spine adds 137 metres to the old 55 metre portrait stock.
+# Keep the archived takes on their original optical registration.
+fn back_pitch() -> f {
+    select(0.16,(192.0+9.0)/400.0,action>5.5 && (relief_m>0.0 || cuticle_detail>0.0))
+}
+fn backing_row(row: f) -> f {
+    select(400.0-(0.16875/back_pitch())*(row-416.0),816.0-row,row<=416.0)
+}
 fn succession() -> f { throat_growth }
 fn launch_controls() -> v4 { [fang_m,clod_share,shell_wear,throat_growth] }
 param plume_roll: f = 0 in 0..1
@@ -1479,7 +1488,7 @@ schedule Main {
   }
   table(Panels,row: DiffusePanel,capacity: 1920)
   pass expose_lining reads [FrameUniform,Shell,HazeField,LayerLight,AirFrame,FineDust,SunMap] writes [Panels] {
-    dispatch("panels.wgsl","expose",30,depth: "beam_depth.wgsl",fine_fold: "fold_dust.wgsl",shears: "shear_pair.wgsl",fold_wind: fold_wind,stops: stops,stage: stage,valves: valves,
+    dispatch("panels.wgsl","expose",30,mate: backing_row,depth: "beam_depth.wgsl",fine_fold: "fold_dust.wgsl",shears: "shear_pair.wgsl",fold_wind: fold_wind,stops: stops,stage: stage,valves: valves,
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,noise: "../../stdlib/noise/value3.wgsl",
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       score: "score.wgsl",sun: "sun.wgsl",lighting: lighting,
@@ -1503,7 +1512,7 @@ schedule Main {
   mesh_exchange(220826,canopy,transfer)
   table(SheetPoints,row: SheetPoint,capacity: 34560)
   pass load_lining reads [FrameUniform,Shell,VertexLamps,MeshFirst,MeshSecond] writes [SheetPoints] {
-    dispatch("perfusion.wgsl","receive",540,stain: sheet_settings,lighting: lighting,score: "score.wgsl",
+    dispatch("perfusion.wgsl","receive",540,mate: backing_row,stain: sheet_settings,lighting: lighting,score: "score.wgsl",
       stage: stage,valves: valves)
   }
   scatter_sheet(240,144,sheet_settings)
@@ -1514,7 +1523,7 @@ schedule Main {
   table(SurfaceMap,row: SurfaceLight,capacity: 220826)
   table(BounceSlope,row: IrradianceSlope,capacity: 220826)
   pass collect_light reads [FrameUniform,VertexLamps,Through,MeshFirst,MeshSecond,SheetBlur,ArcExposure,MeshGradient] writes [SurfaceMap,BounceSlope] {
-    dispatch("gather.wgsl","gather",3451,transport: transfer,chart: "charts.wgsl",
+    dispatch("gather.wgsl","gather",3451,mate: backing_row,transport: transfer,chart: "charts.wgsl",
       lighting: lighting,stain: sheet_settings,finish: finish,margins: margins,arc_lamp: arc_lamp)
   }
   pass sculpt reads [FrameUniform,Shell,ViewFrame,FilmState,BedCut,ContinuumBank,QuadBvh,HazeField,LampRead,SurfaceMap,BounceSlope,SunMap] writes [Plate,Z] {
@@ -1529,7 +1538,7 @@ schedule Main {
       pleats: "../../stdlib/materials/continuum_pleats.wgsl",pleat: pleat,breaks: breaks,fold_profile: fold_profile,
       mineral: "../../stdlib/materials/continuum_enamel.wgsl",tooth_finish: tooth_finish,replacement: replacement,
       flux: "../../stdlib/materials/two_flux.wgsl",socket: "socket.wgsl",
-      rig: softboxes,rest: "rest.wgsl",trace: "../../stdlib/render/indexed_bvh.wgsl",area: "../../stdlib/lighting/rectangular_area.wgsl",cards: "rectangles.wgsl",
+      rig: softboxes,rest: "rest.wgsl",back_pitch: back_pitch,trace: "../../stdlib/render/indexed_bvh.wgsl",area: "../../stdlib/lighting/rectangular_area.wgsl",cards: "rectangles.wgsl",
       country: country,wind: sweep,hills: "landscape.wgsl",dunes: "dunes.wgsl",transport: transfer,stain: sheet_settings,dentition: dentition,
       stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,margins: margins,rings: shell_rings,bands: bands,
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",

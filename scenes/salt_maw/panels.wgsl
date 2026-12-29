@@ -54,10 +54,8 @@ fn reached(f:Footprint)->f32 {
     let x=4u*(i%60u);
     let y=408u+4u*(i/60u);
     let inside=panel_at(x,y);
-    // The two charts advance by 0.16875 m and 0.16 m in opposite
-    // directions before the same cleft warp. Match those coordinates,
-    // not the indices. The lip itself is a sixteen-row half circle.
-    let mate=select(400.-1.0546875*(f32(y)-416.),816.-f32(y),y<=416u);
+    // Share the outer station with the tissue and edge-light solves.
+    let mate={{MATE}}(f32(y));
     let j=u32(floor(mate));
     let a=panel_at(x,j);
     let b=panel_at(x,j+1u);
