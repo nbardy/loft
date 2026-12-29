@@ -87,7 +87,10 @@ fn dress_mantle(base:Tissue,map:SkinMap,n:vec3f,axis:vec3f,view:vec3f,
     // polished film for the protected troughs inside the turn.
     let shelter=saturate(.66*incision+.41*stock.z+.17*growth.y);
     let pool=saturate(.52+.64*buckle.z-.45*ga*bundle.z+.73*incision+.37*stock.z-.51*polish);
-    let water=saturate((.19*rim+.91*inside)*(.21+.79*pool)+.51*rim*pool*pool);
+    // The free margin gets scoured before the cuts dry out.
+    let scrub=rim*(1.-shelter)*smoothstep(-.14,.37,
+                      .29*stock.x+.39*polish+.73*gc*fib.z-.56*gb*part.z+.31*buckle.z);
+    let water=saturate((.19*rim+.91*inside)*(.21+.79*pool)+.51*rim*pool*pool)*(1.-.77*scrub);
     let detail=1.-.26*water;
     let retain=1.-min(1.,amount)*.35;
     let g0=prior*retain+amount*detail*(cut+pull*intact.xy);
@@ -102,7 +105,7 @@ fn dress_mantle(base:Tissue,map:SkinMap,n:vec3f,axis:vec3f,view:vec3f,
     // Carry the same fraction of the substrate slope variance as of
     // the resolved slopes. Replacing roughness wholesale loses the
     // filtered glands precisely when they slip under the footprint.
-    let local=max(.18,mix(wet_rough,dry_rough,outside));
+    let local=max(.18,mix(mix(wet_rough,dry_rough,outside),.68,scrub));
     let rough=sqrt(sqrt(mix(pow(local,4.),pow(base.rough,4.),retain*retain)));
     let spread=continuum_fold_residual_variance(max(.18,rough),amount*amount*detail*detail*(lost+variance));
     // A light, frayed mineral margin sits on the polished dark horn.
@@ -113,12 +116,20 @@ fn dress_mantle(base:Tissue,map:SkinMap,n:vec3f,axis:vec3f,view:vec3f,
     let corneous=base.base*vec3f(.97,1.02,1.09)*(.94+.34*stock.x+.54*scrap);
     let dry=mix(corneous,vec3f(.53,.287,.137),.38*residue+.09*scrap);
     let wet=base.base*vec3f(1.03,.87,.83)*(1.+.24*(stock.w-.5)+.23*polish);
-    let tissue=mix(wet,dry,outside)*(1.+.47*grain-.14*buckle.z);
-    let colour=saturate(mix(base.base,tissue*exp(-incision*vec3f(.62,.81,.77)),min(1.,amount)));
+    let grain_contrast=mix(.47,.24,outside*smoothstep(.06,.24,map.pitch));
+    let flaked=mix(wet,vec3f(.59,.247,.113),.39*scrub);
+    let tissue=mix(flaked,dry,outside)*(1.+grain_contrast*grain-.14*buckle.z);
+    let dye=mix(vec3f(.265,.396,.379),vec3f(.51,.73,.68),outside);
+    let colour=saturate(mix(base.base,tissue*exp(-incision*dye),min(1.,amount)));
     let skin=Tissue(colour,normal,min(.89,spread),mix(base.moisture,water,min(1.,amount)));
     // Incoming transmission has already been spread over the wall.
     // Restore local optical depth only on the final trip to the surface.
-    let absorb=.56*incision+.14*stock.z-.15*polish-.32*grain+.18*(stock.w-.38);
-    let tint=exp(-vec3f(.91,1.39,1.62)*(1.-outside)*absorb*amount);
+    // The normal path is in the sheet solution. Add only the excess
+    // distance at this view angle inside tissue, using Snell's law.
+    let cos_o=saturate(dot(normal,view));
+    let excess=inverseSqrt(1.-(1.-cos_o*cos_o)/(1.36*1.36))-1.;
+    let absorb=.31*incision+.11*stock.z-.11*polish-.31*grain+.18*(stock.w-.38);
+    let path=vec3f(.91,1.39,1.62)*absorb+vec3f(.67,1.34,1.68)*excess;
+    let tint=exp(-(1.-outside)*path*amount);
     return MantleDetail(skin,tint,mix(film,water,min(1.,amount)),shelter,vec3f(incision,polish,water));
 }

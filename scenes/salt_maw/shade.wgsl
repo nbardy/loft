@@ -589,7 +589,9 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         return vec4f(mix(pigment*(tone+edge*hatch),vec3f(1.,.863,.524),zero),1.);
     }
     if channel_id()>=61. && channel_id()<89. && f.start!=0u {return vec4f(0.,0.,0.,1.);}
-    if channel_id()>=89. && (f.start<139057u || f.start>=150721u) {return vec4f(0.,0.,0.,1.);}
+    // Keep the enamel diagnostics local to the four tooth passes.
+    if channel_id()>=93. && f.start!=0u {return vec4f(0.,0.,0.,1.);}
+    if channel_id()>=89. && channel_id()<=92. && (f.start<139057u || f.start>=150721u) {return vec4f(0.,0.,0.,1.);}
     if channel_id()==73. {
         let station=band_station(f.uv.y,select(-12.,event_time(),stage_settings().x>.5));
         let amount=1.-station.y;
@@ -925,6 +927,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     }
     if ch==77. {return vec4f(0.,0.,0.,1.);}
     if ch==70. {return vec4f(f.grit.yzw,1.);}
+    let before_coat=skin.base;
     var tissue_filter=vec3f(1.);
     if patina>0. {
         let coat=mantle_finish(skin,map,n,f.tangent,growth,inner,lip,depth,patina,seed);
@@ -943,6 +946,16 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         if ch==93. {return vec4f(detail.marks,1.);}
     }
     if ch==93. {return vec4f(0.,0.,0.,1.);}
+    // Raised muscle presses on the painted fan. Colour the substrate
+    // before applying the light, leaving the reflected sky untinted.
+    let anatomy=saturate(layers.z);
+    if anatomy>0. && style.y>1.5 && sleeve>0. {
+        let fan=palatal_fan(bearing,s,depth);
+        let dye=(style.y-1.5)*anatomy*sleeve;
+        let pad=(.14*fan.x+.59*fan.y)*(.72+.4*folds.ridge);
+        skin.base=mix(skin.base,vec3f(.52,.086,.039),saturate(dye*pad));
+        skin.base*=1.-.38*fan.z*dye;
+    }
     var coating=0.;
     var mat=skin;
     var binder=vec3f(0.);
@@ -1135,7 +1148,10 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         let coated=saturate(inner+lip+tooth);
         // A pleat darkens the incident light and lengthens the
         // transmission path. Do not apply its pigment again at exit.
-        let exit_base=mix(mat.base,mucosa_base,oblique*pleat_gate*(1.-coating));
+        // Both coatings have their own filter for the transmitted ray.
+        // Including their surface albedo here traced a second dark loop.
+        let exit_pigment=mix(mat.base,before_coat,anatomy);
+        let exit_base=mix(exit_pigment,mucosa_base,oblique*pleat_gate*(1.-coating));
         let outward_path=exit_layer(exit_base,pigment,glands.y+.41*glands.z,film.z*coated*(1.-tooth));
         let emerging=(subsurface+cheek)*outward_path*path_loss*transfer*mix(vec3f(1.),pad_filter,inner)*tissue_filter;
         let substrate_light=mat.base*(broad+direct)+emerging;
@@ -1290,11 +1306,11 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             beauty=mix(beauty,vec3f(.71,.319,.136)*(.49+.43*wrap+.37*rub+.16*fleck),cover);
         }
     }
-    if style.y>1.5 && inner>0. {
+    if style.y>1.5 && inner>0. && anatomy<1. {
         let fan=palatal_fan(bearing,s,depth);
         // Flat plates used a painted ivory return. On the curved crown
         // that swamped both the dark sockets and the lit cutting edge.
-        let amount=(style.y-1.5)*inner*(1.-coating)*select(1.,0.,f.pos.w<= -3.);
+        let amount=(style.y-1.5)*(1.-anatomy)*inner*(1.-coating)*select(1.,0.,f.pos.w<= -3.);
         let rim=pow(1.-vn,3.);
         let gold=vec3f(1.,.47,.16);
         let blood=vec3f(.68,.036,.017);
