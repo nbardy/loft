@@ -2,7 +2,7 @@
 // For another probe use a fresh evidence directory, group IDs, and keys. Keep the
 // board immutable during review. Static Buddies reads would require these ignored
 // captures in a Git base tree, so give each visual judge only its exact PNG paths.
-import { readFileSync } from 'node:fs';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { agent, parallel, workflow } from 'expedition';
 import { z } from 'zod';
@@ -118,14 +118,17 @@ Choose a first probe and a distinct rival. State what you would drop, the best c
 and a falsifiable condition for pivoting. Do not claim any visual outcomes.`,
       }),
     );
-    const need = (why: string) => ({ disposition: 'NEED_EVIDENCE', why });
+    // Buddies marks every normal return as met, even a request for more evidence.
+    const need = (why: string): never => { throw new Error('NEED_EVIDENCE — ' + why); };
     if (cost.t !== 'passed' || cost.out.priority === cost.out.strongestRival)
       return need('Independent strategy comparison missing');
     const votes: Record<string,Ballot> = {};
     const disputed: Panel[] = [];
     for (const [i, p] of panels.entries()) {
       const result = art[i];
-      if (result.t !== 'passed' || !complete(p, result.out)) return need('Incomplete masked panel ' + p.id);
+      if (result.t !== 'passed') return need('Masked panel ' + p.id + ' ' + result.t);
+      if (!complete(p, result.out)) return need('Incomplete masked panel ' + p.id +
+        (result.out.missing.length ? ' missing ' + result.out.missing.join(', ') : ''));
       votes[p.id] = result.out;
       if (result.out.priority !== cost.out.priority || result.out.rows.some(v => ['TIE','REJECT'].includes(v.pick)))
         disputed.push(p);
@@ -156,9 +159,18 @@ No approval, edits or launch. Evidence packet follows.\n${JSON.stringify(evidenc
     if (result.t !== 'passed') return need('No decision receipt');
     const d = result.out;
     if (d.disposition === 'NEED_EVIDENCE') return need(d.stopRule);
-    if (d.approach === 'NONE' || !d.evidenceIDs.length || d.evidenceIDs.some(id => !Object.hasOwn(labels,id))
-      || (d.disposition === 'PROBE') !== (d.approach[0] === cost.out.priority))
-      return need('Unsupported direction or unverified image citation');
-    return { ...d, disputed: disputed.map(p => p.id), reviewedAgain: target?.id ?? null };
+    const unknown = d.evidenceIDs.filter(id => !Object.hasOwn(labels, id));
+    if (!d.evidenceIDs.length || unknown.length)
+      return need('Unverified image citation ' + (unknown.join(', ') || '(empty)'));
+    if (d.approach === 'NONE' || (d.disposition === 'PROBE') !== (d.approach[0] === cost.out.priority))
+      return need('Unsupported direction ' + d.approach);
+    // The CLI displays status only. Replaying the same step replaces its own receipt atomically.
+    const receipt = { ...d, disputed: disputed.map(p => p.id), reviewedAgain: target?.id ?? null };
+    const file = evidence + '/decision-' + result.ref.id + '.json';
+    const temp = file + '.' + process.pid + '.tmp';
+    writeFileSync(temp, JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600 });
+    renameSync(temp, file);
+    console.log(file);
+    return receipt;
   },
 });

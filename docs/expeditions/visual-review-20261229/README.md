@@ -2,7 +2,7 @@
 
 **Decision on 29 December 2026 — keep the engineering, reopen the art direction.** Fern Bank is the strongest approach shot. Wave 3 is a better base for the other nature views than Stage A. Keep the older wood as a visual control. Both heads improve with the full tier, but neither portrait holds up as a photograph. The claim that four polish items will finish the job has no supporting comparison.
 
-[Interactive review](../../../out/studies/expedition-review-20261229/index.html) · [Blind ballots, material tests and limitations](RECEIPTS.md) · [Adaptive Buddies plan](../../../tools/loft-verify/visual_expedition/next.workflow.ts) · [Original handoff](../../../agent_notes/2026-12-29_mega_expedition_continuum_mesh_bake/FINAL_NATURE_HANDOFF.md)
+[Interactive review](../../../out/studies/expedition-review-20261229/index.html) · [Blind ballots, material tests and limitations](RECEIPTS.md) · [Run the Ravine challenge](#run-the-ravine-challenge) · [Original handoff](../../../agent_notes/2026-12-29_mega_expedition_continuum_mesh_bake/FINAL_NATURE_HANDOFF.md)
 
 ## The six competing directions
 
@@ -48,22 +48,44 @@ This is a proposed next budget. The work completed in this review is recorded be
 | 2 · Rival compositions | Four compositions, two cameras. The larger closure wins one view and loses another. | Pivot away from vine count. | Can a different camera or a receding background protect the waterfall in both views? |
 | 3 · Head and shared tech | Missing live inputs. Existing code shows camera-relative lights and deliberate fourth-power width. | Recover inputs before changing skin physics. Park cavity transport and glint papers. | Does separately visible eye reflection or broader studio lighting restore expression? |
 
-## What is runnable
+## Run the Ravine challenge
 
-The [workflow](../../../tools/loft-verify/visual_expedition/next.workflow.ts) follows the current one-file Buddies API. The older workflows-vs-expeditions comparison is historical. A masked pass and independent strategy pass can trigger one extra review. It returns a proposal or requests evidence, never a promotion. The scoped local experiment and model reviews ran in this session. A separate paid Buddies execution has not been started. The board, keys and captures are local ignored artifacts. On another machine restore them before attempting a review.
+The [Ravine Buddies file](../../../tools/loft-verify/visual_expedition/ravine.workflow.ts) runs one experiment on the checked-out Loft commit. It uses [Fern Bank](../../../scenes/fern_bank/README.md) because that scene won the initial approach comparison, runs on the local Metal path and already supports a second view. [Ravine](../../ravine/figures/approach.webp) is a 960 × 540 capture of the external WebGPU application. Loft's own ravine_loft scene cannot stand in for it.
 
-To validate the plan without dispatching providers, from the primary Loft checkout use
+Run from the primary Loft checkout. The installed Buddies CLI resolves a live plan against its current Git directory. The preview snapshots the plan and summarizes the first step. It does not dispatch agents or render.
 
 ```sh
-plan="$PWD/tools/loft-verify/visual_expedition/next.workflow.ts"
-pnpm --dir "$HOME/git/buddies" exec node bin/expedition.mjs check "$plan" \
-  --repo "$PWD" --out "$PWD/out/studies/expedition-review-20261229/buddies-check"
+cd "$HOME/git/loft"
+runner="$HOME/git/buddies/bin/expedition.mjs"
+plan="$PWD/tools/loft-verify/visual_expedition/ravine.workflow.ts"
+node "$runner" check "$plan" --repo "$PWD" --out "$PWD/out/studies/beat-ravine/preview"
 ```
 
-The plan uses the model identifiers listed in its source. Recheck those aliases and the cap before a future provider run. A successful preview establishes only that the plan loads and declares its first wave.
+A live run uses the installed Codex models. The plan allocates up to $14 over two hours for one critic, two builders, two reviewers and a third review if needed. Buddies checks reservations before calls. Provider billing can differ from those estimates. No cloud GPU is provisioned. The live command takes a fresh snapshot and pins HEAD at launch.
 
-### Replay boundary
+```sh
+id="ravine-$(date +%Y%m%d-%H%M%S)"
+node "$runner" run "$plan" --id "$id" --detach
+node "$runner" status "$id"
+```
 
-The offline check declared five image panels (43 masked files across 16 rows, including duplicate controls) plus a separate opportunity-cost critic. One extra reviewer can challenge a disagreement before the decision. The local [synthetic runner](../../../out/studies/expedition-review-20261229/mock-buddies.mjs) tests the decision logic with fake votes. Agreement continues the selected test, disagreement triggers one challenge and a pivot in the test case, and missing images or a bad citation require evidence. These are control-flow tests. Live provider access is unverified.
+Use `node "$runner" stop "$id" --why "End visual study"` to stop the run. A held run waits for intervention. Check the step reason before starting a fresh round. Keep board messaging off to separate the reviews. The [capture helper](../../../tools/loft-verify/visual_expedition/capture.mjs) must be committed at the launch revision. It expects Git with Cambium, an existing primary `target/lab/loft`, the shared Mac agent-build gate, tar, cwebp and dwebp. No photographs, ignored prior images, portrait inputs or shader patches need to be staged.
 
-The separate proposal has a $14 ceiling and a two-hour deadline. It permits up to eight read-only calls at $1.50 each. It has no render, build, write, send, merge or cloud-provisioning steps. The configured caps are suggested limits only. This review started no billable Buddies run.
+### How to interpret the result
+
+1. The local control renders before the first model call. A critic sees the real reference and unchanged Loft opening, identifies what must survive, diagnoses one problem in shape and another in illumination, and proposes a third direction if both fail.
+2. Two isolated builders each make one scene-local commit. They cannot change the camera schedule, image postprocess, compiler or capture script. One changes form and the other light or surface response. The host reads their WGSL from Git. No builder executes a render.
+3. The host repeats the opening and checks the lossless image and binary hashes. It renders two views per fork with the same nine eye samples, seed, resolution and exposure controls. Loft images go through q95 WebP and back to PNG. The captured WebP is decoded once. The saved source views have different histories. No GPU speed comparison follows from this test.
+4. Two independent image-only calls rank four openings and three separately shuffled waterline frames. The latter protect against a camera-specific trick. There is no matched external waterline. Only a unique first-place challenger on the opening that at least ties unchanged Loft at water level earns a vote. When the first two support different choices, a third judge sees the frames in another order. Two abstentions end the vote. Each judge gets a detached evidence commit with masked PNGs, separate from the candidate commits. Masking hides names and version history. Familiar scenes may still be recognizable.
+5. Read `out/studies/beat-ravine/round-*/verdict.json` in the primary checkout for the vote details, keys, competing explanation, candidate hashes and next step. The run also keeps raw inputs, captures and manifests. Two supporting votes earn **HUMAN_REVIEW**. Otherwise the result is **PIVOT**. In both cases Buddies can report `met`, meaning the experiment finished. Missing pixels, malformed ranks, out-of-scope edits, identical openings or a changed control put the run on hold. Nothing automatically merges or pushes. Motion, actual human preference and performance still need their own evidence.
+
+## Replay the broader visual review
+
+The [earlier read-only workflow](../../../tools/loft-verify/visual_expedition/next.workflow.ts) separately reviews 43 masked files across 16 rows, including portraits and hidden duplicates. It depends on the original ignored archive at `~/git/loft/out/studies/expedition-review-20261229`. It can request one more review on disagreement and writes `decision-<step>.json` in that archive. It does not build or render. Missing evidence or a bad citation holds the run. It has a separate two-hour, $14 reservation budget.
+
+From Loft, use these provider-free tests with the installed Buddies package. The first simulates the Ravine decisions at the dispatch boundary. The second runs the Buddies engine with synthetic turns. Neither test establishes live model access or image quality.
+
+```sh
+node tests/visual_expedition/ravine.mjs
+node tests/visual_expedition/review.mjs
+```
