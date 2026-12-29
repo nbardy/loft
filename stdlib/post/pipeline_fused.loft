@@ -2,6 +2,7 @@
 # Composable Wave 3 Fused DI Cinema Post-Processing Schedules (0 LOC in crates/, 0 template holes).
 # Fuses exposure + linear grade into 1 @compute pass, isolates 5x5 Vision3 halation as an opaque barrier,
 # and fuses (base + halo) + DRT + print emulsion + vignette/TPDF finish into 1 @fragment Swapchain pass.
+use stdlib::core::stage_controls::{stage_controls}
 use wgsl "stages_grade.wgsl" as grade
 use wgsl "stages_halation.wgsl" as hal
 use wgsl "stages_lut3d.wgsl" as lut
@@ -17,15 +18,18 @@ pub schedule post_pipeline_fused(
   lut_mix = 0.65,
   vignette = 0.10
 ) {
+  stage_controls(PrintControls,
+    exposure_ev, grade_gamma, halo_gain, contrast,
+    lut_mix, vignette, 1.24)
   fuse {
     let base = src_hdr
-      |> grade::stage_exposure(EXPOSURE_EV: exposure_ev)
-      |> grade::stage_grade_linear(GRADE_GAMMA: grade_gamma)
-    let halo = base |> hal::stage_halation(HALO_GAIN: halo_gain)
+      |> grade::stage_exposure
+      |> grade::stage_grade_linear
+    let halo = base |> hal::stage_halation
     Swapchain = (base + halo)
-      |> drt::stage_opendrt(DRT_CONTRAST: contrast)
-      |> lut::stage_print_2383(LUT_MIX: lut_mix)
-      |> drt::stage_finish_swapchain(VIGNETTE_AMT: vignette)
+      |> drt::stage_opendrt
+      |> lut::stage_print_2383
+      |> drt::stage_finish_swapchain
   }
 }
 
@@ -38,15 +42,18 @@ pub schedule post_pipeline_fused_agx(
   lut_mix = 0.75,
   vignette = 0.14
 ) {
+  stage_controls(PrintControls,
+    exposure_ev, 1.14, halo_gain, 1.15,
+    lut_mix, vignette, agx_punch)
   fuse {
     let base = src_hdr
-      |> grade::stage_exposure(EXPOSURE_EV: exposure_ev)
+      |> grade::stage_exposure
       |> grade::stage_vibrance
-    let halo = base |> hal::stage_halation(HALO_GAIN: halo_gain)
+    let halo = base |> hal::stage_halation
     Swapchain = (base + halo)
-      |> drt::stage_agx_punchy(AGX_PUNCH: agx_punch)
-      |> lut::stage_print_dune(LUT_MIX: lut_mix)
-      |> drt::stage_finish_swapchain(VIGNETTE_AMT: vignette)
+      |> drt::stage_agx_punchy
+      |> lut::stage_print_dune
+      |> drt::stage_finish_swapchain
   }
 }
 
@@ -60,13 +67,16 @@ pub schedule post_pipeline_fused_to(
   contrast = 1.15,
   lut_mix = 0.65
 ) {
+  stage_controls(PrintControls,
+    exposure_ev, grade_gamma, halo_gain, contrast,
+    lut_mix, 0.10, 1.24)
   fuse {
     let base = src_hdr
-      |> grade::stage_exposure(EXPOSURE_EV: exposure_ev)
-      |> grade::stage_grade_linear(GRADE_GAMMA: grade_gamma)
-    let halo = base |> hal::stage_halation(HALO_GAIN: halo_gain)
+      |> grade::stage_exposure
+      |> grade::stage_grade_linear
+    let halo = base |> hal::stage_halation
     dst_hdr = (base + halo)
-      |> drt::stage_opendrt(DRT_CONTRAST: contrast)
-      |> lut::stage_print_2383(LUT_MIX: lut_mix)
+      |> drt::stage_opendrt
+      |> lut::stage_print_2383
   }
 }

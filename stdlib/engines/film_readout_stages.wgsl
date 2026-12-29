@@ -2,6 +2,8 @@
 // Standalone Wave 3 camera sensor readout & display stages (zero template holes, branchless pointwise stages).
 //@import "../post/optics.wgsl" as opt
 
+// 0=focus_m, 1=pupil_m, 2=fov_rad, 3=exposure_ev, 4=drt_contrast, 5=vignette_amt, 6=toe_gamma
+@group(1) @binding(5) var<storage, read> SensorControls: array<f32>;
 struct PixelCtx {
   coord: vec2u,
   uv: vec2f,
@@ -9,13 +11,6 @@ struct PixelCtx {
   time: f32,
 }
 
-override FOCUS_M: f32 = 4.0;
-override PUPIL_M: f32 = 0.02;
-override FOV_RAD: f32 = 0.785398;
-override EXPOSURE_EV: f32 = 0.0;
-override TOE_GAMMA: f32 = 1.06;
-override DRT_CONTRAST: f32 = 1.15;
-override VIGNETTE_AMT: f32 = 0.08;
 
 @group(3) @binding(0) var Src: texture_2d<f32>;
 @group(3) @binding(1) var Dst: texture_storage_2d<rgba16float, write>;
@@ -32,9 +27,9 @@ fn stage_coc_resolve(@builtin(global_invocation_id) gid: vec3u) {
   let max_px = max(src_dims - vec2i(1), vec2i(0));
   let px = vec2i(gid.xy);
   let c = textureLoad(Src, clamp(px, vec2i(0), max_px), 0);
-  let focus = max(FOCUS_M, 0.1);
-  let pupil = max(PUPIL_M, 0.0);
-  let half_fov = 0.5 * clamp(FOV_RAD, 0.05, 3.0);
+  let focus = max(SensorControls[0], 0.1);
+  let pupil = max(SensorControls[1], 0.0);
+  let half_fov = 0.5 * clamp(SensorControls[2], 0.05, 3.0);
   let scale = 0.5 * f32(src_dims.y) / max(tan(half_fov), 1e-4);
   let coc = min(3.0, pupil * scale * abs(1.0 / focus - 1.0 / max(0.1, c.w)));
   // Preserve in-focus detail on textured surfaces. At strong silhouettes
@@ -71,14 +66,14 @@ fn stage_coc_resolve(@builtin(global_invocation_id) gid: vec3u) {
 
 // Pointwise Stage 1: linear scene-referred EV exposure trim.
 fn stage_sensor_exposure(p: vec4f) -> vec4f {
-  return vec4f(max(p.rgb, vec3f(0.0)) * exp2(EXPOSURE_EV), p.a);
+  return vec4f(max(p.rgb, vec3f(0.0)) * exp2(SensorControls[3]), p.a);
 }
 
 // Pointwise Stage 2: branchless photochemical shadow toe compression anchored at 0.18 mid-gray.
 fn stage_sensor_toe(p: vec4f) -> vec4f {
   let rgb = max(p.rgb, vec3f(0.0));
   let y = max(opt::optics_luma(rgb), 0.0);
-  let gamma = select(1.0, max(TOE_GAMMA, 0.1), TOE_GAMMA > 0.0);
+  let gamma = select(1.0, max(SensorControls[6], 0.1), SensorControls[6] > 0.0);
   let rel = max(y, 1e-4) / 0.18;
   let toe_y = 0.18 * pow(rel, gamma);
   let w = 1.0 - smoothstep(0.04, 0.36, y);
@@ -90,7 +85,7 @@ fn stage_sensor_toe(p: vec4f) -> vec4f {
 fn stage_sensor_opendrt(p: vec4f) -> vec4f {
   let rgb = max(p.rgb, vec3f(0.0));
   let m = max(rgb.r, max(rgb.g, rgb.b));
-  let k = clamp(DRT_CONTRAST, 0.5, 2.5);
+  let k = clamp(SensorControls[4], 0.5, 2.5);
   let s_scale = 0.18 * (pow(0.18, -1.0 / k) - 1.0);
   let ts_in = (m * m) / max(m + 0.003, 1e-6);
   let ts = pow(max(ts_in / max(ts_in + s_scale, 1e-6), 1e-6), k);
@@ -108,7 +103,7 @@ fn stage_sensor_opendrt(p: vec4f) -> vec4f {
 fn stage_sensor_present(p: vec4f, ctx: PixelCtx) -> vec4f {
   let ndc = ctx.uv * 2.0 - vec2f(1.0);
   let edge = smoothstep(0.15, 1.65, dot(ndc, ndc));
-  let lin = max(p.rgb, vec3f(0.0)) * (1.0 - clamp(VIGNETTE_AMT, 0.0, 1.0) * edge);
+  let lin = max(p.rgb, vec3f(0.0)) * (1.0 - clamp(SensorControls[5], 0.0, 1.0) * edge);
   let srgb = clamp(
     opt::optics_srgb_encode(lin) + vec3f(opt::optics_tpdf_dither(vec2f(ctx.coord) + vec2f(0.5), 29u)),
     vec3f(0.0),

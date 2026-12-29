@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+use wgsl "check_eye_oral_shape.wgsl" as probe
+schedule Main {
+  pass anatomy writes [Swapchain] {
+    draw(probe::vs_head_tri, probe::fs_features, vertices: 3, cull: none)
+  }
+}

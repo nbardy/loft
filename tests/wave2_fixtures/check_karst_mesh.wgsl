@@ -3,20 +3,22 @@
 
 @group(2) @binding(0) var<storage, read_write> SpecsOut: array<KarstRockSpec>;
 
-@compute @workgroup_size(1, 1, 1)
-fn init_specs_cs(@builtin(global_invocation_id) gid: vec3u) {
-    if gid.x != 0u { return; }
+@compute @workgroup_size(1) fn init_t0() { init_specs(KMB_COARSE); }
+@compute @workgroup_size(1) fn init_t1() { init_specs(0u); }
+@compute @workgroup_size(1) fn init_t2() { init_specs(KMB_FINE); }
+
+fn init_specs(flags: u32) {
     let s0 = KarstRockSpec(
         vec4f(-1.2, 0.4, -2.5, 0.35),
         vec4f(1.1, 0.75, 0.9, 1.0),
-        vec4u(101u, KMB_FLAG_OVERHANG, 1u, 0u),
+        vec4u(101u, KMB_FLAG_OVERHANG | flags, 1u, 0u),
         vec4f(0.45, 0.25, 1.8, 0.8),
     );
     let c0 = kmb_spec_vert_count(s0);
     let s1 = KarstRockSpec(
         vec4f(1.4, 0.6, -3.0, -0.4),
         vec4f(1.3, 1.0, 1.1, 2.0),
-        vec4u(202u, KMB_FLAG_HERO, 2u, c0),
+        vec4u(202u, KMB_FLAG_HERO | flags, 2u, c0),
         vec4f(0.0),
     );
     let c1 = kmb_spec_vert_count(s1);

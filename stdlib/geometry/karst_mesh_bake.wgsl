@@ -3,7 +3,10 @@
 //@import "../domains/rock_bridge.wgsl"
 //@import "../render/packed_vertex.wgsl"
 
-override MESH_TIER: u32 = 1u;
+// Reserve bits 8..9 of flags for coarse (1) and fine (2).
+// An untagged rock retains the original medium resolution.
+const KMB_COARSE = 256u;
+const KMB_FINE = 512u;
 
 const KMB_FLAG_BRIDGE: u32 = 1u;
 const KMB_FLAG_OVERHANG: u32 = 2u;
@@ -31,14 +34,16 @@ struct KarstAnchor {
 @group(1) @binding(5) var<storage, read> KarstMeshRead: array<PackedMeshVert>;
 @group(2) @binding(4) var<storage, read_write> KarstMeshOut: array<PackedMeshVert>;
 
-fn kmb_boulder_res(hero: bool) -> u32 {
+fn kmb_boulder_res(flags: u32) -> u32 {
+    let hero = (flags & KMB_FLAG_HERO)!=0u;
+    let tier = select(select(1u,0u,(flags & KMB_COARSE)!=0u),2u,(flags & KMB_FINE)!=0u);
     let levels = select(vec3u(6, 8, 12), vec3u(10, 12, 24), hero);
-    return levels[min(MESH_TIER, 2u)];
+    return levels[tier];
 }
 
 fn kmb_spec_vert_count(spec: KarstRockSpec) -> u32 {
     if (spec.meta_u.y & KMB_FLAG_BRIDGE) != 0u { return KMB_BRIDGE_VERTS; }
-    let res = kmb_boulder_res((spec.meta_u.y & KMB_FLAG_HERO) != 0u);
+    let res = kmb_boulder_res(spec.meta_u.y);
     return 36u * res * res;
 }
 
@@ -82,7 +87,7 @@ fn kmb_world_vertex(v: BedrockVertex, local_v: u32, grid: vec2u, spec: KarstRock
 }
 
 fn kmb_eval_boulder_vertex(local_v: u32, spec: KarstRockSpec) -> UnpackedMeshVert {
-    let res = kmb_boulder_res((spec.meta_u.y & KMB_FLAG_HERO) != 0u);
+    let res = kmb_boulder_res(spec.meta_u.y);
     let v = bedrock_vertex(local_v, res, spec.radii_form.xyz, spec.meta_u.x, spec.radii_form.w);
     return kmb_world_vertex(v, local_v, vec2u(res), spec);
 }
@@ -106,7 +111,7 @@ fn kmb_packed(local_v: u32, spec: KarstRockSpec) -> PackedMeshVert {
 }
 
 // Schedule on load with (ceil(max vertex count / 64), spec count, 1).
-// Give each spec a disjoint output range sized for the active MESH_TIER.
+// Give each spec a disjoint output range sized for the active resolution flags.
 @compute @workgroup_size(64, 1, 1)
 fn kmb_bake_packed_cs(@builtin(global_invocation_id) gid: vec3u) {
     if gid.z != 0u || gid.y >= arrayLength(&KarstSpecs) { return; }
@@ -139,7 +144,7 @@ struct kmb_triangle { indices: vec3u, weights: vec3f }
 // The bridge has one chart. Boulders use the six faces of br_corner.
 fn kmb_triangle_at(spec: KarstRockSpec, face: u32, uv: vec2f) -> kmb_triangle {
     let bridge = (spec.meta_u.y & KMB_FLAG_BRIDGE) != 0u;
-    let res = kmb_boulder_res((spec.meta_u.y & KMB_FLAG_HERO) != 0u);
+    let res = kmb_boulder_res(spec.meta_u.y);
     let grid = select(vec2u(res), KMB_BRIDGE_GRID, bridge);
     let chart = select(min(face, 5u), 0u, bridge);
     let st = saturate(uv) * vec2f(grid);
@@ -180,7 +185,7 @@ fn kmb_eval_anchor(spec: KarstRockSpec, face: u32, uv: vec2f) -> KarstAnchor {
                            kmb_packed(i.y, spec), kmb_packed(i.z, spec));
 }
 
-// After the bake, bind the same mesh read-only and use the same MESH_TIER.
+// After the bake, bind the same mesh read-only and use the same resolution flags.
 fn kmb_anchor(spec: KarstRockSpec, face: u32, uv: vec2f) -> KarstAnchor {
     let tri = kmb_triangle_at(spec, face, uv);
     let i = spec.meta_u.w + tri.indices;

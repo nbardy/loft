@@ -4,9 +4,9 @@
 // occluder exercising `stdlib/materials/edge_optics.wgsl` + `stdlib/post/light_wrap.loft`.
 //@import "../../stdlib/materials/edge_optics.wgsl" as eo
 
-override AA_STRENGTH: f32 = 1.0;
-override CAM_SHIFT_PX: f32 = 0.0;
-override SHOW_OCCLUDER: u32 = 1u;
+const AA_STRENGTH: f32 = 1.0;
+const CAM_SHIFT_PX: f32 = 0.0;
+const SHOW_OCCLUDER: u32 = 1u;
 
 @group(3) @binding(0) var BeautyOut: texture_storage_2d<rgba16float, write>;
 @group(3) @binding(1) var GuideOut: texture_storage_2d<rgba16float, write>;
@@ -118,7 +118,7 @@ fn me_backdrop(rd: vec3f) -> vec3f {
 }
 
 // Pass the comparison switch as a function argument. This keeps boolean
-// expressions out of the Metal pipeline override specialization step.
+// expressions out of the Metal pipeline parameter specialization step.
 @compute @workgroup_size(8, 8)
 fn render_metal_edges(@builtin(global_invocation_id) gid: vec3u) {
   render_metal_edges_at(gid,true);
@@ -166,7 +166,7 @@ fn render_metal_edges_at(gid: vec3u, exact_fresnel: bool) {
   let slope = rd.y+.06*rd.z;
   if hit_id == ME_ID_SKY && slope < -.0001 {
     // Plane evaluated at the fixed eye. Avoid a folded vector swizzle
-    // inside the branch during Metal override specialization.
+    // inside the branch during Metal parameter specialization.
     t = -.929/slope;
     hit_id = ME_ID_FLOOR;
   }

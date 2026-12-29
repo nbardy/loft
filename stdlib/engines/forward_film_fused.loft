@@ -2,6 +2,7 @@
 # Fused Forward-Film Resolve + Glare + Filmic Develop Meta-Engine (0 LOC in crates/, 0 template holes).
 # Companion to `forward_film.loft`: replaces 11-pass template mip chain with MSAA4 resolve
 # (`use wgsl` + `reads [X as PlateA, Y as PlateB]`) + fused glare/DRT/dither DAG.
+use stdlib::core::stage_controls::{stage_controls}
 use wgsl "forward_film_stages.wgsl" as ff
 
 target FilmFusedHdr: rgba16f view
@@ -15,14 +16,16 @@ pub schedule forward_film_fused(
   contrast = 1.14,
   vignette = 0.08,
 ) {
+  stage_controls(FilmControls,
+    exposure_ev, glare_gain, contrast, vignette)
   pass resolve_exposures_fused reads [plate_a as PlateA, plate_b as PlateB] writes [FilmFusedHdr] {
     draw(ff::vs_quad, ff::fs_resolve_msaa, vertices: 3, cull: none)
   }
   fuse {
-    let sharp = FilmFusedHdr |> ff::stage_exposure(EXPOSURE_EV: exposure_ev)
-    let glare = sharp |> ff::stage_glare_psf(GLARE_GAIN: glare_gain)
+    let sharp = FilmFusedHdr |> ff::stage_exposure
+    let glare = sharp |> ff::stage_glare_psf
     out_target = (sharp + glare)
-      |> ff::stage_filmic_drt(DRT_CONTRAST: contrast)
-      |> ff::stage_display_dither(VIGNETTE_AMT: vignette)
+      |> ff::stage_filmic_drt
+      |> ff::stage_display_dither
   }
 }

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Opt-in Loft v2.1 Depth-Gated Artistic HDR Edge Light-Wrap Schedules (0 LOC in crates/, 0 template holes).
-# Leaves `stdlib/post/pipeline_fused.loft`, `looks.loft`, `pipeline.wgsl`, `core.loft`, and all existing hashes frozen.
+# Standalone and fused operations use separate tables so their settings can differ.
+use stdlib::core::stage_controls::{stage_controls}
 use wgsl "stages_light_wrap.wgsl" as lw
 use wgsl "stages_grade.wgsl" as grade
 use wgsl "stages_halation.wgsl" as hal
@@ -27,22 +28,15 @@ pub schedule light_wrap_linear(
   tint_b = 1.0,
   far_sky = 0.0
 ) {
-  pass light_wrap_linear reads [src_hdr as Src, guide_tex as GuideTex] writes [dst_hdr as Dst] {
+  stage_controls(WrapLinearControls,
+    gain, depth_thresh, inner_px, outer_px,
+    beta, thresh, cap, chroma_spread,
+    tint_r, tint_g, tint_b, far_sky,
+    1.001001, -0.1001001, 1.0, 0.0)
+  pass light_wrap_linear reads [WrapLinearControls as WrapControls, src_hdr as Src, guide_tex as GuideTex] writes [dst_hdr as Dst] {
     dispatch(
       lw::apply_light_wrap_linear,
-      dst_hdr,
-      WRAP_GAIN: gain,
-      WRAP_DEPTH_THRESH: depth_thresh,
-      WRAP_INNER_PX: inner_px,
-      WRAP_OUTER_PX: outer_px,
-      WRAP_BETA: beta,
-      WRAP_THRESH: thresh,
-      WRAP_CAP: cap,
-      WRAP_CHROMA_SPREAD: chroma_spread,
-      WRAP_TINT_R: tint_r,
-      WRAP_TINT_G: tint_g,
-      WRAP_TINT_B: tint_b,
-      WRAP_FAR_SKY: far_sky
+      dst_hdr
     )
   }
 }
@@ -71,25 +65,15 @@ pub schedule light_wrap_depth(
   clear_z = 1.0,
   depth_mode = 0
 ) {
-  pass light_wrap_depth reads [src_hdr as Src, depth_tex as DepthTex] writes [dst_hdr as Dst] {
+  stage_controls(WrapDepthControls,
+    gain, depth_thresh, inner_px, outer_px,
+    beta, thresh, cap, chroma_spread,
+    tint_r, tint_g, tint_b, 0.0,
+    proj_a, proj_b, clear_z, f32(depth_mode))
+  pass light_wrap_depth reads [WrapDepthControls as WrapControls, src_hdr as Src, depth_tex as DepthTex] writes [dst_hdr as Dst] {
     dispatch(
       lw::apply_light_wrap_depth,
-      dst_hdr,
-      WRAP_GAIN: gain,
-      WRAP_DEPTH_THRESH: depth_thresh,
-      WRAP_INNER_PX: inner_px,
-      WRAP_OUTER_PX: outer_px,
-      WRAP_BETA: beta,
-      WRAP_THRESH: thresh,
-      WRAP_CAP: cap,
-      WRAP_CHROMA_SPREAD: chroma_spread,
-      WRAP_TINT_R: tint_r,
-      WRAP_TINT_G: tint_g,
-      WRAP_TINT_B: tint_b,
-      WRAP_PROJ_A: proj_a,
-      WRAP_PROJ_B: proj_b,
-      WRAP_CLEAR_Z: clear_z,
-      WRAP_DEPTH_MODE: depth_mode
+      dst_hdr
     )
   }
 }
@@ -109,21 +93,15 @@ pub schedule light_wrap_vis64(
   tint_g = 1.0,
   tint_b = 1.0
 ) {
-  pass light_wrap_vis64 reads [ColorHdr as Src, Vis64 as VisTex] writes [dst_hdr as Dst] {
+  stage_controls(WrapVis64Controls,
+    gain, depth_thresh, inner_px, outer_px,
+    beta, thresh, cap, chroma_spread,
+    tint_r, tint_g, tint_b, 0.0,
+    1.001001, -0.1001001, 1.0, 0.0)
+  pass light_wrap_vis64 reads [WrapVis64Controls as WrapControls, ColorHdr as Src, Vis64 as VisTex] writes [dst_hdr as Dst] {
     dispatch(
       lw::apply_light_wrap_vis64,
-      dst_hdr,
-      WRAP_GAIN: gain,
-      WRAP_DEPTH_THRESH: depth_thresh,
-      WRAP_INNER_PX: inner_px,
-      WRAP_OUTER_PX: outer_px,
-      WRAP_BETA: beta,
-      WRAP_THRESH: thresh,
-      WRAP_CAP: cap,
-      WRAP_CHROMA_SPREAD: chroma_spread,
-      WRAP_TINT_R: tint_r,
-      WRAP_TINT_G: tint_g,
-      WRAP_TINT_B: tint_b
+      dst_hdr
     )
   }
 }
@@ -152,25 +130,24 @@ pub schedule post_pipeline_fused_wrap_linear(
   lut_mix = 0.65,
   vignette = 0.10
 ) {
+  stage_controls(WrapControls,
+    light_wrap_gain, wrap_depth_thresh, wrap_inner_px, wrap_outer_px,
+    0.55, wrap_thresh, wrap_cap, wrap_chroma_spread,
+    1.0, 1.0, 1.0, wrap_far_sky,
+    1.001001, -0.1001001, 1.0, 0.0)
+  stage_controls(PrintControls,
+    exposure_ev, grade_gamma, halo_gain, contrast,
+    lut_mix, vignette, 1.24)
   fuse {
     let base = src_hdr
-      |> grade::stage_exposure(EXPOSURE_EV: exposure_ev)
-      |> grade::stage_grade_linear(GRADE_GAMMA: grade_gamma)
-    let halo = base |> hal::stage_halation(HALO_GAIN: halo_gain)
+      |> grade::stage_exposure
+      |> grade::stage_grade_linear
+    let halo = base |> hal::stage_halation
     let wrap = base |> lw::stage_light_wrap_linear(
-      guide_tex,
-      WRAP_GAIN: light_wrap_gain,
-      WRAP_DEPTH_THRESH: wrap_depth_thresh,
-      WRAP_INNER_PX: wrap_inner_px,
-      WRAP_OUTER_PX: wrap_outer_px,
-      WRAP_THRESH: wrap_thresh,
-      WRAP_CAP: wrap_cap,
-      WRAP_CHROMA_SPREAD: wrap_chroma_spread,
-      WRAP_FAR_SKY: wrap_far_sky
-    )
+      guide_tex)
     Swapchain = (base + halo + wrap)
-      |> drt::stage_opendrt(DRT_CONTRAST: contrast)
-      |> lut::stage_print_2383(LUT_MIX: lut_mix)
-      |> drt::stage_finish_swapchain(VIGNETTE_AMT: vignette)
+      |> drt::stage_opendrt
+      |> lut::stage_print_2383
+      |> drt::stage_finish_swapchain
   }
 }

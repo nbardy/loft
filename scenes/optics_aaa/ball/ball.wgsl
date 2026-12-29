@@ -9,9 +9,9 @@
 @group(3) @binding(5) var Streak: texture_2d<f32>;
 @group(3) @binding(0) var Expose: texture_storage_2d<rgba16float,write>;
 @group(3) @binding(1) var Plate: texture_2d<f32>;
-override SPP: u32 = 128u; // zero selects two rotated RGB triplets
-override PASS_ID: u32 = 0u; // beauty, caustic, reflection, transmission, indirect, pencil
-override STOP_MM: f32 = 19.0;
+const SPP: u32 = 128u; // zero selects two rotated RGB triplets
+const PASS_ID: u32 = 0u; // beauty, caustic, reflection, transmission, indirect, pencil
+const STOP_MM: f32 = 24.0;
 const R = 40.0;
 const C = vec3f(0.,R,0.);
 const Burner = vec3f(-84.,0.,-240.);

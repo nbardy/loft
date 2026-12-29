@@ -139,7 +139,7 @@ fn paintFitting(rest:vec3f,restNormal:vec3f,hinge:vec2f,chart:vec2f,paint:vec3f,
         a.rough=clamp(a.rough+roughBias*(1.-polished),.12,.78);
     }
 
-    // Dune Satin-Titanium / Matte-Ceramic PBR override (zeroed when duneMat == 0).
+    // Dune Satin-Titanium / Matte-Ceramic PBR parameter (zeroed when duneMat == 0).
     if duneMat>0. {
         let isAccent = code==157. || code==154. || code==119. || code==148. || code==155. || finish==COPPER || finish==BRASS;
         let isSeam = code==124. || code==36. || code==93. || code==12. || code==22.;

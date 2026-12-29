@@ -128,7 +128,13 @@ const LTC_TABLE = array<vec2u, 256>(
 
 fn ltc_texel(i: u32) -> vec4f {
     let t = LTC_TABLE[i];
-    return vec4f(unpack2x16float(t.x), unpack2x16float(t.y));
+    // The portable tier lacks native half unpacking. Preserve the signed
+    // matrix entries and the atlas's subnormal Schlick weights exactly.
+    let h = vec4u(t.x, t.x >> 16u, t.y, t.y >> 16u);
+    let mag = h & vec4u(0x7fffu);
+    let normal = bitcast<vec4f>((mag << vec4u(13u)) + 0x38000000u);
+    let value = select(normal, vec4f(mag) / 16777216.0, mag < vec4u(1024u));
+    return select(value, -value, (h & vec4u(0x8000u)) != vec4u(0u));
 }
 
 fn ltc_bilinear(i: u32, f: vec2f) -> vec4f {

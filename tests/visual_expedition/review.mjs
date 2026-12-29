@@ -13,7 +13,7 @@ const { createExpeditions, readState } = require('./server/src/expedition/engine
 const { hash } = require('./server/src/expedition/exec.ts');
 const { modelOf } = require('./server/src/expedition/call.ts');
 const repo = process.cwd();
-const file = join(repo, 'tools/loft-verify/visual_expedition/archive/review-20261229.ts');
+const file = join(repo, 'tools/loft-verify/visual_expedition/next.workflow.ts');
 const home = mkdtempSync(join(tmpdir(), 'loft-visual-'));
 process.env.HOME = home;
 assert.equal(homedir(), home);

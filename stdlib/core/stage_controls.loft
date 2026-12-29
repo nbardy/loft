@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+# Schedule scalars for reusable WGSL passes. One lane initializes a fresh
+# zero-filled table on load. Each integer destination is written exactly once.
+struct StageWord { bits: u }
+
+# Loft kernels expose integer atomic_add but no reinterpret cast. Normalize
+# by powers of two to retain every significand bit of normal f32 settings.
+fn stage_bits(value: f) -> u {
+  var mag = abs(value)
+  var bias = u32(127)
+  for step_index in 0..127 {
+    if mag >= 2.0 { mag = mag * 0.5
+                    bias = bias + 1u }
+    if mag < 1.0 && bias > 1u { mag = mag * 2.0
+                               bias = bias - 1u }
+  }
+  let bits = (bias - 1u) * 8388608u + u32(mag * 8388608.0)
+  select(bits, bits + (u32(1073741824) * 2u), value < 0.0)
+}
+
+kernel seed_controls(words: [StageWord],
+  p0: f, p1: f, p2: f, p3: f, p4: f, p5: f, p6: f, p7: f,
+  p8: f, p9: f, p10: f, p11: f, p12: f, p13: f, p14: f, p15: f) allow(atomics) {
+  atomic_add(words[0].bits, stage_bits(p0))
+  atomic_add(words[1].bits, stage_bits(p1))
+  atomic_add(words[2].bits, stage_bits(p2))
+  atomic_add(words[3].bits, stage_bits(p3))
+  atomic_add(words[4].bits, stage_bits(p4))
+  atomic_add(words[5].bits, stage_bits(p5))
+  atomic_add(words[6].bits, stage_bits(p6))
+  atomic_add(words[7].bits, stage_bits(p7))
+  atomic_add(words[8].bits, stage_bits(p8))
+  atomic_add(words[9].bits, stage_bits(p9))
+  atomic_add(words[10].bits, stage_bits(p10))
+  atomic_add(words[11].bits, stage_bits(p11))
+  atomic_add(words[12].bits, stage_bits(p12))
+  atomic_add(words[13].bits, stage_bits(p13))
+  atomic_add(words[14].bits, stage_bits(p14))
+  atomic_add(words[15].bits, stage_bits(p15))
+}
+
+pub schedule stage_controls(buffer,
+  p0 = 0.0, p1 = 0.0, p2 = 0.0, p3 = 0.0, p4 = 0.0, p5 = 0.0, p6 = 0.0, p7 = 0.0,
+  p8 = 0.0, p9 = 0.0, p10 = 0.0, p11 = 0.0, p12 = 0.0, p13 = 0.0, p14 = 0.0, p15 = 0.0) {
+  table(buffer, row: StageWord, capacity: 16, lifetime: static)
+  pass load_controls on load writes [buffer] {
+    compute(entry: seed_controls, extent: 1, workgroup: 1, words: buffer,
+      p0: p0, p1: p1, p2: p2, p3: p3, p4: p4, p5: p5, p6: p6, p7: p7,
+      p8: p8, p9: p9, p10: p10, p11: p11, p12: p12, p13: p13, p14: p14, p15: p15)
+  }
+}

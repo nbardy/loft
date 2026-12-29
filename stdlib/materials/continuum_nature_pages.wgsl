@@ -82,7 +82,7 @@ struct CnSurface {
 // the baked opening with live wounds before computing visibility once.
 fn cn_read_mip(slot: u32, uv: vec2f, mip: u32) -> ContinuumTexel {
     // A gorge table has exactly two chains. Its physical slots 0,1 hold
-    // logical karst,moss. No extra draw override or dummy banks are needed.
+    // logical karst,moss. No extra draw configuration or dummy banks are needed.
     let compact = arrayLength(&Nature) == 2u * cn_chain_len();
     let bank = select(slot, slot & 1u, compact);
     let level = min(mip, cn_max_mip());

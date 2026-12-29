@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+use wgsl "check_unified_head_root.wgsl" as head_root
+struct Quad { v: v4 }
+target HeadPlate: rgba16f 64x64
+schedule Main {
+  table(SkmLut, row: Quad, capacity: 16384)
+  pass bake_skm_lut on load writes [SkmLut as SkmLutOut] {
+    dispatch(head_root::skm_bake_lut_cs, 256)
+  }
+  pass head_pass reads [SkmLut] writes [HeadPlate] {
+    draw(head_root::vs_head_tri, head_root::fs_head_unified, vertices: 3, cull: none)
+  }
+  pass finish reads [HeadPlate] writes [Swapchain] {
+    draw(head_root::vs_head_tri, head_root::fs_head_finish, vertices: 3, cull: none)
+  }
+}

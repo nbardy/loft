@@ -2,6 +2,7 @@
 # Standalone zero-hole `use wgsl` GTAO + 1-bounce GI + joint bilateral resolve (v2).
 # Companion to legacy `gtao_gi.loft`: eliminates all template holes via `//@import`
 # and per-entry `naga::compact` DCE.
+use stdlib::core::stage_controls::{stage_controls}
 use wgsl "gtao_v2.wgsl" as gtao
 
 target GtaoV2Hdr: rgba16f view
@@ -14,14 +15,14 @@ pub schedule gtao_v2(
   ground_r = 0.24, ground_g = 0.17, ground_b = 0.12,
   neighbor_weight = 1.0,
 ) {
-  pass gtao_v2_apply reads [FrameUniform, ColorHdr as HdrRd, Vis64 as VisRd] writes [GtaoV2Hdr] {
-    draw(gtao::vs_gtao, gtao::fs_gtao, cull: none, blend: opaque, vertices: 3,
-      RADIUS: radius, STRENGTH: strength, GI_BOUNCE: gi_bounce,
-      SKY_R: sky_r, SKY_G: sky_g, SKY_B: sky_b,
-      GROUND_R: ground_r, GROUND_G: ground_g, GROUND_B: ground_b)
+  stage_controls(GtaoControls,
+    radius, strength, gi_bounce, sky_r,
+    sky_g, sky_b, ground_r, ground_g,
+    ground_b, neighbor_weight)
+  pass gtao_v2_apply reads [GtaoControls, FrameUniform, ColorHdr as HdrRd, Vis64 as VisRd] writes [GtaoV2Hdr] {
+    draw(gtao::vs_gtao, gtao::fs_gtao, cull: none, blend: opaque, vertices: 3)
   }
-  pass gtao_v2_blit reads [GtaoV2Hdr, Vis64 as VisRd] writes [ColorHdr] {
-    draw(gtao::vs_gtao, gtao::fs_gtao_blit, cull: none, blend: opaque, vertices: 3,
-      NEIGHBOR_WEIGHT: neighbor_weight)
+  pass gtao_v2_blit reads [GtaoControls, GtaoV2Hdr, Vis64 as VisRd] writes [ColorHdr] {
+    draw(gtao::vs_gtao, gtao::fs_gtao_blit, cull: none, blend: opaque, vertices: 3)
   }
 }

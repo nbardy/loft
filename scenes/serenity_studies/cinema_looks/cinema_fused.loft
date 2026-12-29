@@ -3,14 +3,7 @@
 # Demonstrates Wave 3 `use wgsl` + `fuse { ... |> ... }` (0 template holes, 0 LOC in crates/):
 #   - Fused:     4 passes (1 plate + 1 fused head compute + 1 Vision3 halation barrier + 1 fused 4-stage Swapchain fragment)
 #   - --no-fuse: 8 passes (bit-equivalent A/B comparison on Apple M4 Metal; supports --band-rows).
-use wgsl "serenity_fuse_stages.wgsl" as ser override {
-  EXPOSURE_EV: 0.15,
-  SHIP_GAMMA: 1.18,
-  HALO_GAIN: 0.28,
-  DRT_CONTRAST: 1.16,
-  LOOK_MIX: 0.72,
-  VIGNETTE_AMT: 0.10,
-}
+use wgsl "serenity_fuse_stages.wgsl" as ser
 
 target SerenityHdr: rgba16f view
 

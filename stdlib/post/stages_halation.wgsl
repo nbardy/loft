@@ -2,11 +2,12 @@
 // Standalone Wave 3 Vision3 5x5 radial exponential PSF optical halation barrier.
 //@import "optics.wgsl" as opt
 
-override HALO_THRESH: f32 = 0.90;
-override HALO_CLAMP: f32 = 16.0;
-override HALO_GAIN: f32 = 0.22;
-override HALO_GREEN: f32 = 0.24;
-override HALO_BLUE: f32 = 0.03;
+// 2=halo_gain
+@group(1) @binding(5) var<storage, read> PrintControls: array<f32>;
+const HALO_THRESH: f32 = 0.90;
+const HALO_CLAMP: f32 = 16.0;
+const HALO_GREEN: f32 = 0.24;
+const HALO_BLUE: f32 = 0.03;
 
 @group(3) @binding(0) var Src: texture_2d<f32>;
 @group(3) @binding(1) var Dst: texture_storage_2d<rgba16float, write>;
@@ -33,6 +34,6 @@ fn stage_halation(@builtin(global_invocation_id) gid: vec3u) {
     }
   }
   let energy = accum / max(w_sum, 1e-6);
-  let halo = opt::optics_halation_tint(energy, HALO_GAIN, HALO_GREEN, HALO_BLUE);
+  let halo = opt::optics_halation_tint(energy, PrintControls[2], HALO_GREEN, HALO_BLUE);
   textureStore(Dst, px, vec4f(halo, 0.0));
 }

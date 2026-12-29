@@ -1,10 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-use wgsl "../../stdlib/geometry/karst_mesh_bake.wgsl" as bake0 override { MESH_TIER: 0 }
-use wgsl "../../stdlib/geometry/karst_mesh_bake.wgsl" as bake1 override { MESH_TIER: 1 }
-use wgsl "../../stdlib/geometry/karst_mesh_bake.wgsl" as bake2 override { MESH_TIER: 2 }
-use wgsl "check_karst_mesh.wgsl" as view0 override { MESH_TIER: 0 }
-use wgsl "check_karst_mesh.wgsl" as view1 override { MESH_TIER: 1 }
-use wgsl "check_karst_mesh.wgsl" as view2 override { MESH_TIER: 2 }
+
+use wgsl "../../stdlib/geometry/karst_mesh_bake.wgsl" as bake
+use wgsl "check_karst_mesh.wgsl" as view
 
 struct KarstRockSpecRow {
   center_yaw: v4,
@@ -29,30 +26,30 @@ schedule Main {
   table(MeshT2, row: PackedMeshVertRow, capacity: 62784)
 
   # MESH_TIER = 0
-  pass init_t0 on load writes [SpecsT0 as SpecsOut] { dispatch(view0::init_specs_cs, 1) }
+  pass init_t0 on load writes [SpecsT0 as SpecsOut] { dispatch(view::init_t0, 1) }
   pass bake_t0 on load reads [SpecsT0 as KarstSpecs] writes [MeshT0 as KarstMeshOut] {
-    dispatch(bake0::kmb_bake_packed_cs, v3(576, 3, 1))
+    dispatch(bake::kmb_bake_packed_cs, v3(576, 3, 1))
   }
 
   # MESH_TIER = 1
-  pass init_t1 on load writes [SpecsT1 as SpecsOut] { dispatch(view1::init_specs_cs, 1) }
+  pass init_t1 on load writes [SpecsT1 as SpecsOut] { dispatch(view::init_t1, 1) }
   pass bake_t1 on load reads [SpecsT1 as KarstSpecs] writes [MeshT1 as KarstMeshOut] {
-    dispatch(bake1::kmb_bake_packed_cs, v3(576, 3, 1))
+    dispatch(bake::kmb_bake_packed_cs, v3(576, 3, 1))
   }
 
   # MESH_TIER = 2
-  pass init_t2 on load writes [SpecsT2 as SpecsOut] { dispatch(view2::init_specs_cs, 1) }
+  pass init_t2 on load writes [SpecsT2 as SpecsOut] { dispatch(view::init_t2, 1) }
   pass bake_t2 on load reads [SpecsT2 as KarstSpecs] writes [MeshT2 as KarstMeshOut] {
-    dispatch(bake2::kmb_bake_packed_cs, v3(576, 3, 1))
+    dispatch(bake::kmb_bake_packed_cs, v3(576, 3, 1))
   }
 
   pass draw_t0 reads [SpecsT0 as KarstSpecs, MeshT0 as KarstMeshRead] writes [OutT0] {
-    draw(view0::vs_mesh, view0::fs_mesh, vertices: 1296, cull: none, blend: opaque)
+    draw(view::vs_mesh, view::fs_mesh, vertices: 1296, cull: none, blend: opaque)
   }
   pass draw_t1 reads [SpecsT1 as KarstSpecs, MeshT1 as KarstMeshRead] writes [OutT1] {
-    draw(view1::vs_mesh, view1::fs_mesh, vertices: 2304, cull: none, blend: opaque)
+    draw(view::vs_mesh, view::fs_mesh, vertices: 2304, cull: none, blend: opaque)
   }
   pass draw_t2 reads [SpecsT2 as KarstSpecs, MeshT2 as KarstMeshRead] writes [Swapchain] {
-    draw(view2::vs_mesh, view2::fs_mesh, vertices: 5184, cull: none, blend: opaque)
+    draw(view::vs_mesh, view::fs_mesh, vertices: 5184, cull: none, blend: opaque)
   }
 }

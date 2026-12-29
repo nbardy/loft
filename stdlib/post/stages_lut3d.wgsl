@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Standalone Wave 3 branchless OKLab / print-emulsion stages and table-backed 33^3 RGB10 LUT3D stage.
 
-override LUT_MIX: f32 = 0.65;
-override OKLAB_WARM_A: f32 = 0.008;
-override OKLAB_WARM_B: f32 = 0.014;
+// 4=lut_mix
+@group(1) @binding(5) var<storage, read> PrintControls: array<f32>;
+const OKLAB_WARM_A: f32 = 0.008;
+const OKLAB_WARM_B: f32 = 0.014;
 
 // Stripped automatically by naga::compact whenever stage_lut3d_table is unused.
 @group(1) @binding(0) var<storage, read> Lut3dGrade: array<u32>;
@@ -67,7 +68,7 @@ fn stage_oklab_print(p: vec4f) -> vec4f {
   );
   let lms_ = LUT_LMS_FROM_OKLAB * styled;
   let film = max(LUT_SRGB_FROM_OKLAB_LMS * (lms_ * lms_ * lms_), vec3f(0.0));
-  return vec4f(mix(c, film, saturate(LUT_MIX)), p.a);
+  return vec4f(mix(c, film, saturate(PrintControls[4])), p.a);
 }
 
 // Stage: Branchless Clean Kodak 2383 Orbital print emulsion in linear display light [0, 1].
@@ -85,7 +86,7 @@ fn stage_print_2383(p: vec4f) -> vec4f {
     * mix(vec3f(1.0), vec3f(1.0275, 1.0055, 0.9670), hi_w)
     * mix(vec3f(1.0), vec3f(0.9640, 1.0000, 1.0450), cool_w);
   let graded = lut_stage_soft_shoulder(lin0 * tint + toe);
-  return vec4f(saturate(mix(lin0, graded, saturate(LUT_MIX))), p.a);
+  return vec4f(saturate(mix(lin0, graded, saturate(PrintControls[4]))), p.a);
 }
 
 // Stage: Branchless Greig Fraser 35mm Dune print curve in linear display light [0, 1].
@@ -100,7 +101,7 @@ fn stage_print_dune(p: vec4f) -> vec4f {
   let tint = mix(vec3f(1.0), vec3f(0.9304, 0.9652, 1.0348), sh_w)
     * mix(vec3f(1.0), vec3f(1.0620, 1.0124, 0.9132), hi_w);
   let graded = lut_stage_soft_shoulder(muted * tint + toe);
-  return vec4f(saturate(mix(lin0, graded, saturate(LUT_MIX))), p.a);
+  return vec4f(saturate(mix(lin0, graded, saturate(PrintControls[4]))), p.a);
 }
 
 fn stage_lut3d_cell(p: vec3u) -> vec3f {
@@ -119,7 +120,7 @@ fn stage_lut3d_table(p: vec4f) -> vec4f {
   let b = mix(stage_lut3d_cell(i + vec3u(0u, 1u, 0u)), stage_lut3d_cell(i + vec3u(1u, 1u, 0u)), d.x);
   let e = mix(stage_lut3d_cell(i + vec3u(0u, 0u, 1u)), stage_lut3d_cell(i + vec3u(1u, 0u, 1u)), d.x);
   let f = mix(stage_lut3d_cell(i + vec3u(0u, 1u, 1u)), stage_lut3d_cell(i + vec3u(1u, 1u, 1u)), d.x);
-  let out_s = mix(s, mix(mix(a, b, d.y), mix(e, f, d.y), d.z), clamp(LUT_MIX, 0.0, 1.0));
+  let out_s = mix(s, mix(mix(a, b, d.y), mix(e, f, d.y), d.z), clamp(PrintControls[4], 0.0, 1.0));
   let out_lin = select(out_s / 12.92, pow(max((out_s + 0.055) / 1.055, vec3f(1e-6)), vec3f(2.4)), out_s > vec3f(0.04045));
   return vec4f(max(out_lin, vec3f(0.0)), p.a);
 }

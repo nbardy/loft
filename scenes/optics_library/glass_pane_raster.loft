@@ -23,12 +23,7 @@ schedule Main {
       gpr::fs_glass_pane,
       vertices: 768,
       cull: none,
-      blend: opaque,
-      REFRACT_ON: 1u,
-      FROST_DENSITY: 2.5,
-      PANE_THICKNESS_M: 0.135,
-      GLASS_ND: 1.7847,
-      GLASS_VD: 25.76
+      blend: opaque
     )
   }
   light_wrap_depth(

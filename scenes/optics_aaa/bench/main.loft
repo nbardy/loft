@@ -18,7 +18,7 @@ schedule Main {
     dispatch(bench::means, Mean)
   }
   pass expose reads [EdgeDfg, Mean as Means, CausticBins as CausticRead] writes [Beauty as BeautyOut, Guide as GuideOut] {
-    dispatch(bench::camera, Beauty, SPP: 96u, ONLY_CAUSTIC: 0u)
+    dispatch(bench::camera, Beauty)
   }
   light_wrap_linear(Beauty, Guide, Wrapped, gain: 0.19, depth_thresh: 0.016,
     inner_px: 1.4, outer_px: 4.8, thresh: 0.48, cap: 4.0)

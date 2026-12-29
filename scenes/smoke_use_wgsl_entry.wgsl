@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Multi-entry WGSL module exercising:
 //   - `//@import "smoke_use_wgsl_lib.wgsl" as lib`
-//   - Pipeline specialization `override GAIN: f32 = 1.0;`
+//   - Fixed gain entry points
 //   - Per-entry `naga::compact` DCE stripping unused globals (`DeadUnusedBuf`, `SrcData`, `DstData`, `SrcImg`)
 //   - Explicit binding aliasing in `smoke_use_wgsl.loft` (zero template holes, zero `Unused*` stubs).
 //@import "smoke_use_wgsl_lib.wgsl" as lib
 
-override GAIN: f32 = 1.0;
+
 
 struct PixelRow {
   rgba: vec4f,
@@ -27,12 +27,17 @@ fn fill_buf(@builtin(global_invocation_id) gid: vec3u) {
 }
 
 @compute @workgroup_size(8, 8)
-fn splat_img(@builtin(global_invocation_id) gid: vec3u) {
+fn splat_img(@builtin(global_invocation_id) gid: vec3u) { splat_gain(gid, 1.5); }
+
+@compute @workgroup_size(8, 8)
+fn splat_soft(@builtin(global_invocation_id) gid: vec3u) { splat_gain(gid, 1.25); }
+
+fn splat_gain(gid: vec3u, gain: f32) {
   let dims = textureDimensions(DstImg);
   if gid.x >= dims.x || gid.y >= dims.y { return; }
   let n = max(arrayLength(&SrcData), 1u);
   let idx = min((gid.x * n) / max(dims.x, 1u), n - 1u);
-  let c = lib::gain_curve(SrcData[idx].rgba.rgb, GAIN);
+  let c = lib::gain_curve(SrcData[idx].rgba.rgb, gain);
   let v_grad = 0.25 + 0.75 * (f32(gid.y) / f32(max(dims.y, 1u)));
   textureStore(DstImg, vec2i(gid.xy), vec4f(c * v_grad, 1.0));
 }

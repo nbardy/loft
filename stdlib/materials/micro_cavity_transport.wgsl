@@ -9,6 +9,28 @@
 // unquantized grouped operator. Every connected component must reach a port.
 alias MCT_Basis = array<u32, 34>;
 
+// The portable bundle validator excludes native half packing. Couplings
+// and areas are finite and nonnegative. Round to nearest, ties to even,
+// including the subnormal-to-normal transition (1024 ticks).
+const MCT_UNITS = 16777216.0;
+fn mct_half_bits(x: f32) -> u32 {
+    if x < 0.00006103515625 { return u32(round(x * MCT_UNITS)); }
+    let bits = bitcast<u32>(x);
+    let rounded = bits + 0xfffu + ((bits >> 13u) & 1u);
+    return (rounded - 0x38000000u) >> 13u;
+}
+
+// Decode directly into units of 2^-24. This avoids any rounding while
+// accumulating degrees, including very small edges beside large ones.
+fn mct_ticks(h: u32) -> u32 {
+    if h < 1024u { return h; }
+    return (1024u | (h & 1023u)) << ((h >> 10u) - 1u);
+}
+
+fn mct_unpack_pair(word: u32) -> vec2f {
+    return vec2f(f32(mct_ticks(word & 0xffffu)), f32(mct_ticks(word >> 16u))) / MCT_UNITS;
+}
+
 // Hottel crossed strings, edges oriented around a convex profile. Summing
 // over contiguous facets telescopes to the four group endpoints. A bent
 // group retains the extra arc length as positive internal self-exchange.
@@ -22,7 +44,6 @@ fn mct_exchange(a: vec2f, b: vec2f, c: vec2f, d: vec2f) -> f32 {
 // in units of the smallest half (2^-24). An f32 sum can lose a tiny edge
 // exactly at a half boundary and leave a negative reconstructed diagonal.
 fn mct_pack_profile(wall: array<vec2f, 17>) -> MCT_Basis {
-    const units = 16777216.0;
     var basis: MCT_Basis;
     var degree: array<u32, 8>;
     var edge = 0u;
@@ -31,9 +52,9 @@ fn mct_pack_profile(wall: array<vec2f, 17>) -> MCT_Basis {
         let b = wall[2u*i+2u];
         for (var j = i+1u; j < 8u; j++) {
             let q = mct_exchange(a, b, wall[2u*j], wall[2u*j+2u]);
-            let bits = pack2x16float(vec2f(q, 0));
+            let bits = mct_half_bits(q);
             basis[edge/2u] |= bits << (16u * (edge % 2u));
-            let ticks = u32(unpack2x16float(bits).x * units);
+            let ticks = mct_ticks(bits);
             degree[i] += ticks;
             degree[j] += ticks;
             edge++;
@@ -41,16 +62,16 @@ fn mct_pack_profile(wall: array<vec2f, 17>) -> MCT_Basis {
         for (var p = 0u; p < 4u; p++) {
             let x = 1.0 - 0.25 * f32(p);
             let z = mct_exchange(a, b, vec2f(x,0), vec2f(x-0.25,0));
-            let bits = pack2x16float(vec2f(z, 0));
+            let bits = mct_half_bits(z);
             basis[14u + 2u*i + p/2u] |= bits << (16u * (p % 2u));
-            degree[i] += u32(unpack2x16float(bits).x * units);
+            degree[i] += mct_ticks(bits);
         }
         // All edges of i have now been seen. Lane 7 projection onto the
         // nearest feasible half area leaves every reciprocal edge intact.
         let mid = wall[2u*i+1u];
         let area = distance(a,mid) + distance(mid,b);
-        var bits = pack2x16float(vec2f(max(area, f32(degree[i])/units), 0));
-        if u32(unpack2x16float(bits).x * units) < degree[i] { bits++; }
+        var bits = mct_half_bits(max(area, f32(degree[i])/MCT_UNITS));
+        if mct_ticks(bits) < degree[i] { bits++; }
         basis[30u + i/2u] |= bits << (16u * (i % 2u));
     }
     return basis;
@@ -83,8 +104,8 @@ fn mct_build_crease_cavity(depth_over_width: f32) -> MCT_Basis {
 }
 
 fn mct_ports(basis: MCT_Basis, i: u32) -> vec4f {
-    return vec4f(unpack2x16float(basis[14u + 2u*i]),
-                 unpack2x16float(basis[15u + 2u*i]));
+    return vec4f(mct_unpack_pair(basis[14u + 2u*i]),
+                 mct_unpack_pair(basis[15u + 2u*i]));
 }
 
 // Raw symmetric S = Z^T (diag(A/rho) - Q)^-1 Z for one wavelength.
@@ -98,13 +119,13 @@ fn mct_transfer(basis: MCT_Basis, rho: array<f32, 8>) -> array<vec4f, 4> {
     var loss: array<f32, 8>;
     var s: array<vec4f, 4>;
     for (var i = 0u; i < 14u; i++) {
-        let pair = unpack2x16float(basis[i]);
+        let pair = mct_unpack_pair(basis[i]);
         q[2u*i] = pair.x;
         q[2u*i+1u] = pair.y;
     }
     for (var i = 0u; i < 8u; i++) {
         z[i] = mct_ports(basis, i);
-        let area = unpack2x16float(basis[30u + i/2u])[i % 2u];
+        let area = mct_unpack_pair(basis[30u + i/2u])[i % 2u];
         loss[i] = area * (1.0 - saturate(rho[i]));
     }
     var first = 0u;

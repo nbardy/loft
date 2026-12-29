@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Wave 3 token-density & ergonomics smoke scene exercising every frontend multiplier together:
-#   1. `use wgsl` with `override` specialization
+#   1. `use wgsl` with multiple entry points
 #   2. `super::` relative import (`use super::stdlib::sdf::solid::{sphere}`)
 #   3. Grouped `param` struct with brace literal (`LookCfg { ... }`) & field ranges
 #   4. `[T; N]` const arrays (4-element `rgb` + 5-element `f`) with static & dynamic indexing
@@ -11,7 +11,7 @@
 #   9. `with_normal(n2, bsdf)` lobe combinator
 #  10. `if` over `emit` inside `build for`
 #  11. Parameterized `pub schedule` invoked from `Main`
-use wgsl "smoke_use_wgsl_entry.wgsl" as fx override { GAIN: 1.25 }
+use wgsl "smoke_use_wgsl_entry.wgsl" as fx
 use super::stdlib::sdf::solid::{sphere}
 use stdlib::materials::bsdf::{ggx, coat}
 
@@ -96,7 +96,7 @@ pub schedule fx_preview(buf, hdr) {
     dispatch(fx::fill_buf, 4)
   }
   pass splat_preview reads [FrameUniform, buf as SrcData] writes [hdr as DstImg] {
-    dispatch(fx::splat_img, hdr)
+    dispatch(fx::splat_soft, hdr)
   }
   pass present_preview reads [FrameUniform, hdr as SrcImg] writes [Swapchain] {
     draw(fx::vs_quad, fx::fs_present, vertices: 3, cull: none)

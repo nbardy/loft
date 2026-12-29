@@ -69,8 +69,8 @@ struct PackedVertex {
 
 // Double the step for subsequent spatial passes. Apply history only on the last
 // pass. Clear both half-resolution history textures when the size or epoch changes.
-override atrous_step: u32 = 1u;
-override history_weight: f32 = 0.85;
+const atrous_step: u32 = 1u;
+const history_weight: f32 = 0.85;
 
 const PI: f32 = 3.14159265359;
 

@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+use wgsl "check_micro_glints.wgsl" as probe
+schedule Main {
+  pass cavity writes [Swapchain] {
+    draw(probe::vs_head_tri, probe::fs_cavity, vertices: 3, cull: none)
+  }
+}

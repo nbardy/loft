@@ -6,10 +6,10 @@ target Spectrum: rgba16f view
 schedule Main {
   caustic_chart(CausticBins)
   pass illuminate on load writes [CausticBins] {
-    dispatch(rig::photons, 32768, MONO: 0u)
+    dispatch(rig::photons, 32768)
   }
   pass expose reads [CausticBins as CausticRead] writes [Film, Spectrum] {
-    dispatch(rig::camera, Film, SPP: 96u, MODE: 0u, MONO: 0u)
+    dispatch(rig::camera, Film)
   }
   pass display reads [Film as Negative, Spectrum as Sharp] writes [Swapchain] {
     draw(rig::screen, rig::print_film, vertices: 3, cull: none)

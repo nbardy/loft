@@ -402,7 +402,7 @@ fn trav_macro_geology(p: vec3f, seed: u32, band_contrast: f32) -> vec3f {
 //   state         : ContinuumStatus[0]
 //   exposure      : vec4(edge_wear_01, mortar_strength_01, sinter_strength_01, rough_bias)
 //   water_level_m : world Y elevation of the spring water surface (for capillary darkening)
-//   custom_seam_d : pass < 10.0 to override joint distance (e.g., radial arch voussoirs)
+//   custom_seam_d : pass < 10.0 to replace joint distance (e.g., radial arch voussoirs)
 //   custom_plate  : deterministic block id (e.g., voussoir index)
 fn continuum_travertine_surface_ext(
     p_m: vec3f,
@@ -420,7 +420,7 @@ fn continuum_travertine_surface_ext(
     let band_contrast = bitcast<f32>(state.p1);
     let base_weather = bitcast<f32>(state.p2);
 
-    // 1. Macro ashlar block joints & plate id (or radial voussoir override for arches).
+    // 1. Macro ashlar block joints & plate id (or radial voussoir parameter for arches).
     var blk = trav_ashlar_macro(p_m, ng_ws, seed, fp.width_m, 0.42, 0.88, exposure.y, custom_plate);
     if custom_seam_d < 9.0 {
         let jw = 0.0085;
