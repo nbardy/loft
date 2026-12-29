@@ -471,7 +471,12 @@ fn mantle_finish(under:Tissue,map:SkinMap,n:vec3f,along:vec3f,front:vec2f,
     // vessels end as the parent bundle passes under a thicker fold.
     let stem=coarse*bright_seam(draw.z,.052,fp*length(draw.xy));
     let fork=medium*bright_seam(draw.z+.46*chip.z,.041,fp*length(draw.xy+.46*chip.xy));
-    let blood=saturate((.78*stem+.57*fork)*smoothstep(-.21,.25,bend.z+.32*plate.z));
+    // A blood vessel follows the long pull. Suppress closed contour
+    // ends across a stretched pad, retaining the darker root at depth.
+    let stretched={{PATINA}}().z*inner*(1.-smoothstep(5.,13.,depth));
+    let alignment=abs(draw.x)*inverseSqrt(.04+dot(draw.xy,draw.xy));
+    let blood=saturate((.78*stem+.57*fork)*smoothstep(-.21,.25,bend.z+.32*plate.z))
+              *(1.-stretched*(.89-.25*alignment));
     let thin=saturate(.72+.69*stock.z-.45*bend.z+.35*lip-.46*bed)
              *(1.-smoothstep(3.8,10.5,depth));
     var water=scale*saturate(lining_finish().w*finish_settings().y)
@@ -938,7 +943,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     let layers={{SHELL_WEAR}}();
     var shelter=0.;
     if layers.z>0. && f.start==0u {
-        let detail=dress_mantle(skin,map,n,f.tangent,view,growth,liquid.x,layers.z,seed);
+        let detail=dress_mantle(skin,map,n,f.tangent,view,growth,liquid.x,layers.z,{{PATINA}}().z,seed);
         skin=detail.skin;
         tissue_filter*=detail.filter_rgb;
         liquid.x=detail.film;

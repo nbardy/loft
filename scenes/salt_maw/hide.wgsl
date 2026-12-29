@@ -15,7 +15,7 @@ struct MantleDetail {
     marks:vec3f,
 }
 fn dress_mantle(base:Tissue,map:SkinMap,n:vec3f,axis:vec3f,view:vec3f,
-                growth:vec2f,film:f32,amount:f32,seed:u32)->MantleDetail {
+                growth:vec2f,film:f32,amount:f32,fray:f32,seed:u32)->MantleDetail {
     let q=map.chart;
     let rim=smoothstep(7.38,9.46,q.y)*(1.-smoothstep(10.62,12.4,q.y));
     let inside=smoothstep(10.12,11.34,q.y);
@@ -62,14 +62,37 @@ fn dress_mantle(base:Tissue,map:SkinMap,n:vec3f,axis:vec3f,view:vec3f,
     let stress=.55+.45*compression;
     // Tension pulls out the long fibres. Compression breaks the ends
     // into short folds. Restrict both to their own neighbourhood.
-    let a=ga*(.17+.88*scars)*(.59+.48*rim+.68*inside);
-    let b=gb*(.12+.92*(1.-scars))*(.94*outside+.43*rim+stress*.34*inside);
-    let c=gc*(.16+.63*scars+.34*inside);
-    let d=gd*(.14+.67*stress)*(1.-.74*scars)*(1.-.68*inside);
-    let incision=saturate(a*rake.bed+b*flap.bed+.72*(c*vein.bed+d*crease.bed));
+    // Directional fissures taper out where a longer bundle curves
+    // across the pull. Breaks are on a calmer warp than the plates,
+    // so even a shallow nick has a distinct leading end.
+    let axial=abs(bundle.x)*inverseSqrt(.14+dot(bundle.xy,bundle.xy));
+    let across=abs(part.y)*inverseSqrt(.22+dot(part.xy,part.xy));
+    var fibre=vec4f(0.);
+    if fray>0. {
+        let bend=mat2x2f(1.,0.,.11-.13*turn*turn*(3.-2.*turn),1.);
+        let warp=bend+.44*transpose(mat2x2f(.72*major.xy+.16*buckle.xy,
+                                              -.54*major.xy+.27*buckle.xy));
+        let flow=q+vec2f(.11*q.y-.13*(turn*turn*turn*(4.-2.*turn)+max(0.,q.y-11.2)),
+                        0.)+.44*vec2f(.72*major.z+.16*buckle.z,-.54*major.z+.27*buckle.z);
+        let screen=warp*map.axes;
+        let spacing=vec2f(206./49.152,1.12);
+        let span_x=spacing.x*length(vec2f(screen[0].x,screen[1].x));
+        let span_y=spacing.y*length(vec2f(screen[0].y,screen[1].y));
+        let weight=fray*continuum_band_gain(max(span_x,span_y),.46,1.26);
+        if weight>0. {
+            fibre=continuum_splits(flow,spacing,206u,screen,transpose(warp*map.inv),.022,key+9u);
+            let force=weight*(.57+.43*scars+.31*rim+.28*inside);
+            fibre*=vec4f(force,force,force,force*force);
+        }
+    }
+    let a=(1.-fray*(.91-.52*axial*axial))*ga*(.17+.88*scars)*(.59+.48*rim+.68*inside);
+    let b=(1.-fray*(.81-.59*across*across))*gb*(.12+.92*(1.-scars))*(.94*outside+.43*rim+stress*.34*inside);
+    let c=(1.-.52*fray)*gc*(.16+.63*scars+.34*inside);
+    let d=(1.-.43*fray)*gd*(.14+.67*stress)*(1.-.74*scars)*(1.-.68*inside);
+    let incision=saturate(.84*fibre.z+a*rake.bed+b*flap.bed+.72*(c*vein.bed+d*crease.bed));
     let polish=saturate(a*rake.shoulder+b*flap.shoulder+.33*growth.x+.14*stock.y);
-    let cut=a*rake.slope+b*flap.slope+c*vein.slope+d*crease.slope;
-    let lost=a*a*rake.lost+b*b*flap.lost+c*c*vein.lost+d*d*crease.lost;
+    let cut=fibre.xy+a*rake.slope+b*flap.slope+c*vein.slope+d*crease.slope;
+    let lost=fibre.w+a*a*rake.lost+b*b*flap.lost+c*c*vein.lost+d*d*crease.lost;
 
     // Restricted, directional grain on the intact fibre and the cut.
     let hf=continuum_band_gain(max(8.9*fx,3.9*fy),.45,1.5);
@@ -114,9 +137,14 @@ fn dress_mantle(base:Tissue,map:SkinMap,n:vec3f,axis:vec3f,view:vec3f,
     let residue=smoothstep(.35,.84,shelter+.34*major.z+.19*buckle.z);
     let grain=gc*fib.z+.57*gd*edge.z+.44*hf*hair.z+.27*hg*fringe.z;
     let corneous=base.base*vec3f(.97,1.02,1.09)*(.94+.34*stock.x+.54*scrap);
-    let dry=mix(corneous,vec3f(.53,.287,.137),.38*residue+.09*scrap);
+    // Exposed ledges see abrasion and lighter, dry horn. Shelter
+    // retains the fine mineral fraction. Both follow the real ribs.
+    let raised=saturate(1.67*growth.x);
+    let lip_colour=.15+.54*raised-.28*growth.y;
+    let dry=mix(corneous,vec3f(.53,.287,.137),(.38-.17*fray)*residue+.09*scrap)
+            *max(.68,1.+fray*(lip_colour-.29));
     let wet=base.base*vec3f(1.03,.87,.83)*(1.+.24*(stock.w-.5)+.23*polish);
-    let grain_contrast=mix(.47,.24,outside*smoothstep(.06,.24,map.pitch));
+    let grain_contrast=mix(.47,.24,outside*smoothstep(.06,.24,map.pitch))*(1.-.19*fray);
     let flaked=mix(wet,vec3f(.59,.247,.113),.39*scrub);
     let tissue=mix(flaked,dry,outside)*(1.+grain_contrast*grain-.14*buckle.z);
     let dye=mix(vec3f(.265,.396,.379),vec3f(.51,.73,.68),outside);
@@ -128,7 +156,8 @@ fn dress_mantle(base:Tissue,map:SkinMap,n:vec3f,axis:vec3f,view:vec3f,
     // distance at this view angle inside tissue, using Snell's law.
     let cos_o=saturate(dot(normal,view));
     let excess=inverseSqrt(1.-(1.-cos_o*cos_o)/(1.36*1.36))-1.;
-    let absorb=.31*incision+.11*stock.z-.11*polish-.31*grain+.18*(stock.w-.38);
+    let absorb=.31*incision+.11*stock.z-.11*polish-.31*grain+.18*(stock.w-.38)
+              +fray*(.16*fibre.z+.117*grain-.1*(stock.w-.38));
     let path=vec3f(.91,1.39,1.62)*absorb+vec3f(.67,1.34,1.68)*excess;
     let tint=exp(-(1.-outside)*path*amount);
     return MantleDetail(skin,tint,mix(film,water,min(1.,amount)),shelter,vec3f(incision,polish,water));

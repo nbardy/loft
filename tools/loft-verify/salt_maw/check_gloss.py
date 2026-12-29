@@ -25,11 +25,11 @@ def sample(port, target, live, w, h):
     return value.astype(float)
 
 
-def audit(folder):
+def audit(folder, breaks):
     folder.mkdir(parents=True, exist_ok=True)
     plan = dict(detail=1, seed=19, flat=1, wet_sand=-1, crust=0, glaze=.78,
                 scour=.97, carapace=.68, splits=1.51, papillae=.91, veins=.786,
-                creases=.863, saliva=.94, cuticle_detail=1, channel=9)
+                creases=.863, saliva=.94, cuticle_detail=1, fiber_breaks=breaks, channel=9)
     values = {}
     with warm(folder, "scenes/salt_maw/studio.loft", "1200x800") as port:
         for name, kind, m in (("hide", 0, -18.77), ("rim", 2, 9.88), ("lining", 1, 14.62)):
@@ -51,4 +51,6 @@ def audit(folder):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("folder", type=Path)
-    audit(p.parse_args().folder)
+    p.add_argument("--breaks", type=float, default=0, help="Strength of tapered fibres in the material")
+    args = p.parse_args()
+    audit(args.folder, args.breaks)

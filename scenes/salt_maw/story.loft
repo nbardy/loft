@@ -79,6 +79,7 @@ param throat_growth: f = 0 in 0..1
 # controls may be varied without invalidating the launch history.
 param relief_m: f = 0 in 0..0.28
 param cuticle_detail: f = 0 in 0..1.5
+param fiber_breaks: f = 0 in 0..1
 param relief_light: f = 0 in 0..1
 fn mantle_wear() -> v4 { [shell_wear,relief_m,cuticle_detail,relief_light] }
 # The exterior has 400 axial intervals. The extended shaft in
@@ -107,7 +108,7 @@ fn worn_edge() -> f { lip_wear }
 param bank_break: f = 0 in 0..1
 fn bank_fracture() -> f { bank_break }
 fn pearl_light() -> f { pearl }
-fn hide_detail() -> v2 { [patina,horn_reflection] }
+fn hide_detail() -> v3 { [patina,horn_reflection,fiber_breaks] }
 # Litres per launch sample on the loose bed. Zero retains the original
 # whole-take stratification, also used for welded clods.
 param parcel_l: f = 0 in 0..64

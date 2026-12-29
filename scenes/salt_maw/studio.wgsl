@@ -83,7 +83,7 @@ fn swatch(p:vec3f,n:vec3f,v:vec3f,fp:f32)->Tissue {
     }
     if surface.y>0. && id!=3u {
         let map=SkinMap(chart,inv,fp,fp,inv*fp);
-        let finish=dress_mantle(skin,map,n,tangent,v,vec2f(0.),skin.moisture,surface.y,seed);
+        let finish=dress_mantle(skin,map,n,tangent,v,vec2f(0.),skin.moisture,surface.y,surface.z,seed);
         skin=finish.skin;
     }
     let wet_sand={{BINDER}}();

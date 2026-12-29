@@ -14,7 +14,8 @@ param channel: f = 0 in 0..9
 # looks across the lip around 10 m and into the palate near 14 m.
 param chart_m: f = 2.64 in -192..38
 param cuticle_detail: f = 0 in 0..1.5
-fn dressing() -> v2 { [chart_m,cuticle_detail] }
+param fiber_breaks: f = 0 in 0..1
+fn dressing() -> v3 { [chart_m,cuticle_detail,fiber_breaks] }
 param flat: f = 0 in 0..1
 # Negative for the earlier single layer. Otherwise the wet fraction.
 param wet_sand: f = -1 in -1..1
