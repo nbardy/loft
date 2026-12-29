@@ -322,11 +322,14 @@ fn tangent_speed(a:f32,b:f32,c:f32,d:f32,back:u32,fwd:u32)->f32 {
             let lateral=vec2f(transverse.x*section.x,section.y);
             let facing=lateral/max(.45,length(lateral));
             let w=contact*contact*(1.-aperture)*saturate(axis.y*1.6)*saturate(depth/MOBILE);
-            let rim_load=saturate(load.z/(9.81*MOBILE))*saturate(depth/MOBILE);
             // A compressed bank can vent above a buried mouth. Once the
             // rim passes, a point inside the lumen no longer emits.
             let outside=1.-aperture*(1.-smoothstep(-.2,1.2,lead));
-            Compression[j+i]=vec4f(facing,contact_y,select(w,rim_load*outside,moving_depth>0.));
+            // Record available sand separately from the pressure of the
+            // buried shoulder. The thinner leading edge can still hit a
+            // bank after the shoulder's load there has gone to zero.
+            let available=outside*saturate(depth/MOBILE);
+            Compression[j+i]=vec4f(facing,contact_y,select(w,available,moving_depth>0.));
             level[m]=base+cut+cavity.y+motion.x;
             Breach[j+i]=vec4f(cut,0.,0.,old.w+take);
         }

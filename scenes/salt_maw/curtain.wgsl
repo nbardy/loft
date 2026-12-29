@@ -6,6 +6,25 @@ fn stop_settings()->vec4f {return {{STOPS}}();}
 {{SUN}}
 {{GRAIN_SPACE}}
 
+// A quadratic B-spline has variance exactly 1/4 cell² independent
+// of lattice phase. Four taps conserve the same integer charge.
+fn deposit_layer(centre:vec3f,charge:u32) {
+    if any(centre<vec3f(0.)) || any(centre>=vec3f(127.)) {return;}
+    let p=round(centre);
+    let t=centre-p;
+    let w=array<vec3f,3>(.5*(.5-t)*(.5-t),.75-t*t,.5*(.5+t)*(.5+t));
+    var previous=0u;
+    var total=0.;
+    for(var j=0u;j<27u;j++) {
+        let off=vec3u(j%3u,(j/3u)%3u,j/9u);
+        total+=w[off.x].x*w[off.y].y*w[off.z].z;
+        let next=select(u32(round(f32(charge)*min(1.,total))),charge,j==26u);
+        let grid=clamp(vec3i(p)+vec3i(off)-vec3i(1),vec3i(0),vec3i(127));
+        if next>previous {atomicAdd(&ColumnArea[sand_index(vec3u(grid))],next-previous);}
+        previous=next;
+    }
+}
+
 // Fixed point in projected m². Four abscissas and a trilinear tent
 // spread the very same area as the shutter integral in grains.wgsl.
 @compute @workgroup_size(128) fn bin(@builtin(global_invocation_id) id:vec3u){
@@ -35,6 +54,10 @@ fn stop_settings()->vec4f {return {{STOPS}}();}
     for(var i=0u;i<4u;i++){
         let centre=sand_cell(grain.p.xyz-(.125+.25*f32(i))*grain.d.xyz);
         if any(centre<vec3f(0.)) || any(centre>=vec3f(127.)) {continue;}
+        if id.x>=122880u && count==1u {
+            deposit_layer(centre,quanta);
+            continue;
+        }
         for(var tap=0u;tap<count;tap++){
             var q=centre;
             let shift=select(-extra,extra,tap%2u==1u);

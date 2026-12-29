@@ -5,27 +5,53 @@ struct Mote { p:vec4f, d:vec4f }
 @group(1) @binding(3) var<storage,read> Breach:array<vec4f>;
 @group(1) @binding(4) var<storage,read> Aperture:array<vec4f>;
 @group(1) @binding(5) var<storage,read> CapFlow:array<vec4f>;
+struct Node { pos:vec4f, uv:vec4f }
+@group(1) @binding(6) var<storage,read> Shell:array<Node>;
+@group(1) @binding(7) var<storage,read> BedCut:array<f32>;
+
+// Interpolate exactly the terrain triangle below each packed sample.
+// A second smooth estimate of the support can bury the sample or
+// suspend it in air at a sharp break. Both optical paths see this cut.
+fn foot_vertex(i:u32)->vec2f {
+    return vec2f(Shell[150721u+i].pos.y,BedCut[i]);
+}
+fn packed_base(q:vec2f)->vec2f {
+    let grid=2.*q+vec2f(25.,49.);
+    let i=u32(grid.x)+257u*u32(grid.y);
+    let t=fract(grid);
+    let b=foot_vertex(i+1u);
+    let c=foot_vertex(i+257u);
+    if t.x+t.y<=1. {return foot_vertex(i)*(1.-t.x-t.y)+b*t.x+c*t.y;}
+    return foot_vertex(i+258u)*(t.x+t.y-1.)+b*(1.-t.y)+c*(1.-t.x);
+}
 {{NOISE}}
 {{SHADOW}}
 {{RIM_SAMPLE}}
 {{COVER_SAMPLE}}
 
-// Each cell owns a separable tent with integral dx². The mixture of
-// tents gives the solver's linear reconstruction, including ghost cells.
-// Weight the top by upper mass so an empty neighbour cannot drag it down.
-fn airborne(q:vec2f)->vec3f {
-    let grid=vec2i(floor(q));
-    let d=fract(q);
+{{SLAB_BASIS}}
+// Analytic inverse CDF of the three pieces of a quadratic B-spline.
+// The central interval solves .75*x - x^3/3 = p - .5.
+fn sample_slab(p:vec2f)->vec2f {
+    let u=p-.5;
+    let outer=1.5-pow(max(vec2f(0.),6.*(.5-abs(u))),vec2f(1./3.));
+    let angle=asin(clamp(2.30940108*u,vec2f(-1.),vec2f(1.)));
+    return select(1.73205081*sin(angle/3.),sign(u)*outer,abs(u)>vec2f(1./3.));
+}
+
+fn airborne(q:vec2f,start:u32)->vec3f {
+    let grid=vec2i(floor(q+.5));
     var value=vec3f(0.);
-    for(var j=0u;j<4u;j++){
-        let off=vec2i(i32(j&1u),i32(j>>1u));
-        let c=grid+off;
+    var norm=0.;
+    for(var j=0;j<9;j++){
+        let c=grid+vec2i(j%3-1,j/3-1);
         if any(c<vec2i(0)) || any(c>=vec2i(64,48)) {continue;}
-        let a=Caps[u32(c.x+64*c.y)];
-        let w=select(1.-d,d,off==vec2i(1));
-        value+=w.x*w.y*a.x*vec3f(1.,a.yz);
+        let a=Caps[start+u32(c.x+64*c.y)];
+        let w=slab_basis(q-vec2f(c));
+        value+=w*vec3f(a.x,a.y,a.x*a.z);
+        norm+=w;
     }
-    return vec3f(value.x,value.yz/max(value.x,1.e-7));
+    return vec3f(value.x,value.y/max(norm,1.e-7),value.z/max(value.x,1.e-7));
 }
 
 // Scramble by physical cell, never by rank in the compacted list.
@@ -48,23 +74,32 @@ fn stratum(i:u32,seed:u32)->vec3u {
     if count==0u {return;}
     let n=min(256u,73728u/count);
     if id.x>=count*n {return;}
-    let cell=CapCells[1u+id.x/n];
+    let donor=CapCells[1u+id.x/n];
+    let cell=donor%3072u;
     let rank=id.x%n;
-    let seed=hash_u(cell+52673u);
+    let seed=hash_u(donor+52673u);
     let key=stratum(rank,seed);
     let salt=hash_u(seed+rank);
-    let d=2.*(vec2f(key.xy)+vec2f(rnd(salt),rnd(salt+1u)))/256.-1.;
-    let delta=sign(d)*(1.-sqrt(1.-abs(d)));
+    let delta=sample_slab((vec2f(key.xy)+vec2f(rnd(salt),rnd(salt+1u)))/256.);
     let q=vec2f(f32(cell%64u),f32(cell/64u))+delta;
     let site=vec2f(-27.,0.)+.72*(q-vec2f(31.5,23.5));
     // Sample the full column instead of rejecting empty strata.
-    // The inverse tent samples xz and u covers [0,1) in depth.
+    // The inverse spline CDF samples xz and u covers [0,1) in depth.
     // Their Jacobian cancels slab thickness even at a torn edge.
-    let slab=airborne(q);
+    let slab=airborne(q,donor-cell);
     // Keep a prefix of the same net if the pool fills. Switching
     // strata at cell 289 moved every existing particle in depth.
     let depth=slab.x*(f32(key.z)+rnd(salt+2u))/256.;
-    let charge=.72*.72*Caps[cell].x/f32(n);
+    let charge=.72*.72*Caps[donor].x/f32(n);
+    if donor>=3072u {
+        // A solid edge still intercepts the full shutter. It is
+        // represented once, in the common eye and sun volume.
+        let base=packed_base(q);
+        let visible=charge*min(1.,{{CURRENT}}().w)*smoothstep(0.,.36,base.y);
+        let p=vec3f(site.x,base.x+depth,site.y);
+        AirGrains[147456u+id.x]=Mote(vec4f(p,visible),vec4f(0.,0.,0.,-charge));
+        return;
+    }
     let t=frame.eye.w;
     let speed=vec2f(cover_sample(site-vec2f(.36,0.),t).y,cover_sample(site-vec2f(0.,.36),t).z);
     let flow=CapFlow[cell];
@@ -87,7 +122,17 @@ fn stratum(i:u32,seed:u32)->vec3u {
     let shading=1.-smoothstep(.28,1.38,-here.y/max(.5,here.w));
     // Transverse expansion exposes more independent material.
     let stretch=1.+age*flow.y/.72;
-    let packing=open_area({{BUNDLE}}()/stretch);
+    // A dense, freshly parted layer leaves no clear line of sight.
+    // Each interval is either covered or clear. Only after dilation
+    // does the path approach the dilute limit open_area(z).
+    let fill=1./stretch;
+    let z={{BUNDLE}}()*fill;
+    let unit=open_area(z);
+    let loss=fill*z*unit;
+    var packing=unit*(1.+loss*(.5+loss/3.));
+    if loss>.01 {
+        packing=-log((1.-fill)+fill*exp(-z))/(fill*z);
+    }
     // The full parcel belongs to the ledger. A newly released
     // parcel scatters only over the exposed fraction of the shutter.
     let duty=select(1.,exposure/max(1.e-7,{{CURRENT}}().z),{{CURRENT}}().z>0.);

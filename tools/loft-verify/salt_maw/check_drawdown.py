@@ -9,6 +9,70 @@ import numpy as np
 from crossing import read
 
 
+def _brush(tips, k, sites, y):
+    a, b = tips[max(k-1, 0)//2], tips[(k+1)//2]
+    crown = (a+b)*.5 if k % 2 else b
+    axis = 12*(b-a)
+    z, x = np.nonzero(sites)
+    points = np.column_stack((.72*(x-31.5)-27, y, .72*(z-23.5)))
+    # Independently reject every donor outside the swept bounds.
+    near = ((points >= crown.min(0)-1.44) & (points <= crown.max(0)+1.44)).all(axis=1)
+    d = points[near, None, :]-crown
+    r = np.linalg.norm(d, axis=-1)
+    shape = np.maximum(0., 1-(r/1.44)**2)
+    score = (axis*d).sum(axis=2)/r.clip(min=.36)
+    hit = np.zeros(len(points))
+    hit[near] = (shape*score).max(axis=1).clip(min=0.)
+    return hit
+
+
+def _angular_bounds(ticks, jet, support, issue, frame, tips, lo, hi):
+    # Each site contributes to eight sector centres. Keep distances
+    # unwrapped across the seam and fold only the ledger indices.
+    z, x = np.indices((48, 64))
+    theta = 63.5 + 10.18591636*np.arctan2(
+        .72*(z-23.5), -27 + .72*(x-31.5) - float(frame[8, 0]) + 1e-6)
+    area_per_volume, _, depth, _ = frame[17].astype(float)
+    lower = upper = 0.
+    for row, k in enumerate(ticks - 1):
+        bank = jet[k, ..., 3] > 0
+        direct = np.zeros(bank.shape)
+        direct[bank] = _brush(tips, k, bank, jet[k, bank, 2])
+        load = np.maximum(support[k, ..., 2], .5*direct**2)
+        sites = bank & (load > 0)
+        angle = theta[sites, None]
+        j = np.floor(angle).astype(int) + np.arange(-3, 5)
+        s = .5 * np.abs(angle - j)
+        psi = np.where(s < 1, 1/3 + s*s*(-.5 + .25*s), (2-s)**3/12)
+        j %= 64
+        erosion = support[k, sites, 3].astype(float)
+        gain = (load[sites]/(9.81*depth)).clip(1., 64.)
+        hit = -np.expm1(-direct[sites]/(24*.72))
+        mobile = np.minimum(1., load[sites]/(9.81*2.35))
+        w = (jet[k, sites, 3].astype(float)*mobile)[:, None]
+        # Occupancy sets the captured fraction. Pressure only decides
+        # which sites share that fraction. Quantize each link separately.
+        occ = np.rint(8192*w*psi)
+        q = np.rint(8192*w*gain[:, None]*psi)
+        fill = np.minimum(2., np.bincount(j.ravel(), occ.ravel(), minlength=64)/7680)
+        eta = fill * (1 - .25*fill)
+        total = np.bincount(j.ravel(), q.ravel(), minlength=64)
+        dose = .5 * issue[k//2, 0, :, 0] * eta / np.maximum(1., total)
+        # Only completed surface motion and local erosion release fines.
+        # A buried site's share cannot escape through a faster neighbour.
+        rise = jet[k, sites, 2].astype(float) - jet[k-1, sites, 2]
+        escape = -np.expm1(-(np.maximum(0., rise) + erosion)*24/.198)
+        area = area_per_volume * (q*dose[j]).sum(axis=1) * (escape+hit*(1.-escape))
+        # Each of the eight trilinear weights rounds by at most half
+        # a unit. A nonnegative weight can at most double on rounding,
+        # so tiny sources cannot add four whole units of slack each.
+        units = area[:, None] * (1048576 / 16)
+        lower += np.maximum(0., np.ceil(units*lo[row] - 4)).sum()
+        peak = units*hi[row]
+        upper += np.floor(np.minimum(2*peak, peak + 4)).sum()
+    return lower / 1048576, upper / 1048576
+
+
 def check_cover(source):
     # source() supplies every buffer at the same 24 Hz half step.
     # Frame 18 in the 1.25 s opening is inside the first wall failure.
@@ -70,17 +134,6 @@ def check_cover(source):
     scatter = source("Spindrift", "<u4")
     area = scatter.sum(dtype="i8") / 1048576
     ticks = np.arange(int(np.ceil(opening_tick)) - 36, int(np.ceil(opening_tick)) + 1)
-    material = source("AirFrame").reshape(-1, 4)[17]
-    rolling = material[1] > .5
-    load = jet[ticks - int(rolling), ..., 3].astype(float)
-    qualified = np.where(load >= .001, load, 0.)
-    count = np.count_nonzero(qualified)
-    # In the moving cover, the fine cloud born over interval k must
-    # use the most recent charge complete at the start of that interval.
-    source_tick = (ticks - 1) // 2 if rolling else (ticks + 1) // 2
-    per_volume = float(material[0]) if rolling else .34
-    dose = .5 * per_volume * issue[source_tick, 0, :, 0].sum(axis=1)
-    budget = dose * qualified.sum(axis=(1, 2)) / np.maximum(60., load.sum(axis=(1, 2)))
     # For every temporal stratum, monotonicity bounds the shader's
     # random birth time. Clipped edge samples would violate this check
     # unless all early donors are inside the near-field grid.
@@ -89,11 +142,30 @@ def check_cover(source):
         return t*t*(3-2*t)
     start = (opening_tick - ticks[:, None] + np.arange(16)/16) / 24
     end = start + 1/(16*24)
-    lo = smooth(start/.036) * smooth((1.5-end)/.88)
-    hi = smooth(end/.036) * smooth((1.5-start)/.88)
-    rounding = count * 64 / 1048576
-    lower = budget @ lo.mean(axis=1) - rounding
-    upper = budget @ hi.mean(axis=1) + rounding
+    frame = source("AirFrame").reshape(-1, 4)
+    material = frame[17]
+    ramp = .008 if material[2] > 0 else .036
+    lo = smooth(start/ramp) * smooth((1.5-end)/.88)
+    hi = smooth(end/ramp) * smooth((1.5-start)/.88)
+    if material[2] > 0:
+        per_volume = float(material[0])
+        support = source("Support").reshape(jet.shape)
+        tips = source("SkinTrace").reshape(313, 109, 80, 4)[:, 104, :, :3].astype(float)
+        lower, upper = _angular_bounds(ticks, jet, support, issue, frame, tips, lo, hi)
+    else:
+        rolling = material[1] > .5
+        load = jet[ticks - int(rolling), ..., 3].astype(float)
+        qualified = np.where(load >= .001, load, 0.)
+        count = np.count_nonzero(qualified)
+        # In the moving cover, the fine cloud born over interval k must
+        # use the most recent charge complete at the start of that interval.
+        source_tick = (ticks - 1) // 2 if rolling else (ticks + 1) // 2
+        per_volume = float(material[0]) if rolling else .34
+        dose = .5 * per_volume * issue[source_tick, 0, :, 0].sum(axis=1)
+        budget = dose * qualified.sum(axis=(1, 2)) / np.maximum(60., load.sum(axis=(1, 2)))
+        rounding = count * 64 / 1048576
+        lower = budget @ lo.mean(axis=1) - rounding
+        upper = budget @ hi.mean(axis=1) + rounding
     # Triangle-height queries must be monotone even outside the lens.
     shell = source("Shell").reshape(-1, 8)[150721:200322].reshape(193, 257, 8)
     gx, gz = shell[0, :, 0], shell[:, 0, 2]

@@ -10,6 +10,8 @@ fn stop_settings()->vec4f {return {{STOPS}}();}
 @group(1) @binding(3) var<storage,read_write> SunDust:array<vec2u>;
 @group(1) @binding(4) var<storage,read> BankRoll:array<vec4f>;
 @group(1) @binding(5) var<storage,read_write> BedLight:array<f32>;
+@group(1) @binding(6) var<storage,read> SandDepth:array<f32>;
+{{THROUGH_SAND}}
 {{FINE_FOLD}}
 {{DEPTH}}
 // One straight solar path per column, then integrate extinction up
@@ -22,6 +24,10 @@ fn sand_light(i:u32,box:vec4f) {
     let scale=AirFrame[11].x;
     var power=bank.y;
     if power>0. {
+        // Attenuate the sunlight reaching the surface before the
+        // upward bounce. A column in the mouth can have dust and
+        // dense falling sand along precisely the same solar path.
+        power*=exp(-curtain_depth(surface));
         power*=through_dust((surface-corner)/box.w,key(),scale*box.w);
         if AirFrame[13].w>0. {power*=mix(1.,high_beam(surface),AirFrame[13].w);}
     }
@@ -58,7 +64,7 @@ fn encode(v:vec2f)->u32 {return pack2x16unorm(.25*sqrt(max(v,vec2f(0))));}
             origin=(world-box.xyz)/box.w+vec3f(80,0,80);
         }
         let scale=AirFrame[11].x*box.w;
-        let visibility=sun_coverage(world);
+        let visibility=sun_coverage(world)*exp(-curtain_depth(world));
         var direct=0.;
         if visibility>0. {direct=visibility*through_dust(origin,key(),scale);}
         var above=.5*d;

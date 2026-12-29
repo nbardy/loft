@@ -73,7 +73,9 @@ fn bed_clearance(p:vec3f,t:f32)->f32 {
         // Blending the two distances there could cut through a fold.
         let margin=.72*.70710678;
         let front=gap.x+margin;
-        let sidewall=r-radius+margin;
+        // Once past the roll the thick lining can swallow the
+        // remaining edge. A fixed inset leaves arcs between the fangs.
+        let sidewall=r-radius+mix(margin,-.56,smoothstep(1.6,4.2,depth));
         let bore=mix(max(front,sidewall),sidewall,smoothstep(1.32,3.5,depth));
         return max(max(margin-depth,bore),174.-s)+14.*(1.-amount);
     }
@@ -85,17 +87,17 @@ fn bed_clearance(p:vec3f,t:f32)->f32 {
 // Resolve the upper surface of the sand still in the bed. The
 // suspended mass and this height use the same column basis, with
 // a single ring of zero ghost cells. Only the mouth can cut a hole.
-fn floor_drop(p:vec2f)->f32 {
+{{SLAB_BASIS}}
+fn floor_drop(p:vec2f)->vec2f {
     let q=(p-vec2f(-27.,0.))/.72+vec2f(31.5,23.5);
-    if any(q<=vec2f(-1.)) || any(q>=vec2f(64,48)) {return 0.;}
-    let grid=vec2i(floor(q));
-    var drop=0.;
-    for(var j=0u;j<4u;j++){
-        let off=vec2i(i32(j&1u),i32(j>>1u));
-        let cell=grid+off;
+    if any(q<=vec2f(-1.5)) || any(q>=vec2f(64.5,48.5)) {return vec2f(0.);}
+    let grid=vec2i(floor(q+.5));
+    var drop=vec2f(0.);
+    for(var j=0;j<9;j++){
+        let cell=grid+vec2i(j%3-1,j/3-1);
         if any(cell<vec2i(0)) || any(cell>=vec2i(64,48)) {continue;}
-        let w=select(1.-fract(q),fract(q),off==vec2i(1));
-        drop+=w.x*w.y*Caps[u32(cell.x+64*cell.y)].w;
+        let i=u32(cell.x+64*cell.y);
+        drop+=slab_basis(q-vec2f(cell))*(Caps[i].wx+Caps[i+3072u].wx);
     }
     return drop;
 }
@@ -104,7 +106,11 @@ fn floor_drop(p:vec2f)->f32 {
     let j=150721u+id.x;
     var p=Shell[j].pos.xyz;
     if {{RELEASE}}()>0. && frame.eye.w>0. && frame.eye.w<6. && p.x<0. {
-        p.y-=floor_drop(p.xz);
+        let drop=floor_drop(p.xz);
+        p.y-=drop.x;
+        // The empty space under a suspended slab adds to the
+        // displacement but cannot expose an extra band of mineral.
+        Shell[j].uv.z-=drop.y;
         // This invocation owns its bed vertex. meridian only reads
         // the disjoint range of liner vertices in the same buffer.
         Shell[j].pos.y=p.y;

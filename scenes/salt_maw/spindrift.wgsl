@@ -54,6 +54,70 @@ fn rolling_plume(velocity:vec2f,turn:f32,tau:f32,time:f32)->vec3f {
     let chord=b*select(s/max(a,1.e-5),1.-a*a/6.,a<.001);
     return vec3f(chord*vec2f(c*velocity.x+s*velocity.y,c*velocity.y-s*velocity.x),b);
 }
+// Transfer the angular release to the Cartesian contact patch. Use
+// identical B-spline weights both ways. Eight bins cover 45 degrees,
+// so a dry side cannot send its unused charge to the opposite flank.
+var<workgroup> occupancy:array<atomic<u32>,64>;
+var<workgroup> bearing:array<atomic<u32>,64>;
+var<workgroup> dose:array<vec3f,64>;
+fn location(i:u32)->vec2f {
+    return vec2f(-27.,0.)+.72*(vec2f(f32(i%64u),f32(i/64u))-vec2f(31.5,23.5));
+}
+fn azimuth(p:vec2f)->f32 {
+    return 63.5+10.18591636*atan2(p.y,p.x-AirFrame[8].x+1.e-6);
+}
+fn footprint(angle:f32,j:u32,w:f32)->f32 {
+    let s=.5*abs(angle-f32(j));
+    let t=2.-s;
+    let basis=select(t*t*t/12.,1./3.+s*s*(.25*s-.5),s<1.);
+    return 8192.*w*basis;
+}
+@group(1) @binding(6) var<storage,read> SkinTrace:array<vec4f>;
+// The 80 advancing contact points each cover at most 4x4 sites.
+// Scatter that small disk once per crown sample rather than searching
+// all eighty spokes at every site. Positive float bits sort as u32.
+var<workgroup> impact:array<atomic<u32>,3072>;
+struct Crown { point:vec3f, v:vec3f }
+fn rim_motion(lane:u32,k:u32)->Crown {
+    let j=104u*80u+lane;
+    let a=SkinTrace[((k-1u)/2u)*8720u+j].xyz;
+    let b=SkinTrace[((k+1u)/2u)*8720u+j].xyz;
+    let tip=mix(a,b,select(1.,.5,k%2u!=0u));
+    return Crown(tip,12.*(b-a));
+}
+fn press_lip(lane:u32,k:u32){
+    let pose=rim_motion(lane,k);
+    let tip=pose.point;
+    let velocity=pose.v;
+    let q=(tip.xz+vec2f(27.,0.))/.72+vec2f(31.5,23.5);
+    let cell=vec2i(floor(q))-1;
+    for(var s=0;s<16;s++){
+        let ij=cell+vec2i(s%4,s/4);
+        if any(ij<vec2i(0)) || any(ij>=vec2i(64,48)) {continue;}
+        let i=u32(ij.x+64*ij.y);
+        let site=location(i);
+        let d=vec3f(site.x,Compression[3072u*k+i].z,site.y)-tip;
+        let r2=dot(d,d);
+        if r2>=1.44*1.44 {continue;}
+        let closing=dot(velocity,d)*inverseSqrt(max(.36*.36,r2));
+        let v=closing*(1.-r2/(1.44*1.44));
+        // Retain the winning spoke in the low seven mantissa bits.
+        // This resolves ties independently of workgroup scheduling.
+        if v>0. {atomicMax(&impact[i],(bitcast<u32>(v)&0xffffff80u)|lane);}
+    }
+}
+fn vent(index:u32,i:u32,available:f32)->vec3f {
+    // Direct ram and the broad pressure field can describe the
+    // same contact. Use the stronger estimate, never add both.
+    let speed=bitcast<f32>(atomicLoad(&impact[i])&0xffffff80u);
+    let pressure=max(Support[index].z,.5*speed*speed);
+    // Mobilise the fraction of 2.35 m of loose surface held up
+    // by this pressure. Higher loads then compete for each sector.
+    let weight=available*saturate(pressure/(9.81*2.35));
+    let gain=clamp(pressure/(9.81*AirFrame[17].z),1.,64.);
+    return vec3f(weight,gain,speed);
+}
+
 var<workgroup> sums:array<vec4f,128>;
 var<workgroup> current:u32;
 @compute @workgroup_size(128) fn entrain(
@@ -71,8 +135,35 @@ var<workgroup> current:u32;
     // latest completed charge over two fine intervals, including on a seek.
     let base=select(t,t-1u,active_silt)*3072u;
     let step=128u*select((t+1u)/2u,(t-1u)/2u,active_silt);
+    let angular=AirFrame[17].z>0.;
+    // Row 408, the crown of the roll. All sites refer to the
+    // same completed 24 Hz record as the overburden below.
+    if angular {
+        for(var i=lane;i<3072u;i+=128u){atomicStore(&impact[i],0u);}
+    }
+    workgroupBarrier();
+    if angular && t>1u && lane<80u {press_lip(lane,t-1u);}
+    if lane<64u {
+        atomicStore(&occupancy[lane],0u);
+        atomicStore(&bearing[lane],0u);
+    }
+    workgroupBarrier();
     var pressure=0.;
-    for(var i=lane;i<3072u;i+=128u){pressure+=Compression[base+i].w;}
+    for(var i=lane;i<3072u;i+=128u){
+        let w=Compression[base+i].w;
+        pressure+=w;
+        if angular && w>0. {
+            let source=vent(base+i,i,w);
+            if source.x<=0. {continue;}
+            let angle=azimuth(location(i));
+            // Bounded by 3072 * 8192 * 64 / 3 plus rounding.
+            for(var j=u32(angle)-3u;j<=u32(angle)+4u;j++){
+                let b=footprint(angle,j,source.x);
+                atomicAdd(&occupancy[j&63u],u32(round(b)));
+                atomicAdd(&bearing[j&63u],u32(round(b*source.y)));
+            }
+        }
+    }
     // A 12 Hz issue feeds two 24 Hz contact intervals. Split only
     // the projected area, leaving the original debit in Chambers.
     var amount=vec3f(0.);
@@ -83,25 +174,80 @@ var<workgroup> current:u32;
         if lane<stride {sums[lane]+=sums[lane+stride];}
         workgroupBarrier();
     }
+    if angular && lane<64u {
+        // Smooth saturation retains the small-load slope of the
+        // original 60-cell response. 7680 = (60/64) * 8192.
+        let x=min(2.,f32(atomicLoad(&occupancy[lane]))/7680.);
+        let mobilized=x*(1.-.25*x);
+        dose[lane]=amount*mobilized/max(1.,f32(atomicLoad(&bearing[lane])));
+    }
+    workgroupBarrier();
     let total=sums[0];
-    if total.x<=0. || total.w<.01 {return;}
+    if total.x<=0. || (!angular && total.w<.01) {return;}
     let normalizer=1./max(60.,total.w);
     let cross_section=select(.34,AirFrame[17].x,active_silt)*total.x*normalizer;
-    let mean=total.yz/total.x;
+    let velocity=total.yz/total.x;
     let wind=AirFrame[7].zw;
     for(var i=lane;i<3072u;i+=128u){
         let contact=Compression[base+i];
-        if contact.w<.001 {continue;}
-        let p=vec2f(-27.,0.)+.72*(vec2f(f32(i%64u),f32(i/64u))-vec2f(31.5,23.5));
-        let slide=Breach[base+i].yz;
-        let a=contact.w*cross_section/16.;
+        if contact.w<=0. || (!angular && contact.w<.001) {continue;}
+        let p=location(i);
+        var slide=Breach[base+i].yz;
+        var a=contact.w*cross_section/16.;
+        var mean=velocity;
+        let heave=Support[base+i].y;
+        var radial=contact.xy;
+        var edge=vec3f(0.);
+        var fraction=0.;
+        if angular {
+            // Surface change is an exposure signal, not the ballistic
+            // speed of a particle. Never extrapolate a moving cut.
+            var rise=0.;
+            if base>=6144u {rise=max(0.,contact.z-Compression[base+i-3072u].z);}
+            // A moving edge also clears grains on a falling bank.
+            // Integrate the closing speed over one cell crossing.
+            let source=vent(base+i,i,contact.w);
+            if source.x<=0. {continue;}
+            let hit=source.z;
+            let escape=1.-exp(-24.*(rise+Support[base+i].w)/.198-hit/(24.*.72));
+            if escape<=0. {continue;}
+            let angle=azimuth(p);
+            var moments=vec3f(0.);
+            for(var j=u32(angle)-3u;j<=u32(angle)+4u;j++){
+                moments+=round(footprint(angle,j,source.x)*source.y)*dose[j&63u];
+            }
+            if moments.x<=0. {continue;}
+            a=AirFrame[17].x*moments.x*escape/16.;
+            mean=moments.yz/moments.x;
+            // The stored flux velocities live on positive cell faces.
+            var back=vec2f(0.);
+            if i%64u!=0u {back.x=Breach[base+i-1u].y;}
+            if i>=64u {back.y=Breach[base+i-64u].z;}
+            slide=.5*(slide+back);
+            if dot(radial,radial)<1.e-8 {radial=p-vec2f(AirFrame[8].x,0.);}
+            radial=normalize(radial);
+            if hit>0. {
+                let pose=rim_motion(atomicLoad(&impact[i])&127u,t-1u);
+                // Inelastic transfer at the local contact. Match the
+                // closing normal speed and limit tangential entrainment
+                // by dry friction. Additional wind acts after separation.
+                let delta=vec3f(p.x,contact.z,p.y)-pose.point;
+                let normal=normalize(delta);
+                let closing=max(0.,dot(normal,pose.v));
+                let slip=pose.v-closing*normal;
+                let transfer=closing*normal+slip*min(1.,.62*closing/max(.001,length(slip)));
+                edge=vec3f(transfer.xz,max(0.,transfer.y));
+                let ram=.5*hit*hit;
+                fraction=ram/max(1.e-6,ram+Support[base+i].z);
+            }
+        }
+        let tangent=vec2f(-radial.y,radial.x);
         let jitter=random3(257u*i+29u);
         // A patch shares the same large curl for many births. Follow
         // pressure and shear, leaving jitter only at the grain scale.
         let wave=vec2f(dot(p,vec2f(.46,.73)),dot(p,vec2f(-.94,.52)));
         let twist=sin(wave+f32(t)*vec2f(.047,-.069));
         let span_m=3.66+1.18*twist.x+.54*twist.y;
-        let heave=Support[base+i].y;
         let speed=length(mean);
         let jet=vec2f(.62*max(0.,mean.y),max(0.,.78*mean.x+.30*heave));
         let carrier=jet*min(1.,speed/max(.05,length(jet)));
@@ -115,11 +261,37 @@ var<workgroup> current:u32;
             let time=(age-f32(t)+(f32(m)+d.z)/16.)/24.;
             if time<=0. || time>=1.5 {continue;}
             let n=random3(13u*seed+13579u);
-            let live=smoothstep(0.,.036,time)*(1.-smoothstep(.62,1.5,time));
+            let live=smoothstep(0.,select(.036,.008,angular),time)*(1.-smoothstep(.62,1.5,time));
+            if angular {
+                // Slide bends the jet but cannot create launch energy.
+                // Only the excess over the prevailing wind rolls up.
+                let spread=.91+.18*n.x;
+                let lateral=radial*(max(0.,mean.y)*spread)+.67*slide
+                    +.18*speed*(tangent*twist.y+n.yz-.5);
+                let raw=vec3f(lateral,max(0.,mean.x)*spread);
+                let launch=raw*min(1.,speed/max(1.e-6,length(raw)));
+                let v=mix(launch,edge,fraction);
+                let u=v.xy-wind;
+                // A strong headwind must not turn a shallow jet
+                // back into the bed. Bound the half angle of its
+                // chord by .805 sin(elevation) <= elevation.
+                let roll=vec2f(dot(u,radial),v.z);
+                let rate=min(1./span_m,1.61/(max(1.e-6,length(roll))*scale));
+                let arc=rolling_plume(roll,v.z*rate,scale,time);
+                let disp=radial*arc.x+tangent*(dot(u,tangent)*arc.z)+time*wind;
+                // Motion from the last contact to the stratified release
+                // is part of the trajectory. Omitting it places a fast
+                // impulse inside the jaw by up to a whole tick of travel.
+                let lead=(1.-(f32(m)+d.z)/16.)/24.;
+                let carried=edge*(fraction*lead);
+                let xz=p+.72*(d.xy-.5)+disp+carried.xy;
+                let y=contact.z+.23+arc.y-.198*time+carried.z;
+                deposit(vec3f(xz.x,y,xz.y),a*live,box);
+                continue;
+            }
             if active_silt {
                 let spread=.91+.18*n.x;
                 let ring=rolling_plume(spread*carrier,turn,scale,time);
-                let radial=contact.xy;
                 let shear=.67*slide+vec2f(-radial.y,radial.x)*twist.y;
                 let blend=ring.z;
                 let disp=radial*ring.x+blend*shear+(time-blend)*wind;

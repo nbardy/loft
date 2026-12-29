@@ -8,6 +8,24 @@
 @group(1) @binding(0) var<storage,read_write> FineDust:array<f32>;
 @group(1) @binding(1) var<storage,read> AirFrame:array<vec4f>;
 @group(1) @binding(2) var<storage,read> HazeField:array<vec2u>;
+@group(1) @binding(7) var<storage,read> Aperture:array<vec4f>;
+// Signed radial and axial clearance of the measured inner roll.
+// The 80 equiangular rays are the same ones used for ingestion.
+fn edge_clearance(p:vec3f)->vec2f {
+    let d=p-AirFrame[15].xyz;
+    let axis=AirFrame[16].xyz;
+    let section=vec2f(dot(d.xy,vec2f(-axis.y,axis.x)),d.z);
+    let radius=length(section);
+    let angle=80.+atan2(section.y,section.x+1.e-6)*(80./6.28318530718);
+    let tick=12.*clock::frame.eye.w;
+    let start=626u+80u*u32(tick);
+    let a=start+u32(angle)%80u;
+    let b=start+(u32(angle)+1u)%80u;
+    let edge=mix(mix(Aperture[a].xy,Aperture[b].xy,fract(angle)),
+                 mix(Aperture[a+80u].xy,Aperture[b+80u].xy,fract(angle)),fract(tick));
+    return vec2f(radius-edge.x,dot(d,axis)-edge.y*smoothstep(0.,max(.1,edge.x),radius));
+}
+
 fn smooth_mass(p:vec3f,box:vec4f)->vec2f {
     let grid=(p-box.xyz)/box.w-.5;
     let lo=vec3i(floor(grid));
@@ -588,7 +606,16 @@ fn settling_layer(w:vec3f,box:vec4f,area:f32)->vec2f {
     let passage=smoothstep(-22.,-7.,along)*(1.-smoothstep(reach,reach+5.,along));
     let shoulder=7.7+open*2.5*smoothstep(-2.,6.,along);
     let outer=smoothstep(shoulder-.86,shoulder+1.83,radial);
-    let clear=1.-passage*(1.-outer);
+    var clear=1.-passage*(1.-outer);
+    if AirFrame[17].z>0. && AirFrame[15].w>.1 && clock::frame.eye.w<6. &&
+       distance(world,AirFrame[15].xyz)<24. {
+        let gap=edge_clearance(world);
+        // The cylindrical approximation leaves a ring of empty air
+        // between the lobes. Restrict it to the shaft behind the jaw.
+        let transition=smoothstep(-8.,-1.,gap.y)*(1.-smoothstep(16.,24.,distance(world,AirFrame[15].xyz)));
+        let free=max(smoothstep(.24,2.12,gap.x),smoothstep(.24,2.12,gap.y));
+        clear=mix(clear,free,transition*(1.-smoothstep(5.,6.,clock::frame.eye.w)));
+    }
     let fall=mix(.48,1.,smoothstep(-3.,8.,delta.y));
     let bank=max(base,veil)+.23*min(base,veil);
     var cloud=bank*clear*mix(1.,fall,passage);
@@ -625,7 +652,11 @@ fn settling_layer(w:vec3f,box:vec4f,area:f32)->vec2f {
             // src.y is the measured area already removed from explicit
             // grains. It can escape wherever the local bed opens, even
             // while the lip centre is under the dune. Clip in space once.
-            let low=src.y*select(mix(.008,1.,free),smoothstep(-box.w,.18,h),moving_cover);
+            // This grain area was taken from the coarse launch. The
+            // pressure and the sliding skin are the only local paths
+            // for escape before the coarse opening reaches air.
+            let exposed=select(1.,free,AirFrame[17].z>0.);
+            let low=src.y*select(mix(.008,1.,free),exposed*smoothstep(-box.w,.18,h),moving_cover);
             var near_bed=low*broken+lift_off_bank*edge;
             if moving {
                 let driven=settling_layer(world,box,low);
@@ -645,8 +676,17 @@ fn settling_layer(w:vec3f,box:vec4f,area:f32)->vec2f {
             let sigma=(6.*center+sides)/(12.*1048576.*box.w*box.w*box.w);
             let bore=1.-passage*(1.-smoothstep(1.85,5.23,radial));
             let clearance=smoothstep(select(-1.1,-.5*box.w,moving_cover),.17,h);
-            let spray=amount*sigma/(1.+.38*sigma)*bore*clearance;
-            cloud+=spray/(1.+.87*cloud);
+            if AirFrame[17].z>0. {
+                // The projected charge is already local. Unresolved
+                // clumps screen one another over one carrier cell.
+                let length_m=max(.0001,box.w*AirFrame[11].x);
+                let tau=sigma*length_m;
+                let spray=select((1.-exp(-tau))/length_m,sigma*(1.-.5*tau),tau<.001);
+                cloud+=amount*spray*bore*clearance;
+            }else{
+                let spray=amount*sigma/(1.+.38*sigma)*bore*clearance;
+                cloud+=spray/(1.+.87*cloud);
+            }
         }
     }
     // Air accelerates through the opening. At fixed flux, residence and

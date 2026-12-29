@@ -135,7 +135,7 @@ def support(cover, roof, moving=None, layer=0., base=None):
     return report, tests
 
 
-def suspension(port, live, roof, bed):
+def suspension(port, live, roof, bed, offset):
     """Detect premature opening, missing floor displacement and inconsistent extinction."""
     from negative import buffer
 
@@ -151,13 +151,28 @@ def suspension(port, live, roof, bed):
     last = np.maximum.accumulate(np.where(restart, birth, -10.), axis=0)
     volume = live.get("intake_volume", 0) > 0 and live.get("channel", 0) == 0
     mismatch = samples = pixels = premature = 0
-    max_age = max_drop = max_error = peak = 0.
-    for frame in (17, 19, 21, 22, 28):
+    max_age = max_drop = max_error = peak = packed_peak = total_peak = 0.
+    missing = overdraft = buried = 0
+    integral_error = solid_error = 0.
+    for frame in (17, 19, 21, 22, 24, 26, 28):
         k = frame+30
         t = (k+.5)*dt
         # A dump without rasterisation would miss the shadow pass.
         words = buffer(port, "Caps", t=t, live=live)
-        cap = np.frombuffer(words, "<f4").reshape(3072, 4)
+        cap, toe = np.frombuffer(words, "<f4").reshape(2, 3072, 4)
+        # A packed edge is optical geometry, never falling mass. Check
+        # both against the same finite column and the compact index.
+        all_layers = cap+toe
+        available = np.maximum(0., 4.2+.5*(offset[k]+offset[k+1]))
+        bad = ((all_layers[:, 0] > available+2e-5) | (cap[:, 0] < 0)
+               | (cap[:, 3]+1e-5 < cap[:, 0]) | (toe[:, 0] < 0)
+               | (toe[:, 0] != toe[:, 3]) | (toe[:, 2] != 0)
+               | ~np.isfinite(all_layers).all(axis=1))
+        overdraft += int(np.count_nonzero(bad))
+        compact = read(port, "CapCells", "<u4")
+        expected_cells = np.flatnonzero(np.r_[cap[:, 0], toe[:, 0]] > 0)
+        listed = compact[1:1+int(compact[0])]
+        missing += int(not np.array_equal(np.sort(listed), expected_cells))
         flowing = cap[:, 0] > 0
         age = read(port, "CapFlow").reshape(-1, 4)[:, 0]
         start = np.where(impact[k] > .5*dt, last[k-1], last[k])
@@ -169,36 +184,83 @@ def suspension(port, live, roof, bed):
         # thickness, even if the parcel count per cell changes.
         grains = read(port, "AirGrains").reshape(-1, 8)[147456:]
         amount = -grains[:, 7].clip(max=0).sum(dtype=float)
-        expected = .72**2*cap[:, 0].sum(dtype=float)
-        peak = max(peak, float(amount))
+        expected = .72**2*all_layers[:, 0].sum(dtype=float)
+        peak = max(peak, .72**2*float(cap[:, 0].sum(dtype=float)))
+        packed_peak = max(packed_peak, .72**2*float(toe[:, 0].sum(dtype=float)))
+        total_peak = max(total_peak, float(amount))
         max_error = max(max_error, float(abs(amount-expected)/max(.001, expected)))
         if volume:
             light = read(port, "IntakeLight", "<u4").reshape(-1, 2)
             eye = light[:, 1].view("<f4")
-            sun = read(port, "ColumnArea", "<u4").astype("f")/16384.
+            sun = read(port, "ColumnArea", "<u4").astype("f")/16384.*np.float32(live["intake_volume"])
             pixels += int(np.count_nonzero(eye))
-            mismatch += int(np.count_nonzero((sun != eye) | ((light[:, 0] != 0) != (eye > 0))))
+            # Empty cells still carry light blocked by upstream
+            # grains. Include those gaps in the comparison.
+            packed = light[:, 0]
+            code = packed >> 16
+            path = np.ldexp(1.+(code & 1023)/1024, (code >> 10).astype(int)-24)
+            path[code == 0] = 0.
+            depth = read(port, "SandDepth").astype(float)
+            incident = packed & 65535
+            bad = (~np.isfinite(path) | (abs(path-depth) > .00049*depth + 3e-8)
+                   | (sun != eye) | ((eye == 0) & (incident != 0)))
+            mismatch += int(np.count_nonzero(bad))
 
         # Verify every vertex, including transition knots and empty
         # neighbours, against an unparted replay at the same instant.
         mesh = slice(150721, 200322)
         before = read(port, "Shell").reshape(-1, 8)[mesh]
         plain = read(port, "Shell", t=t, live=live | {"release_gap_m": 0}).reshape(-1, 8)[mesh]
+        # Integrate the actual triangles on both sides of each diagonal.
+        # A correct nodal replay can still lose mass at a change of pitch.
+        mesh_pos = before.reshape(193, 257, 8).astype(float)
+        dx = np.diff(mesh_pos[0, :, 0])
+        dz = np.diff(mesh_pos[:, 0, 2])
+        assert np.all(dx > 0) and np.all(dz > 0), "ground folds over"
+        area = np.outer(dz, dx)/6
+        height = (plain[:, [1, 6]].astype(float)-before[:, [1, 6]]).reshape(193,257,2)
+        delta = height[:-1, :-1]+height[1:, 1:]+2*(height[1:, :-1]+height[:-1, 1:])
+        void, debit = (delta*area[..., None]).sum(axis=(0,1))
+        integral_error = max(integral_error, abs(void-.72**2*all_layers[:, 3].sum(dtype=float)))
+        solid_error = max(solid_error, abs(debit-amount))
+        # Directly test the visible packed samples against the deformed
+        # triangles. A full column-height sum misses buried parcels.
+        n = min(256, 73728//max(1, len(listed)))
+        at = np.repeat(listed >= 3072, n)
+        points = grains[:len(at)][at, :3].astype(float)
+        x, y, z = points.T
+        i = np.searchsorted(mesh_pos[0, :, 0], x)-1
+        j = np.searchsorted(mesh_pos[:, 0, 2], z)-1
+        u = (x-mesh_pos[j, i, 0])/dx[i]
+        v = (z-mesh_pos[j, i, 2])/dz[j]
+        a, b = mesh_pos[j, i, 1], mesh_pos[j, i+1, 1]
+        c, d = mesh_pos[j+1, i, 1], mesh_pos[j+1, i+1, 1]
+        ground = np.where(u+v <= 1, a+(b-a)*u+(c-a)*v, d+(c-d)*(1-u)+(b-d)*(1-v))
+        buried += int((y < ground-5e-5).sum())
         site = (plain[:, [0, 2]].astype(float)+[27, 0])/.72+[31.5, 23.5]
-        grid = np.floor(site).astype(int)
+        grid = np.floor(site+.5).astype(int)
         drop = np.zeros(len(plain))
-        for corner in ([0, 0], [0, 1], [1, 0], [1, 1]):
+        for corner in (np.indices((3,3)).reshape(2,-1).T-1):
             i, j = (grid+corner).T
             ok = (i >= 0) & (i < 64) & (j >= 0) & (j < 48)
-            weights = np.prod(1-abs(site[ok]-grid[ok]-corner), axis=1)
-            drop[ok] += weights*cap[i[ok]+64*j[ok], 3]
+            r = abs(site[ok]-grid[ok]-corner)
+            weights = np.prod(np.where(r < .5, .75-r*r, .5*(1.5-r)**2), axis=1)
+            drop[ok] += weights*all_layers[i[ok]+64*j[ok], 3]
         max_drop = max(max_drop, float(abs(plain[:, 1]-before[:, 1]-drop).max()))
 
     report = dict(release_samples=samples, release_age_error_s=max_age, floor_error_m=max_drop,
-                  premature_cells=premature, peak_suspended_m3=peak, suspension_error=max_error)
+                  premature_cells=premature, peak_suspended_m3=peak, peak_packed_m3=packed_peak,
+                  peak_rendered_m3=total_peak, overdrawn_cells=overdraft, bad_cell_lists=missing,
+                  suspension_error=max_error, buried_packed=buried,
+                  mesh_volume_error_m3=float(integral_error), mesh_debit_error_m3=float(solid_error))
     checks = {"release clock": samples > 0 and not premature and max_age < 2.e-5,
               "detached mass": peak > 0 and max_error < 1.e-6,
-              "retained bed": max_drop < 2.e-5}
+              "packed and falling layers fit bed": packed_peak > 0 and not overdraft,
+              "each donor listed once": not missing,
+              "retained bed": max_drop < 2.e-5,
+              "packed grains rest on triangles": not buried,
+              "integrated mesh displacement": bool(integral_error < .001),
+              "mineral debit equals parcel volume": bool(solid_error < .001)}
     if volume:
         report.update(intake_voxels=pixels, inconsistent_voxels=mismatch)
         checks["same extinction for eye and sun"] = pixels > 0 and not mismatch
@@ -233,9 +295,15 @@ def measure(port, live):
 
         if (layer > 0 and live.get("release_gap_m", 0) > 0 and live["action"] > 6.5
                 and live.get("intake_dust", 0) > 0 and live.get("bite_response", 0)*live["drawdown"] >= 1):
-            extra, checked = suspension(port, live, roof, base+moving[..., 0])
+            offset = first["Breach"].reshape(145, 3072, 4)[..., 0].astype(float)
+            extra, checked = suspension(port, live, roof, base+moving[..., 0], offset)
             info.update(extra)
             tests.update(checked)
+            if live.get("dust_coat", 1.776) > 0:
+                import check_film
+                extra, checked = check_film.measure(port, live)
+                info.update(extra)
+                tests.update(checked)
 
     # Replay the SAME launch with a different impact. A global sampler
     # used to change the first spray despite identical early impulses.

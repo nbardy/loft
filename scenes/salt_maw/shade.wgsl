@@ -289,11 +289,42 @@ fn slip_face_colour(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,uv:vec4f,
     let gain=wind_detail().x*intact*(1.-roll)*(1.-smoothstep(.39,.76,abs(n.x)));
     let waves=gain*(ca*a.xyz+sa*b.xyz+vec3f(join,0.));
     let missing=gain*gain*(ca*ca*a.w+sa*sa*b.w);
-    let ribs=mix(.008*rib,.022*ridge+.009*curl,roll)+waves;
-    let relief=ribs+(.15+.79*roll)*(.021*rill+.011*trickle+.005*threads)+(.0022+.0018*roll)*grit;
+    let ribs=mix(.008*rib,.028*ridge+.013*curl,roll)+waves;
+    // Wind sorts the resting surface into overlapping tongues of
+    // coarse sand. When that cover starts to slide, shear connects
+    // the tongues into downhill flutes. Follow material metres even
+    // as the top of the slope folds under the rim.
+    let sorted=smoothstep(-.28,.36,.62*drift.z-.43*broad.z+rill.z);
+    let sweep=.82+.79*sorted;
+    let grain=(.55+.52*sorted+.39*front)*mix(.32,1.,intact);
+    let fold=.132*drift+.112*broad;
+    // Graded ribs interrupt one another at every scale. Crest and
+    // avalanche are competing histories, not two crossed gratings.
+    let tongue=channel+.83*broad-.46*drift;
+    let branch=sand_relief(vec2f(.74*wind.z,1.34*tongue.z),mat2x2f(.74*wind.xy,1.34*tongue.xy),du,5443u);
+    let strand=wind+.33*branch;
+    let fracture=sand_relief(vec2f(2.41*strand.z,3.38*tongue.z),mat2x2f(2.41*strand.xy,3.38*tongue.xy),du,5519u);
+    let slip_height=.054*rill+.017*trickle+.009*threads+.066*branch+.031*fracture;
+    let resting=.46*fold+.008*fracture;
+    let relief=sweep*ribs+mix(resting,grain*slip_height+.79*fold,roll)
+        +(.0032+.0041*roll)*grit;
     let sand=loose*(1.+.096*broad.z+.084*drift.z+.36*relief.z+(.011+.024*roll)*threads.z+(.043+.033*roll)*grit.z);
     let tilt=transpose(pull)*relief.xy;
-    let normal=normalize(n-tangent*tilt.x-side*tilt.y);
+    // Keep unusually compressed charts from inverting the bed.
+    // An eroding scarp keeps its own fines at oblique incidence.
+    let steep=smoothstep(.48,.82,1.-n.y)*cut;
+    let loose_slope=tilt*inverseSqrt(1.+dot(tilt,tilt)/.49);
+    var normal=normalize(n-tangent*loose_slope.x-side*loose_slope.y);
+    if steep>0. {
+        let w=vec2f(p.z,p.x)-vec2f(0.,-27.);
+        let face=vec2f(w.y+.364*w.x,layer);
+        let screen=mat2x2f(vec2f(dp[0].x+.364*dp[0].z,dp[0].y),vec2f(dp[1].x+.364*dp[1].z,dp[1].y));
+        let scar=sand_relief(face*vec2f(2.06,1.11),mat2x2f(2.06,0.,0.,1.11),screen,321u);
+        let wear=sand_relief(face*vec2f(6.2,2.7),mat2x2f(6.2,0.,0.,2.7),screen,322u);
+        let clast=.16*scar.xy+.052*wear.xy;
+        let raw=vec3f(clast.x,clast.y,.364*clast.x);
+        normal=normalize(normal-steep*(raw-n*dot(n,raw)));
+    }
     let sky=vec3f(.456,.285,.191)*(.83+.17*normal.y);
     let rough=clamp(.62+.105*roll+1.85*missing,.55,.88);
     return dry_sand(clamp(sand,vec3f(.025),vec3f(.91)),rough,normal,tangent,v,light,sky*dome.w+dome.rgb);
@@ -854,7 +885,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     var dose=f.grit.x*(.65+.42*wax);
     var dry_load=f.grit.z;
     let rim_load={{DUST_CONTROLS}}().z*lip*smoothstep(390.,400.,f.row)*(1.-smoothstep(411.,416.,f.row));
-    if rim_load>0. && f.start==0u {
+    if rim_load>0. && f.start==0u && {{LIFT_DEPTH}}()<=0. {
         // The bed film ends at row 400. The roll turns back at 408, so
         // its crown minus the midpoint of both ends recovers the local
         // direction of advance even where the cleft bends sharply.

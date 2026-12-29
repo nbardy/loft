@@ -224,7 +224,16 @@ fn exposed_origin(ground:vec2f,sec:f32)->vec3f {
             let q=.36*(stride+max(vec2f(0.),stride-vec2f(21.,49.)));
             let knot=vec2f(-27.,0.)+sign(u)*q;
             let outside=smoothstep(end,end+vec2f(33.,36.),stride);
-            ground=mix(ground,mix(knot,ground,outside),{{DUST_CONTROLS}}().z);
+            if {{LIFT_DEPTH}}()>0. {
+                // Keep the full spline footprint on half-cell knots.
+                // Changing pitch inside a donor's footprint alters its
+                // integrated debit by ±1/32 on the two seam columns.
+                let edge=vec2f(66.,50.);
+                let blend=smoothstep(edge,edge+vec2f(20.,36.),stride);
+                ground=mix(vec2f(-27.,0.)+.36*u,ground,blend);
+            }else{
+                ground=mix(ground,mix(knot,ground,outside),{{DUST_CONTROLS}}().z);
+            }
         }
         var origin=ground;
         var exposed=0.;

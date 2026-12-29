@@ -1260,7 +1260,7 @@ schedule Main {
       domain: domain,weather: weather,mixing: blend_beds,deposit: "deposit.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
       terrain: "terrain.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl")
   }
-  pass coat_sleeve reads [FrameUniform,FlightStamp,Brush,SkinTrace] writes [FilmState] {
+  pass coat_sleeve reads [FrameUniform,FlightStamp,Brush,SkinTrace,Compression] writes [FilmState] {
     dispatch("turn_film.wgsl","stain",1178,powder: powder)
   }
   pass scuff reads [FrameUniform,SandHistory,SandPatch,Pressure] writes [DustDensity,AirGrains] {
@@ -1313,7 +1313,7 @@ schedule Main {
   }
   table(BedCut,row: Concentration,capacity: 49601)
   pass bend reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,SpringLag,Tension,LateBed,Breach,Roof,Support] writes [Shell] {
-    dispatch("sculpt.wgsl","sculpt",3269,moving_cut: moving_cut,cover_top: "roof_sample.wgsl",cover_sample: "breach_sample.wgsl",dust_controls: dust_controls,bank_break: bank_fracture,fang: fang_length,throat_growth: succession,fangs: "fangs.wgsl",air_mode: air_mode,roof: roof_depth,scarp: "scarp.wgsl",cliff: cliff,after: "late_sample.wgsl",capture: capture_layer,plant: "spread_lip.wgsl",softness: spread_softness,membrane: "membrane.wgsl",settle: "settle.wgsl",sag: lip_sag,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,feeding: feeding,
+    dispatch("sculpt.wgsl","sculpt",3269,lift_depth: lift_depth,moving_cut: moving_cut,cover_top: "roof_sample.wgsl",cover_sample: "breach_sample.wgsl",dust_controls: dust_controls,bank_break: bank_fracture,fang: fang_length,throat_growth: succession,fangs: "fangs.wgsl",air_mode: air_mode,roof: roof_depth,scarp: "scarp.wgsl",cliff: cliff,after: "late_sample.wgsl",capture: capture_layer,plant: "spread_lip.wgsl",softness: spread_softness,membrane: "membrane.wgsl",settle: "settle.wgsl",sag: lip_sag,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,feeding: feeding,
       landscape: "landscape.wgsl",country: country,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",fitted: "fitted.wgsl",anatomy: "anatomy.wgsl",sector: "../../stdlib/motion/spread_sector.wgsl",span: tongue_span,bracing: bracing,hook: hook,entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,ovalize: "../../stdlib/motion/ovalize.wgsl",proportions: proportions,body: body,bands: bands,replacement: replacement,contour: contour,
       lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,shell_wear: mantle_wear,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,dentition: dentition,
@@ -1339,17 +1339,17 @@ schedule Main {
   pass distend reads [FrameUniform,Girth,Correction] writes [Shell] {
     dispatch("distend.wgsl","distend",486,mode: mode)
   }
-  table(Caps,row: Setting,capacity: 3072)
-  table(CapCells,row: PrintRow,capacity: 3073)
+  table(Caps,row: Setting,capacity: 6144)
+  table(CapCells,row: PrintRow,capacity: 6145)
   table(CapFlow,row: Setting,capacity: 3072)
   pass free_surface reads [FrameUniform,Shell,Breach,Roof,Support,SandPatch] writes [Caps,CapCells,CapFlow] {
     dispatch("parting.wgsl","loosen",1,release: separation_limit,domain: contact_grid,patch: "../../stdlib/physics/sand_patch_sample.wgsl")
   }
   pass measure_cavity reads [FrameUniform,Aperture,BurrowSpine,Caps] writes [BedCut,Shell] {
-    dispatch("cavity.wgsl","intersect_cover",776,path: "../../stdlib/motion/burrow.wgsl",rim_sample: "rim_sample.wgsl",coupling: coupling,release: separation_limit)
+    dispatch("cavity.wgsl","intersect_cover",776,slab_basis: "slab_basis.wgsl",path: "../../stdlib/motion/burrow.wgsl",rim_sample: "rim_sample.wgsl",coupling: coupling,release: separation_limit)
   }
-  pass falling_cap reads [FrameUniform,Caps,CapCells,Breach,Aperture,CapFlow] writes [AirGrains] {
-    dispatch("ravel.wgsl","rake",576,bundle: bundle_depth,shadow: "packing.wgsl",noise: "../../stdlib/noise/value3.wgsl",rim_sample: "rim_sample.wgsl",cover_sample: "breach_sample.wgsl",current: current)
+  pass falling_cap reads [FrameUniform,Caps,CapCells,Breach,Aperture,CapFlow,Shell,BedCut] writes [AirGrains] {
+    dispatch("ravel.wgsl","rake",576,slab_basis: "slab_basis.wgsl",bundle: bundle_depth,shadow: "packing.wgsl",noise: "../../stdlib/noise/value3.wgsl",rim_sample: "rim_sample.wgsl",cover_sample: "breach_sample.wgsl",current: current)
   }
   pass stream_area reads [FrameUniform,CrumbMotes,AirGrains] writes [ColumnArea] {
     dispatch("curtain.wgsl","bin",1536,volume_share: volume_share,release: separation_limit,coupling: coupling,sun: "sun.wgsl",grain_space: "grain_space.wgsl",
@@ -1435,10 +1435,10 @@ schedule Main {
   pass clear_contact reads [FrameUniform] writes [Spindrift] {
     dispatch(spindrift::clear,25600)
   }
-  pass shear_at_lip reads [FrameUniform,AirFrame,Compression,AirIssue,Breach,Support] writes [Spindrift] {
+  pass shear_at_lip reads [FrameUniform,AirFrame,Compression,AirIssue,Breach,Support,SkinTrace] writes [Spindrift] {
     dispatch(spindrift::entrain,37)
   }
-  pass gather_fines reads [FrameUniform,AirFrame,HazeField,BurrowSpine,BankRoll,AirFeed,Spindrift] writes [FineDust] {
+  pass gather_fines reads [FrameUniform,AirFrame,HazeField,BurrowSpine,BankRoll,AirFeed,Spindrift,Aperture] writes [FineDust] {
     dispatch(lift_cloud::lift_off,25600)
   }
   # PCDM-Fourier sample 0. Attribution and conversion in EDDY.md.
@@ -1464,8 +1464,9 @@ schedule Main {
     }
   }
   table(BedLight,row: Concentration,capacity: 409600)
-  pass cast_through_fines reads [FrameUniform,AirFrame,FineDust,BankRoll,SunMap] writes [HazeField,SunDust,BedLight] {
-    dispatch("light_dust.wgsl","light_dust",25600,upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",
+  pass cast_through_fines reads [FrameUniform,AirFrame,FineDust,BankRoll,SandDepth,SunMap] writes [HazeField,SunDust,BedLight] {
+    dispatch("light_dust.wgsl","light_dust",25600,coupling: coupling,cliff: cliff,
+      through_sand: "through_sand.wgsl",grain_space: "grain_space.wgsl",upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",
       deck: deck,drift: drift,noise: "../../stdlib/noise/value3.wgsl",depth: "beam_depth.wgsl",fine_fold: "fold_dust.wgsl",shears: "shear_pair.wgsl",fold_wind: fold_wind,stage: stage,stops: stops,sun: "sun.wgsl",sunlight: "sun_coverage.wgsl")
   }
   pass bounce_in_air reads [FrameUniform,AirFrame,SunDust,BankRoll,BedLight] writes [HazeField] {
@@ -1527,7 +1528,7 @@ schedule Main {
       stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,margins: margins,rings: shell_rings,bands: bands,
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
       core: "../../stdlib/materials/continuum.wgsl",tissue: "../../stdlib/materials/continuum_tissue.wgsl",
-      noise: "../../stdlib/noise/value3.wgsl",surface: "shade.wgsl",bank_colour: bank_colour,dust_controls: dust_controls,patina: hide_detail,oblique: branching,lip_wear: worn_edge,powder: powder,wet_enamel: enamel_water,flank: flank,bed: "ground_height.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,shell_wear: mantle_wear,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,
+      noise: "../../stdlib/noise/value3.wgsl",surface: "shade.wgsl",lift_depth: lift_depth,bank_colour: bank_colour,dust_controls: dust_controls,patina: hide_detail,oblique: branching,lip_wear: worn_edge,powder: powder,wet_enamel: enamel_water,flank: flank,bed: "ground_height.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,shell_wear: mantle_wear,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,
       clouds: fog_settings,plume: plume,outer: outer_box,grid: "voxel.wgsl",volume: "volume.wgsl",feeding: feeding,current: current,lighting: lighting)
   }
   table(ProbeHits,row: ProbeSample,capacity: 147456)
@@ -1544,10 +1545,9 @@ schedule Main {
       sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
   }
   table(IntakeLight,row: Beam,capacity: 2097152)
-  pass light_intake reads [FrameUniform,ColumnArea,SandDepth,ViewFrame,AirFrame,FineDust,LayerLight,HazeField,SunMap] writes [IntakeLight] {
-    dispatch("intake_light.wgsl","radiance",16384,volume_share: volume_share,strand_light: "strand_light.wgsl",
-      through_sand: "through_sand.wgsl",grain_space: "grain_space.wgsl",cliff: cliff,coupling: coupling,
-      depth: "beam_depth.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",fine_fold: "fold_dust.wgsl",shears: "shear_pair.wgsl",fold_wind: fold_wind,
+  pass light_intake reads [FrameUniform,ColumnArea,SandDepth,AirFrame,FineDust,LayerLight,HazeField,SunMap] writes [IntakeLight] {
+    dispatch("intake_light.wgsl","radiance",16384,volume_share: volume_share,cliff: cliff,
+      depth: "beam_depth.wgsl",fine_fold: "fold_dust.wgsl",shears: "shear_pair.wgsl",fold_wind: fold_wind,
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
       stops: stops,sun: "sun.wgsl",noise: "../../stdlib/noise/value3.wgsl",
@@ -1557,7 +1557,7 @@ schedule Main {
     draw(empty_film::screen,empty_film::empty,vertices: 3,cull: none)
   }
   pass grains reads [FrameUniform,ViewFrame,AirGrains,HazeField,LayerLight,Flights,Passage,CrumbMotes,Turns,AirFrame,FineDust,SandDepth,SunMap,Z] writes [GrainLayer] {
-    draw("grains.wgsl","scatter","grain_color",volume_share: volume_share,release: separation_limit,strand_light: "strand_light.wgsl",through_sand: "through_sand.wgsl",grain_space: "grain_space.wgsl",cliff: cliff,coupling: coupling,veil: veil_fraction,air_mode: air_mode,vertices: 8663040,cull: none,blend: additive,sled: sled,
+    draw("grains.wgsl","scatter","grain_color",volume_share: volume_share,release: separation_limit,strand_light: "strand_light.wgsl",sand_column: "sand_column.wgsl",through_sand: "through_sand.wgsl",grain_space: "grain_space.wgsl",cliff: cliff,coupling: coupling,veil: veil_fraction,air_mode: air_mode,vertices: 8663040,cull: none,blend: additive,sled: sled,
       dust_controls: dust_controls,depth: "beam_depth.wgsl",fine_fold: "fold_dust.wgsl",shears: "shear_pair.wgsl",fold_wind: fold_wind,
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,
       capture: capture_layer,grit: focus_grit,trail: "../../stdlib/render/shutter_trail.wgsl",fragments: "fragments.wgsl",intake: intake,sheet: sheet_launch,
@@ -1568,7 +1568,7 @@ schedule Main {
       clouds: fog_settings,plume: plume,outer: outer_box,grid: "voxel.wgsl",volume: "volume.wgsl",noise: "../../stdlib/noise/value3.wgsl",current: current)
   }
   pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,RimTrace,LayerLight,Pressure,ForcedGrid,IntakeLight,Plate,Z,GrainLayer,Negative] writes [Negative] {
-    draw("air.wgsl","screen","print_plate",volume_share: volume_share,intake_sample: "intake_sample.wgsl",grain_space: "grain_space.wgsl",cliff: cliff,dust_controls: dust_controls,pearl: pearl_light,air_mode: air_mode,vertices: 3,cull: none,dust_key: dust_key,capture: capture_layer,intake: intake,mode: mode,current: current,layout: "probe.wgsl",
+    draw("air.wgsl","screen","print_plate",volume_share: volume_share,intake_sample: "intake_sample.wgsl",sand_column: "sand_column.wgsl",grain_space: "grain_space.wgsl",cliff: cliff,dust_controls: dust_controls,pearl: pearl_light,air_mode: air_mode,vertices: 3,cull: none,dust_key: dust_key,capture: capture_layer,intake: intake,mode: mode,current: current,layout: "probe.wgsl",
       fine_fold: "fold_dust.wgsl",shears: "shear_pair.wgsl",fold_wind: fold_wind,paper: "paper.wgsl",wake_sample: "wake_sample.wgsl",flow: dispersion,fray: breakup,
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,orb: orb,
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,

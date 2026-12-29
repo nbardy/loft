@@ -31,10 +31,15 @@ fn sheet_speed(v:vec2f,drop:vec2f,pressure:vec2f,dx:f32,dt:f32,mu:f32,contact:f3
     // but keep the Courant limit tied to the *whole* time interval.
     if contact<=0. {return clamp(v.x,-.1875*dx/dt,.1875*dx/dt);}
     let held=contact*dt;
-    let slope=drop/dx;
+    let resistance=mu*(1.-.27*smoothstep(.04,.93,length(v)));
+    // An oversteep face can fail on an internal plane. Of the
+    // available slopes q <= |drop|/dx the fastest lateral slide
+    // maximises (q-mu)/(1+q²). This stops a vertical cut locking
+    // up at zero lateral acceleration as its height increases.
+    let limit=resistance+sqrt(1.+resistance*resistance);
+    let slope=drop/max(dx,length(drop)/limit);
     let gravity=9.81*held/(1.+dot(slope,slope));
     let drive=v+gravity*slope+(held/dx)*pressure;
-    let resistance=mu*(1.-.27*smoothstep(.04,.93,length(v)));
     let speed=length(drive);
     let slip=max(0.,speed-gravity*resistance)/(1.+.44*held);
     return drive.x/max(1e-7,speed)*min(.1875*dx/dt,slip);

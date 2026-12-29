@@ -14,12 +14,11 @@ struct Node { pos:vec4f, uv:vec4f }
 {{PATCH}}
 var<workgroup> sizes:array<u32,128>;
 
-// Invert the separable fine knots of sculpt. Every column centre is
-// present even where the spacing changes from 36 to 72 centimetres.
+// The fine rectangle of sculpt owns the support of all 64×48
+// donor columns, including the outer one-and-a-half cells.
 fn bed_point(i:u32)->vec3f {
-    let u=2*i32(i%64u)-63;
-    let x=88+select((u+21*sign(u))/2,u,abs(u)<=21);
-    return Shell[150721u+u32(x)+257u*(49u+2u*(i/64u))].pos.xyz;
+    let x=25u+2u*(i%64u);
+    return Shell[150721u+x+257u*(49u+2u*(i/64u))].pos.xyz;
 }
 
 const DT=1./24.;
@@ -77,9 +76,10 @@ fn layer(i:u32,k:u32,u:f32,limit:f32)->vec4f {
     let b=a+3072u;
     let pre=Roof[a];
     let post=Roof[b];
-    CapFlow[i]=vec4f(0.);
-    if max(pre.y,post.y)<=0. {return vec4f(0.);}
     let p=bed_point(i);
+    let intact=vec4f(0.,p.y,0.,0.);
+    CapFlow[i]=vec4f(0.);
+    if max(pre.y,post.y)<=0. {return intact;}
     let rise=lift(b,p.xz);
     let speed=rise/DT;
     let dt=u*DT;
@@ -96,7 +96,7 @@ fn layer(i:u32,k:u32,u:f32,limit:f32)->vec4f {
     var born=b;
     var since=dt;
     if post.y<=0. || (start>=0. && dt<start) {
-        if dt>=old {return vec4f(0.);}
+        if dt>=old {return intact;}
         gap=max(0.,pre.y-dt*(pre.z+speed+4.905*dt));
         // A newly exposed floor may be metres lower than the old
         // surface. Advance the last wafer from its old top, not the floor.
@@ -126,12 +126,41 @@ fn layer(i:u32,k:u32,u:f32,limit:f32)->vec4f {
     // A strong neighbour can no longer remove an intact column.
     let opening=limit+.08*h;
     let loose=smoothstep(.5*opening,1.5*opening,gap);
-    if loose<=0. || h<=0. {return vec4f(0.);}
+    if loose<=0. || h<=0. {return intact;}
     // Subtract the void that sculpt actually added. The free
     // trajectory sets the optical top and the fracture, but only
     // the interpolated void is present in the mesh at this time.
     CapFlow[i]=flow(born,p.xz,since);
-    return vec4f(h*loose,top,v,loose*(h+span));
+    let drop=loose*(h+span);
+    return vec4f(h*loose,max(top,p.y-drop+h*loose),v,drop);
+}
+
+// The upper row contains falling sand. The lower row resolves
+// only the packed material exposed along the unsupported edge.
+// Both use the same finite volume. Do not advance the lower row's
+// release clock when the column above it is still supported.
+fn scarp(i:u32,k:u32,u:f32)->vec4f {
+    let p=bed_point(i);
+    let cap=Caps[i];
+    let y=p.y-cap.w;
+    let cell=vec2i(i32(i%64u),i32(i/64u));
+    var thickness=0.;
+    for(var a=0;a<9;a++){
+        let ij=cell+vec2i(a%3-1,a/3-1);
+        if a==4 || any(ij<vec2i(0)) || any(ij>=vec2i(64,48)) {continue;}
+        let j=u32(ij.x+64*ij.y);
+        let side=Caps[j].w-cap.w;
+        if side<=0. {continue;}
+        let q=bed_point(j);
+        let excess=y-(q.y-Caps[j].w)-.62*distance(p.xz,q.xz);
+        // Partition the oversteep step between the solid and the
+        // granular representation. A shared corner is paid once.
+        thickness=max(thickness,.5*min(side,excess));
+    }
+    let a=i+3072u*k;
+    let material=4.2+mix(Breach[a].x,Breach[a+3072u].x,u);
+    let rests=min(thickness,max(0.,material-cap.x));
+    return vec4f(rests,y,0.,rests);
 }
 
 @compute @workgroup_size(128) fn loosen(@builtin(local_invocation_index) lane:u32) {
@@ -148,7 +177,17 @@ fn layer(i:u32,k:u32,u:f32,limit:f32)->vec4f {
         Caps[cell]=cap;
         if cap.x>0. {mask|=1u<<i;}
     }
-    sizes[lane]=countOneBits(mask);
+    // The entire bed is owned by this one workgroup. The next
+    // stencil reads only finished upper rows, never a neighbour's output.
+    storageBarrier();
+    var rim=0u;
+    for(var i=0u;i<24u;i++){
+        let cell=24u*lane+i;
+        let base=scarp(cell,u32(t),fract(t));
+        Caps[3072u+cell]=base;
+        if base.x>0. {rim|=1u<<i;}
+    }
+    sizes[lane]=countOneBits(mask)+countOneBits(rim);
     workgroupBarrier();
     var start=0u;
     for(var i=0u;i<lane;i++){start+=sizes[i];}
@@ -157,5 +196,10 @@ fn layer(i:u32,k:u32,u:f32,limit:f32)->vec4f {
         start++;
         CapCells[start]=24u*lane+countTrailingZeros(mask);
         mask&=mask-1u;
+    }
+    while rim!=0u {
+        start++;
+        CapCells[start]=3072u+24u*lane+countTrailingZeros(rim);
+        rim&=rim-1u;
     }
 }

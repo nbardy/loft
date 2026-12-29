@@ -95,8 +95,12 @@ fn toe(xz:vec2f,ground:f32,vent:vec4f)->vec2f {
             // Saltation follows the sliding layer, then the fast ejecta
             // take over as the opening clears the face.
             let released=AirFrame[14].z;
-            let splash=load*mix(.025,1.,released);
-            let sliding=.36*falling*(1.-splash);
+            let tracked=AirFrame[17].z>0.;
+            let splash=load*select(mix(.025,1.,released),released,tracked);
+            // Subsidence does not turn a falling plug into airborne
+            // dust. Look for a layer shearing across the surface.
+            let shear=motion*motion/(motion*motion+.198*.198+min(rate,0.)*min(rate,0.));
+            let sliding=.36*falling*(1.-splash)*select(1.,shear,tracked);
             let total=splash+sliding;
             let dust=vec4f(total,mix(.62+.52*falling,depth,released),
                 (splash*v+sliding*now.yz)/max(.0001,total));

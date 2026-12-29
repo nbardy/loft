@@ -465,52 +465,66 @@ fn impression(uv:vec2f,t:f32)->vec4f {
             if is_intake {
                 // Grain charges already contain st.z, whereas the
                 // atmospheric solver applies it after sampling.
-                incoming=intake_sample(q0+qd*(start+position*step_m))/st.z;
+                incoming=intake_sample(q0+qd*(start+position*step_m),dot(ray,key()))/st.z;
             }
-            let extinction=haze.x+haze.y+suspended.x+low.x+fine.x+incoming.w;
-            if extinction<.00001 {continue;}
-            let amount=1.-exp(-extinction*step_m*st.z);
-            let bright=vec3f(.94,.71,.46)+.08*sun;
-            let umber=mix(vec3f(.52,.284,.145),vec3f(.93,.66,.36),saturate(.32+.046*loc.y+.026*loc.x));
-            let source=occluded*suspended.x+(illumination-occluded)*suspended.y
-                +fine.y*illumination+.44*fine.z*occluded+.54*fine.w*occluded;
-            var inscatter=air_light((haze.x*bright+haze.y*umber+source)/extinction);
-            if have_low {
-                let lit=low.y*beam+suspended.y+.59*(haze.x+haze.y);
-                inscatter=albedo*(ambient+direct*lit/extinction);
-                if wrap {
-                    let fill=vec3f(.217,.109,.052)*fine.z+vec3f(.113,.046,.016)*fine.w;
-                    let spark=vec3f(1.32)+fray*vec3f(1.31,.861,.55);
-                    if dust_key>0. {
-                        // Each term already includes density and visibility.
-                        let scattered_fine=dust_key*(dust_sun*fine.y+dust_sky*fine.z+dust_return*fine.w);
-                        inscatter+=(scattered_fine-albedo*ambient*fine.x)/extinction;
+            // The fine atmosphere is smooth over one step. A packed
+            // layer can stop nearly all the light inside it. Integrate
+            // the two together in travel order. Subdivide occupied
+            // mineral intervals uniformly. Varying the count with the
+            // jittered first density biased the leading edge of a sheet.
+            let parts=select(1u,4u,incoming.w>0.);
+            let ds=step_m/f32(parts);
+            for(var sub=0u;sub<parts;sub++){
+                if parts>1u {
+                    let s=start+(f32(sub)+position)*ds;
+                    incoming=intake_sample(q0+qd*s,dot(ray,key()))/st.z;
+                }
+                let extinction=haze.x+haze.y+suspended.x+low.x+fine.x+incoming.w;
+                if extinction<.00001 {continue;}
+                let amount=1.-exp(-extinction*ds*st.z);
+                let bright=vec3f(.94,.71,.46)+.08*sun;
+                let umber=mix(vec3f(.52,.284,.145),vec3f(.93,.66,.36),saturate(.32+.046*loc.y+.026*loc.x));
+                let source=occluded*suspended.x+(illumination-occluded)*suspended.y
+                    +fine.y*illumination+.44*fine.z*occluded+.54*fine.w*occluded;
+                var inscatter=air_light((haze.x*bright+haze.y*umber+source)/extinction);
+                if have_low {
+                    let lit=low.y*beam+suspended.y+.59*(haze.x+haze.y);
+                    inscatter=albedo*(ambient+direct*lit/extinction);
+                    if wrap {
+                        let fill=vec3f(.217,.109,.052)*fine.z+vec3f(.113,.046,.016)*fine.w;
+                        let spark=vec3f(1.32)+fray*vec3f(1.31,.861,.55);
+                        if dust_key>0. {
+                            // Each term already includes density and visibility.
+                            let scattered_fine=dust_key*(dust_sun*fine.y+dust_sky*fine.z+dust_return*fine.w);
+                            inscatter+=(scattered_fine-albedo*ambient*fine.x)/extinction;
+                        }else{
+                            inscatter+=(fill+albedo*(direct*spark*fine.y*beam-ambient*fine.x))/extinction;
+                        }
+                    }
+                    integrated+=tr*amount*vec3f(low.x,low.y*beam,low.x-low.y*beam)/extinction;
+                }
+                if incoming.w>0. {
+                    // The low solve added ambient to the entire mixture.
+                    // Replace its share on the intake by the full spectral
+                    // source from the same column that shadowed the teeth.
+                    if have_low {
+                        inscatter+=(incoming.xyz-albedo*ambient*incoming.w)/extinction;
                     }else{
-                        inscatter+=(fill+albedo*(direct*spark*fine.y*beam-ambient*fine.x))/extinction;
+                        inscatter+=incoming.xyz/extinction;
                     }
                 }
-                integrated+=tr*amount*vec3f(low.x,low.y*beam,low.x-low.y*beam)/extinction;
-            }
-            if incoming.w>0. {
-                // The low solve added ambient to the entire mixture.
-                // Replace its share on the intake by the full spectral
-                // source from the same column that shadowed the teeth.
-                if have_low {
-                    inscatter+=(incoming.xyz-albedo*ambient*incoming.w)/extinction;
-                }else{
-                    inscatter+=incoming.xyz/extinction;
+                // Save the integral only as far as the transparent grains.
+                // Splitting the hit step avoids a visible jump on a long pan.
+                let partial=clamp(grain_distance-(start+f32(sub)*ds),0.,ds);
+                if partial>0. {
+                    let fraction=select(1.-exp(-extinction*partial*st.z),amount,partial>=ds);
+                    over_grains=scattered+tr*(fraction*inscatter+(1.-fraction)*grain_colour);
                 }
+                scattered+=tr*amount*inscatter;
+                beams+=tr*amount*suspended/extinction;
+                tr*=1.-amount;
+                if tr<.002 {break;}
             }
-            // Save the integral only as far as the transparent grains.
-            // Splitting the hit step avoids a visible jump on a long pan.
-            let partial=clamp(grain_distance-start,0.,step_m);
-            if partial>0. {
-                let fraction=select(1.-exp(-extinction*partial*st.z),amount,partial>=step_m);
-                over_grains=scattered+tr*(fraction*inscatter+(1.-fraction)*grain_colour);
-            }
-            scattered+=tr*amount*inscatter;
-            beams+=tr*amount*suspended/extinction;
-            tr*=1.-amount;
             if tr<.002 {break;}
         }
         switch u32(round(clouds.w)){
