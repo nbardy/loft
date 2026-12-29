@@ -29,7 +29,7 @@ def shallow_crossings(folder):
 
 
 
-def at_tip(stroke, reach, cover):
+def at_tip(stroke, reach, cover, depth, roof):
     """Independently compute the sensor location and its **previous** load."""
     s = stroke[:, 4] + .47*reach
     a = np.arctan(stroke[:, 0])
@@ -38,6 +38,22 @@ def at_tip(stroke, reach, cover):
     cell = (x+27)/.72 + 31.5
     enabled = (s < 0) & (cell > -1) & (cell < 64)
     ticks = np.maximum(np.arange(len(s))-1, 0) * 2
+    if roof is not None:
+        # Integrate cell loads in float64, using the previous uncoupled
+        # state. Reading the corrected bed would introduce a causal loop.
+        active = (s < 0) & (depth > 0) & (ticks > 0)
+        t = np.minimum(144, ticks[active])
+        over = depth[active, None, None]
+        dx = .72*(np.arange(64)-31.5)-27.-x[active, None, None]
+        dz = .72*(np.arange(48)-23.5)[:, None]
+        h = np.sqrt(1.44+.691375*over**2)
+        weights = (.72**2*1.5/np.pi)*h**3/(h*h+dx*dx+dz*dz)**2.5
+        # Across a gap only the remaining lower slab is load-bearing.
+        change = np.maximum(-over, np.where(roof[t,...,1] > 0,
+            np.minimum(cover[t,...,0], roof[t,...,0]-4.2), cover[t,...,0]))
+        prediction = np.zeros_like(s)
+        prediction[active] = np.maximum(-depth[active], (change*weights).sum(axis=(1,2)))
+        return prediction
     i = np.clip(np.floor(cell).astype(int), -1, 63)
     delta = cover[np.minimum(144,ticks), 23:25, :, 0].mean(axis=1)
     delta = np.pad(delta, ((0,0),(1,1)))
@@ -55,11 +71,14 @@ def measure(port, live):
     off = live | {"bite_response": 0}
     control = table("Crossing", off).reshape(313, 32).astype(float)
     predicted = table("Breach", off).reshape(145, 48, 64, 4).astype(float)
+    moving = (live.get("swept_bite", 0) > .5 and live.get("lift_depth_m", 0) > 0
+              and live["drawdown"] > 0 and live.get("action", 7) > 6.5)
+    roof = table("Roof", off).reshape(145, 48, 64, 4).astype(float) if moving else None
     mask0 = read(port, "BedCut", live=off, t=t)
     first = table("BiteLoad").astype(float)
     x = table("Crossing").reshape(313, 32)
     bed = table("Breach")
-    load = at_tip(control, live["reach"], predicted)
+    load = at_tip(control, live["reach"], predicted, first[:, 0], roof)
     h = first[:, 0] + first[:, 1]*live["bite_response"]*live["drawdown"]
     u = np.clip(h/live["roof_depth_m"], 0., 1.)
     relief = live["jaw_relief"]*live["drawdown"]*(1-u*u*(3-2*u))

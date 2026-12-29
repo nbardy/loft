@@ -136,6 +136,27 @@ fn undercut(depth:f32,previous:vec4f,first:Exposure,last:Exposure,strength:f32,l
     return Receipt(vec4f(lower,space,down,release),take,erosion);
 }
 
+// The normal impulse comes from the moving pressure annulus. Its
+// tangential projection is limited by the skin's Coulomb cone. This
+// factor converts vertical pressure / density into horizontal head.
+fn shearing(axis:vec3f,depth:f32,mu:f32)->vec2f {
+    if depth<=0. || axis.y<=0. {return vec2f(0.);}
+    let w=min(1./axis.y,mu/max(length(axis.xz),1.e-7));
+    return axis.xz*(WIDTH*w/depth);
+}
+fn engaged(i:u32)->f32 {
+    return .5*select(0.,1.,Roof[i].y==0.)+.5*select(0.,1.,Roof[i-3072u].y==0.);
+}
+// xy = pressure divided by density, z = contact share. In particular
+// a dense floor cannot entrain a slab that has left that floor.
+fn face_load(a:u32,b:u32,gradient:vec2f,scale:vec2f,moving:bool)->vec3f {
+    if !moving {return vec3f(gradient,1.);}
+    let l=engaged(a);
+    let r=engaged(b);
+    let normal=(l*Support[a].z+r*Support[b].z)/max(l+r,.5);
+    return vec3f(gradient+normal*scale,.5*(l+r));
+}
+
 // Tangent at a staggered face. Boundary differences stay one-sided.
 fn tangent_drop(i:u32,next:u32,back:u32,fwd:u32)->f32 {
     let ratio=select(.25,.5,back==0u || fwd==0u);
@@ -177,6 +198,7 @@ fn tangent_speed(a:f32,b:f32,c:f32,d:f32,back:u32,fwd:u32)->f32 {
         let lip=mix(Aperture[a],Aperture[a+2u],u);
         let movement=mix(Aperture[a+1u],Aperture[a+3u],u);
         let axis=normalize(movement.xyz);
+        let shear=shearing(axis,moving_depth,FlightStamp[41].z);
         let start=u-.25;
         let finish=u+.25;
         let first_lip=mix(Aperture[a].xyz,Aperture[a+2u].xyz,start);
@@ -304,6 +326,8 @@ fn tangent_speed(a:f32,b:f32,c:f32,d:f32,back:u32,fwd:u32)->f32 {
         }
         // Reuse the same workgroup plane for pressure and bed height.
         // Until the speeds are published, yz hold the two pressure drops.
+        // A dual face also reads Roof and Support from the adjacent lane.
+        storageBarrier();
         workgroupBarrier();
         for(var m=0u;m<24u;m++){
             let i=lane+128u*m;
@@ -335,12 +359,14 @@ fn tangent_speed(a:f32,b:f32,c:f32,d:f32,back:u32,fwd:u32)->f32 {
                 if r>0u {
                     let side=tangent_speed(Breach[v-b].z,Breach[v-b+1u].z,old.z,Breach[v+1u].z,b,f);
                     let slope=vec2f(h-head[i+1u],tangent_drop(i,i+1u,b,f));
-                    q.y=sheet_speed(vec2f(old.y,side),slope,vec2f(q.y,cross_dp[m].x),WIDTH,DT,friction[m]);
+                    let load=face_load(k,k+1u,vec2f(q.y,cross_dp[m].x),shear,moving_depth>0.);
+                    q.y=sheet_speed(vec2f(old.y,side),slope,load.xy,WIDTH,DT,friction[m],load.z);
                 }
                 if f>0u {
                     let side=tangent_speed(Breach[v-l].y,Breach[v-l+64u].y,old.y,Breach[v+64u].y,l,r);
                     let slope=vec2f(h-head[i+64u],tangent_drop(i,i+64u,l,r));
-                    q.z=sheet_speed(vec2f(old.z,side),slope,vec2f(q.z,cross_dp[m].y),WIDTH,DT,friction[m]);
+                    let load=face_load(k,k+64u,vec2f(q.z,cross_dp[m].y),shear.yx,moving_depth>0.);
+                    q.z=sheet_speed(vec2f(old.z,side),slope,load.xy,WIDTH,DT,friction[m],load.z);
                 }
             }else{
                 if i%64u<63u {q.y=face_speed(old.y,h-head[i+1u],q.y,WIDTH,DT,friction[m]);}

@@ -141,6 +141,25 @@ fn cover_origin(ground:vec2f,sec:f32)->vec2f {
     return p;
 }
 
+// A buried cut changes the exposed mineral only when the mouth
+// finally takes the cap. A gap closed by gravity reveals no new layer.
+// Count the hidden cut once in the texture history, never in the mass.
+fn uncovered(i:u32)->f32 {
+    let now=Support[i].w;
+    let k=i-3072u;
+    if Roof[i].y>0. || Roof[k].y<=0. {return now;}
+    let loss=Breach[i].w-Breach[k].w;
+    let cap=4.2+Breach[k].x-Roof[k].x;
+    if loss<=0. || loss+1.e-5<cap {return now;}
+    var dry=k;
+    var seen=0.;
+    while dry>=3072u && Roof[dry].y>0. {
+        seen+=Support[dry].w;
+        dry-=3072u;
+    }
+    return max(now,Breach[i].w-Breach[dry].w-seen);
+}
+
 // Quadratic along a face velocity, linear across it. Differentiating
 // the quadratic gives the difference of two linear weights, so div(v)
 // agrees exactly with the bilinear field of grid divergences. One 3x3
@@ -161,7 +180,7 @@ fn surface_flux(p:vec2f,tick:u32)->vec3f {
         let i=tick*3072u+u32(k.x+64*k.y);
         let w=cell[x].x;
         let h=cell[z].y;
-        sum+=vec3f(vec2f(edge[x].x*h,w*edge[z].y)*Breach[i].yz,w*h*Support[i].w);
+        sum+=vec3f(vec2f(edge[x].x*h,w*edge[z].y)*Breach[i].yz,w*h*uncovered(i));
     }
     return sum;
 }

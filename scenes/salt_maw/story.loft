@@ -1147,7 +1147,7 @@ schedule Main {
       dispatch("drawdown.wgsl","collapse",1,noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl",
         scarp: "scarp.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",cover: "../../stdlib/physics/granular_cover.wgsl",sweep: "../../stdlib/physics/swept_column.wgsl",footprint: "../../stdlib/physics/pressure_footprint.wgsl")
     }
-    pass sense_roof reads [FrameUniform,FlightStamp,Breach] writes [Crossing,BiteLoad] {
+    pass sense_roof reads [FrameUniform,FlightStamp,Breach,Roof] writes [Crossing,BiteLoad] {
       dispatch(bite::respond,5)
     }
     pass realign_plates reads [FrameUniform,Rigging,Crossing] writes [BurrowSpine] {

@@ -8,6 +8,32 @@ struct LeapState { curve:vec4f,socket:vec4f,cut:vec4f,load:vec4f,beat:vec4f,bear
 @group(1) @binding(2) var<storage,read_write> Crossing:array<LeapState>;
 @group(1) @binding(3) var<storage,read_write> BiteLoad:array<vec4f>;
 @group(1) @binding(4) var<storage,read_write> BiteStamp:array<vec4f>;
+@group(1) @binding(5) var<storage,read> Roof:array<vec4f>;
+
+// Integrate the *change* in normal stress through the same spreading
+// cone as load_rim. Outside the patch the bed is undisturbed. A falling
+// cap carries weight but transmits none to the floor until it lands.
+fn load_change(site:vec2f,roof:f32,tick:u32)->f32 {
+    let prior=max(tick,1u)-1u;
+    if FlightStamp[45].w<=0. {return loose::cover_sample(site,f32(prior)/12.).x;}
+    if roof<=0. || prior==0u {return 0.;}
+    let h2=1.44+.691375*roof*roof;
+    let scale=.72*.72*.4774648293*h2*sqrt(h2);
+    let base=6144u*min(prior,72u);
+    var sum=0.;
+    for(var i=0u;i<3072u;i++){
+        let change=Breach[base+i].x;
+        let slab=Roof[base+i];
+        if change==0. && slab.y<=0. {continue;}
+        let carried=select(0.,max(0.,4.2+change-slab.x),slab.y>0.);
+        let p=vec2f(-27.,0.)+.72*(vec2f(f32(i%64u),f32(i/64u))-vec2f(31.5,23.5));
+        let d=site-p;
+        let r2=h2+dot(d,d);
+        let w=scale*inverseSqrt(r2)/(r2*r2);
+        sum+=w*max(-roof,change-carried);
+    }
+    return max(-roof,sum);
+}
 
 // Keep the frame's cache key intact. Skip the second sand solve if
 // either jaw relief or coupling is off, including all earlier actions.
@@ -17,7 +43,7 @@ struct LeapState { curve:vec4f,socket:vec4f,cut:vec4f,load:vec4f,beat:vec4f,bear
     BiteStamp[i]=mark;
 }
 
-// One 12 Hz row per pose. Static overburden and signed loose displacement
+// One 12 Hz row per pose. Static overburden and effective load change
 // in metres, followed by the prescribed and corrected opening fractions.
 @compute @workgroup_size(64) fn respond(@builtin(global_invocation_id) id:vec3u){
     let tick=id.x;
@@ -34,8 +60,7 @@ struct LeapState { curve:vec4f,socket:vec4f,cut:vec4f,load:vec4f,beat:vec4f,bear
     let tip=state.beat.zw+path::entry(probe,state.curve.x,.037,1.155).xy;
     let site=vec2f(tip.x,0.);
     let roof=face::slip_face(site,FlightStamp[39].x)-tip.y;
-    let prior=f32(max(tick,1u)-1u)/12.;
-    let shift=loose::cover_sample(site,prior).x;
+    let shift=load_change(site,roof,tick);
     let controls=FlightStamp[43];
     var opening=stroke.z;
     if controls.z>0. && controls.w>0. && shift!=0. {
