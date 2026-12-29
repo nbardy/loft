@@ -172,6 +172,35 @@ fn scarp(i:u32,k:u32,u:f32)->vec4f {
     return vec4f(rests,y,0.,rests);
 }
 
+// A one-cell packed shelf projects as a straight cliff at grazing
+// incidence. Distribute the same visible mineral with the separable
+// 1:2:1 footprint. Each pair exchanges equal and opposite depths up
+// to the receiver's remaining stock. Stay on the supported side.
+var<workgroup> ledge:array<f32,3072>;
+
+fn margin(i:u32,k:u32,u:f32)->f32 {
+    let a=i+3072u*k;
+    return max(0.,4.2+mix(Breach[a].x,Breach[a+3072u].x,u)-Caps[i].x-ledge[i]);
+}
+
+fn bank(i:u32,k:u32,u:f32)->vec4f {
+    let cell=vec2i(i32(i%64u),i32(i/64u));
+    let room=margin(i,k,u);
+    let paid=ledge[i];
+    var transfer=0.;
+    for(var a=0;a<9;a++){
+        let ij=cell+vec2i(a%3-1,a/3-1);
+        if a==4 || any(ij<vec2i(0)) || any(ij>=vec2i(64,48)) {continue;}
+        let j=u32(ij.x+64*ij.y);
+        if ledge[j]==paid {continue;}
+        let weight=select(.0625,.125,any(ij==cell));
+        let solid=1.-smoothstep(0.,.62*.72,max(Caps[i].w,Caps[j].w));
+        transfer+=weight*solid*clamp(ledge[j]-paid,-margin(j,k,u),room);
+    }
+    let rests=paid+transfer;
+    return vec4f(rests,bed_point(i).y-Caps[i].w,0.,rests);
+}
+
 @compute @workgroup_size(128) fn loosen(@builtin(local_invocation_index) lane:u32) {
     let limit={{RELEASE}}();
     let t=frame.eye.w*24.;
@@ -189,10 +218,15 @@ fn scarp(i:u32,k:u32,u:f32)->vec4f {
     // The entire bed is owned by this one workgroup. The next
     // stencil reads only finished upper rows, never a neighbour's output.
     storageBarrier();
+    for(var i=0u;i<24u;i++){
+        let cell=24u*lane+i;
+        ledge[cell]=scarp(cell,u32(t),fract(t)).x;
+    }
+    workgroupBarrier();
     var rim=0u;
     for(var i=0u;i<24u;i++){
         let cell=24u*lane+i;
-        let base=scarp(cell,u32(t),fract(t));
+        let base=bank(cell,u32(t),fract(t));
         Caps[3072u+cell]=base;
         if base.x>0. {rim|=1u<<i;}
     }
