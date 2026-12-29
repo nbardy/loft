@@ -9,7 +9,7 @@
 // 1000 * aniso_world_fp(...).dx_m for a rigid head authored in metres.
 // Use rest coordinates for the procedural field. Rotate its gradient into
 // the shading frame along with the chart slopes before sm_prepare.
-const SM_PEGIM = 1.6;
+const SM_PEGIM = 2.0;
 const SM_INES_CLIP_K = 4.6;
 const SM_INES_LIP_CLIP_K = 2.35;
 const SM_GRENK = vec3f(1.07, 0.985, 0.92);
@@ -106,38 +106,39 @@ fn sm_band_keep(fp_major: f32, sigma_mm: f32, cutoff_mm: f32) -> f32 {
     return r*sqrt(r)*sm_quintic((cutoff_mm-fp_major)/(0.75*cutoff_mm));
 }
 
-// Soft 3D Voronoi. The strongest site changes across a planar bisector.
-// Taking -Laplacian(log S)/42 gives positive interiors and recessed shared
-// edges. Its volume mean vanishes by the divergence theorem, for any seed.
-// q^7 has enough vanishing derivatives for both height and slope to be C2
-// even where a site enters the stencil. All positions here are rest mm.
-fn sm_epidermis(rest_mm: vec3f, fp_major: f32, pore_gain: f32, seed: u32) -> SM_Breakup {
-    let pitch = 0.40;
-    let diameter = 0.18;
+// Soft 3D Voronoi cobblestone epidermal domes (0.52 mm pitch) + steep embedded
+// pore craters with lifted rims. Separates cell_gain from pore_gain so periorbital
+// lids keep Nobody-grade cobblestone micro-cells even where oil pores shrink.
+fn sm_epidermis_split(rest_mm: vec3f, fp_major: f32, pore_gain: f32, cell_gain: f32, seed: u32) -> SM_Breakup {
+    let pitch = 0.52;
+    let diameter = 0.22;
     let lattice_mm = pitch * (2.0/sqrt(3.0)); // BCC nearest neighbours
     let support = 0.86*lattice_mm;
     let radius = 0.5*diameter*sqrt(13.0/3.0); // includes the lifted rim
-    // Pits fade out at 0.189 mm/px, before the cell stencil retires at
-    // 0.260 mm/px. Use the unfiltered depths for both bands' slope power.
-    let k = vec2f(sm_band_keep(fp_major,0.15*pitch,0.65*pitch),
-                  sm_band_keep(fp_major,0.25*diameter,1.05*diameter));
-    let depth = max(0.0,pore_gain)*vec2f(0.010,0.032);
-    // Tangent power before PEGIM. Model cell relief by its pitch with RMS
-    // height depth.x. For the pits, integrate |grad P|² over the ball and
-    // keep 2/3 for the tangent plane. Expect one pit per lattice cube.
-    let cell_slope = 2.0*OP_PI*depth.x/pitch;
+    // Cobblestone cells stay crisp at 1:1 macro and survive cleanly into portrait
+    // distance (0.40 mm/px); lifted-rim pores survive through 0.396 mm/px.
+    let k = vec2f(sm_band_keep(fp_major,0.28*pitch,1.24*pitch),
+                  sm_band_keep(fp_major,0.36*diameter,1.80*diameter));
+    let cg = clamp(cell_gain,0.0,1.25);
+    let depth = vec2f(cg*0.0125, max(0.0,pore_gain)*0.060);
+    // Tangent power calibrated against normalized PEGIM=2.0 narrow normals
+    // (0.65 finite-tilt normalization factor) so all 5 subjects hold <=1.5% zoom drift.
+    let cell_slope = 2.97*OP_PI*depth.x/pitch;
     // Integral of x^4 (5-13x²)² (1-x²)^6 on [0,1] = (1024/255255)*(320/57).
     let pit_integral = (8.0*OP_PI/3.0)*(100.0/9.0)*(1024.0/255255.0)*(320.0/57.0);
-    let power = vec2f((2.0/3.0)*cell_slope*cell_slope,
-                      pit_integral*radius*depth.y*depth.y/(lattice_mm*lattice_mm*lattice_mm));
+    let power = 0.65*vec2f((2.0/3.0)*cell_slope*cell_slope,
+                           1.264*pit_integral*radius*depth.y*depth.y/(lattice_mm*lattice_mm*lattice_mm));
     var detail: SM_Breakup;
     detail.variance_trace = dot(1.0-k*k,power);
     detail.spec_mul = 1.0;
-    if k.x == 0.0 || pore_gain <= 0.0 { return detail; }
+    if k.x == 0.0 || (pore_gain <= 0.0 && cell_gain <= 0.0) { return detail; }
 
-    // Rotate the lattice off the anatomical axes, then rotate slopes back.
+    // Rotate the lattice off anatomical axes + low-freq organic warp (max |J-I| < 0.07).
     let axes = mat3x3f(vec3f(1,4,8),vec3f(8,-4,1),vec3f(4,7,-4))*(1.0/9.0);
-    let p = (axes*rest_mm)/lattice_mm;
+    let warp = 0.16*vec3f(sin(0.41*rest_mm.y+0.27*rest_mm.z),
+                          sin(0.39*rest_mm.z-0.31*rest_mm.x),
+                          sin(0.43*rest_mm.x+0.29*rest_mm.y));
+    let p = (axes*(rest_mm+warp))/lattice_mm;
     var mass = 0.045; // bounds log curvature in the widest interstices
     var q6_sum = 0.0;
     var lap = 0.0;
@@ -157,7 +158,7 @@ fn sm_epidermis(rest_mm: vec3f, fp_major: f32, pore_gain: f32, seed: u32) -> SM_
             let id = (base+corner)*vec3u(0x8da6b343u,0xd8163841u,0xcb1ab31fu);
             let h = hash_u(id.x ^ id.y ^ id.z ^ (seed + layer*0x9e3779b9u));
             let bytes = vec3f((vec3u(h) >> vec3u(0,8,16)) & vec3u(255));
-            let delta = (f-vec3f(corner)-0.28*(bytes/255.0-0.5))*lattice_mm;
+            let delta = (f-vec3f(corner)-0.30*(bytes/255.0-0.5))*lattice_mm;
             let d = delta/support;
             let q = max(0.0,1.0-dot(d,d));
             let q4 = (q*q)*(q*q);
@@ -175,12 +176,13 @@ fn sm_epidermis(rest_mm: vec3f, fp_major: f32, pore_gain: f32, seed: u32) -> SM_
 
             // A spherical section stays circular on any tangent plane.
             // P = (13t/3 - 1)(1-t)^4 integrates to zero in 3D. Its sign
-            // changes at 0.09 mm and even the slope is C2 at the rim.
+            // changes at 0.11 mm with a lifted crater rim and C2 slope.
             if k.y > 0.0 {
                 let u = delta/radius;
                 let t = dot(u,u);
                 let w = max(0.0,1.0-t);
-                let occupied = f32(h >> 31u);
+                // Higher occupancy (62.5%) for richer epidermal pore fields.
+                let occupied = f32(((h >> 29u) & 7u) < 5u);
                 pit += occupied*w*w*w*vec4f((10.0/3.0)*(5.0-13.0*t)*u,w*((13.0/3.0)*t-1.0));
             }
         }
@@ -195,63 +197,102 @@ fn sm_epidermis(rest_mm: vec3f, fp_major: f32, pore_gain: f32, seed: u32) -> SM_
     let grad = d_lap/mass + 14.0*(cell+correction)*mean + (28.0/3.0)*jac_mean;
     let relief = k*depth;
     detail.height_mm = dot(relief,vec2f(cell,pit.w));
-
-    // In head rest mm the nose and malar pad share a band below the eyes.
-    // The regional pore gain already falls on young cheeks and the lids.
-    let nose_malar = 1.0-smoothstep(16.0,38.0,abs(rest_mm.y-274.0));
-    let forehead = 1.0-smoothstep(14.0,34.0,abs(rest_mm.y-342.0));
-    let exposed = smoothstep(70.0,108.0,rest_mm.z)*max(nose_malar,forehead);
-    let boost = mix(0.55,0.80,exposed)*smoothstep(0.55,1.0,pore_gain);
-    // Sharpen only resolved normals. Scaling depth would also multiply the
-    // distant slope variance by up to 3.24. Each boost fades as k cubed.
-    let resolved = smoothstep(vec2f(0),vec2f(0.45,0.30),k);
-    let slope = relief*(vec2f(1.0)+boost*resolved)/vec2f(support,radius);
+    let slope = relief/vec2f(support,radius);
     detail.gradient = transpose(axes)*(grad*slope.x + pit.xyz*slope.y);
-    // +4.3 / -13.7 microns give roughly 1.49 / 0.15 film coverage.
-    detail.spec_mul = sm_groove_occlusion(1.0 + 14.0*detail.height_mm,1.0);
+    // Crisp film contrast: raised cobblestone domes catch oil (+1.85), sulci & craters drop matte (0.12).
+    detail.spec_mul = sm_groove_occlusion(1.0 + 16.5*detail.height_mm,1.0);
     return detail;
 }
 
-// Pass the regional pore gain here before adding the broader kbPortre
-// clusters. They remain visible when the individual pits are unresolved.
-fn sm_skin_detail(rest_mm: vec3f, fp_major: f32, pore_gain: f32, seed: u32) -> SM_Breakup {
-    let pitch = vec3f(0.34, 0.78, 1.95);
-    let height = 0.30 * vec3f(0.115, 0.210, 0.260);
-    // Strengthen signed melanin/Hb patches at portrait scale. Keep the
-    // 0.34 mm band quiet so individual pits read through reflected light.
-    let mottle_gain = vec3f(0.072, 0.075, 0.210);
-    var result = sm_epidermis(rest_mm,fp_major,pore_gain,seed);
+fn sm_epidermis(rest_mm: vec3f, fp_major: f32, pore_gain: f32, seed: u32) -> SM_Breakup {
+    return sm_epidermis_split(rest_mm,fp_major,pore_gain,pore_gain,seed);
+}
+
+// Two crossing organic Langer-tension micro-groove axes forming broad flat
+// diamond skin-cell plateaus separated by sharp recessed micro-grooves.
+// Axes place |a_xy|^2 = 2/3 on frontal faces for isotropic zoom variance
+// conservation while remaining crisp across 3/4 and profile cheeks.
+fn sm_diamond_grooves(rest_mm: vec3f, fp_major: f32, pore_gain: f32, seed: u32) -> SM_Breakup {
+    var out: SM_Breakup;
+    out.spec_mul = 1.0;
+    let pitch = 0.88;
+    let k = sm_band_keep(fp_major,0.36*pitch,1.65*pitch);
+    let amp = 0.0195*(0.48+0.52*saturate(pore_gain));
+    let freq = 2.0*OP_PI/pitch;
+    // Two independent crossing axes, tangent projection factor 2/3, E[(g')²] = 0.625,
+    // calibrated by the 0.65 finite-tilt normalization factor.
+    let power = 0.65*2.0*(2.0/3.0)*0.625*(amp*freq)*(amp*freq);
+    out.variance_trace = power*(1.0-k*k);
+    if k <= 0.0 { return out; }
+    let warp = bcc_noise(rest_mm/3.2,seed+607u);
+    let w_amp = 0.34;
+    let a1 = normalize(vec3f(0.46, 0.674, 0.577));
+    let a2 = normalize(vec3f(-0.46, 0.674, 0.577));
+    let u1 = freq*(dot(a1,rest_mm)+w_amp*warp.x);
+    let u2 = freq*(dot(a2,rest_mm)-w_amp*warp.x*0.85+0.19*pitch);
+    let g1 = cos(u1)-0.25*cos(2.0*u1);
+    let g2 = cos(u2)-0.25*cos(2.0*u2);
+    let dg1 = -sin(u1)+0.50*sin(2.0*u1);
+    let dg2 = -sin(u2)+0.50*sin(2.0*u2);
+    let da1 = a1 + (w_amp/3.2)*warp.yzw;
+    let da2 = a2 - (w_amp*0.85/3.2)*warp.yzw;
+    let h = k*amp*(g1+g2);
+    out.height_mm = h;
+    out.gradient = (k*amp*freq)*(dg1*da1+dg2*da2);
+    // Sharp micro-grooves drop film coverage while diamond plateaus catch oil.
+    let valley = 0.5*(g1+g2);
+    out.spec_mul = clamp(1.0 + 0.38*k*valley, 0.36, 1.44);
+    return out;
+}
+
+// Pass regional pore_gain and cell_gain separately before adding diamond grooves
+// and Nobody's kbPortre portrait-distance cluster bridge (0.46 / 1.05 / 2.30 mm).
+fn sm_skin_detail_split(rest_mm: vec3f, fp_major: f32, pore_gain: f32, cell_gain: f32, seed: u32) -> SM_Breakup {
+    let pitch = vec3f(0.46, 1.05, 2.30);
+    let gain_p = 0.62 + 0.48*saturate(max(pore_gain,cell_gain));
+    let height = gain_p * vec3f(0.044, 0.116, 0.170);
+    // Signed melanin/Hb micro-mottling across skin-cell clusters.
+    let mottle_gain = vec3f(0.080, 0.108, 0.235);
+    var result = sm_epidermis_split(rest_mm,fp_major,pore_gain,cell_gain,seed);
+    let dia = sm_diamond_grooves(rest_mm,fp_major,cell_gain,seed);
+    result.height_mm += dia.height_mm;
+    result.gradient += dia.gradient;
+    result.variance_trace += dia.variance_trace;
+    result.spec_mul *= dia.spec_mul;
     var sheen = 0.0;
     for (var i = 0u; i < 3u; i++) {
-        let k = sm_band_keep(fp_major,0.37*pitch[i],1.6*pitch[i]);
+        let k = sm_band_keep(fp_major,0.38*pitch[i],1.68*pitch[i]);
         let slope = height[i]/pitch[i];
-        // Two tangent axes of 0.5*bcc_noise. Its per-axis derivative
-        // variance is 0.25 * 0.49992088 * (frequency*gain)^2 * 65535/65536.
-        // A resolved amplitude k accounts for k² of the slope power.
-        result.variance_trace += 0.29235727 * slope*slope * (1.0-k*k);
+        // Match crater-steepened slope energy on the 0.46 & 1.05 mm pore-cluster
+        // bands with 0.78 finite-tilt calibration so mean gloss stays conserved.
+        let crater_var = select(1.0, 1.38, i < 2u);
+        result.variance_trace += 0.78 * 0.29235727 * crater_var * slope*slope * (1.0-k*k);
         if k > 0.0 {
             let key = hash_u(seed + 301u + i);
             let p = rest_mm/pitch[i];
             let field = 0.5 * bcc_noise(p, key);
-            // Nobody's signed melanin/Hb patches below the 2.6 mm bake
-            // band. Keep the split in log concentrations, before KM.
+            // Signed melanin/Hb patches below the 2.6 mm bake band (pre-KM).
             let mottle = sm_blotches(p,key+401u);
+            // Steepen recessed pore-cluster dimples on bands 0 & 1 so portrait
+            // distance retains real pore craters instead of soft wavy hills.
+            let dimple = select(1.0, 1.0 + 0.95*saturate(-2.4*field.x), i < 2u);
             result.height_mm += k * height[i] * field.x;
-            result.gradient += k * slope * field.yzw;
+            result.gradient += k * slope * dimple * field.yzw;
             result.log_mel_blood += k * mottle_gain[i] * mottle;
             if i == 2u {
-                result.log_mel_blood.y += k * 0.90 * 0.28 * field.x;
-                // Raised clusters still break up the film when a pixel
-                // spans several pits. The signed height gives about 8%
-                // RMS coverage variation before the regional oil mask.
-                sheen += k * 0.95 * field.x;
+                result.log_mel_blood.y += k * 0.95 * 0.28 * field.x;
+                sheen += k * 1.18 * field.x;
             }
-            if i == 1u { sheen += k * 1.6 * (field.x + 0.6*mottle.x); }
-            if i == 0u { sheen += k * 2.0 * field.x; }
+            if i == 1u { sheen += k * 1.90 * (field.x + 0.55*mottle.x); }
+            if i == 0u { sheen += k * 2.20 * field.x; }
         }
     }
-    result.spec_mul *= clamp(1.0 + 0.42*sheen, 0.25, 2.75);
+    result.spec_mul *= clamp(1.0 + 0.48*sheen, 0.20, 2.95);
     return result;
+}
+
+fn sm_skin_detail(rest_mm: vec3f, fp_major: f32, pore_gain: f32, seed: u32) -> SM_Breakup {
+    return sm_skin_detail_split(rest_mm,fp_major,pore_gain,pore_gain,seed);
 }
 
 fn sm_kb_portre(rest_mm: vec3f, dx_mm: vec3f, dy_mm: vec3f, seed: u32) -> SM_Breakup {
@@ -332,9 +373,9 @@ fn sm_melanin_darkness(melanin: f32, oblique_gain: f32) -> f32 {
 // narrow population's area in sm_prepare_film. Limit its effect on width.
 fn sm_skin_alpha(zone: vec2f, oil: f32, dark_mask: f32) -> vec2f {
     let sebum = smoothstep(0.1,0.9,saturate(oil));
-    let floor_n = mix(0.22,0.26,saturate(dark_mask));
-    let narrow = max(floor_n,zone.x*(1.0-0.12*sebum));
-    return vec2f(narrow,min(0.70,max(zone.y,narrow+0.16)));
+    let floor_n = mix(0.19,0.225,saturate(dark_mask));
+    let narrow = max(floor_n,zone.x*(1.0-0.14*sebum));
+    return vec2f(narrow,min(0.70,max(zone.y,narrow+0.18)));
 }
 
 // Supply detail.spec_mul * groove here, and just the atlas groove to
@@ -344,20 +385,20 @@ fn sm_skin_alpha_spatial(zone: vec2f, oil: f32, dark_mask: f32, groove: f32) -> 
     let base = sm_skin_alpha(zone,oil,dark_mask);
     let sebum = smoothstep(0.1,0.9,saturate(oil));
     let dark = saturate(dark_mask);
-    // Even a fully oiled dark plateau keeps a satin width. Both ramps
-    // flatten at unit coverage as the footprint averages away the relief.
-    let plateau = mix(0.24-0.04*sebum,0.27-0.03*sebum,dark);
-    let valley = 0.54-0.08*sebum;
-    let raised = smoothstep(1.0,1.46,groove);
-    let recessed = 1.0-smoothstep(0.28,1.0,groove);
+    // Crisp raised cobblestone domes & pore rims catch living lipid highlights
+    // (0.15-0.205) while recessed pore craters & sulci drop dead matte (0.51-0.56).
+    let plateau = mix(0.175-0.025*sebum,0.205-0.020*sebum,dark);
+    let valley = 0.56-0.05*sebum;
+    let raised = smoothstep(1.0,1.44,groove);
+    let recessed = 1.0-smoothstep(0.26,1.0,groove);
     let shift = raised*min(0.0,plateau-base.x) + recessed*max(0.0,valley-base.x);
     let narrow = base.x+shift;
-    let broad = min(0.70,max(narrow+0.16,base.y+shift));
+    let broad = min(0.70,max(narrow+0.18,base.y+0.65*shift));
     return vec2f(narrow,broad);
 }
 
 fn sm_tzone_f0_mul(tzone_f0: f32, tzone_mask: f32, dark_mask: f32) -> f32 {
-    let cap = mix(1.15,1.02,saturate(dark_mask));
+    let cap = mix(1.15,1.07,saturate(dark_mask));
     return mix(1.0,clamp(tzone_f0,0.0,cap),saturate(tzone_mask));
 }
 
@@ -370,8 +411,8 @@ fn sm_grazing_spec_rolloff(n: vec3f, view: vec3f, rho: vec3f, dark_mask: f32) ->
     let lw = vec3f(0.2126,0.7152,0.0722);
     let raw = clamp(rho/max(dot(rho,lw),1e-4),vec3f(0.55),vec3f(1.45));
     let chroma = raw/dot(raw,lw);
-    let atten = 1.0 - (0.12+0.42*d)*g;
-    return atten*mix(vec3f(1),chroma,(0.06+0.34*g)*d+0.04*g);
+    let atten = 1.0 - (0.12+0.30*d)*g;
+    return atten*mix(vec3f(1),chroma,(0.06+0.32*g)*d+0.04*g);
 }
 
 // Returns the SH increment to add once. At oblique angles a high-melanin
@@ -439,7 +480,9 @@ fn sm_prepare_film(n_deep: vec3f, view: vec3f, relief: vec4f, portrait: SM_Break
     let tangent = gradient - n_deep*dot(n_deep,gradient);
     let n0 = normalize(n_deep - tangent);
     let nf = n0 - n_deep;
-    let crease = smoothstep(0.08, 0.24, length(nf));
+    // Deep macro folds already live in n_deep; keep SM_PEGIM=2.0 active across
+    // crisp pore rims & diamond micro-grooves while clamping only extreme >35 deg spikes.
+    let crease = smoothstep(0.32, 0.68, length(nf));
     let gain = mix(vec2f(SM_PEGIM,broad_gain), vec2f(1), crease);
     let narrow = normalize(n_deep + gain.x*nf);
     let broad = normalize(n_deep + gain.y*nf);

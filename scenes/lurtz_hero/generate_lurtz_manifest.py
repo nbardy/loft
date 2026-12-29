@@ -26,6 +26,7 @@ def jobs():
         for suffix, yaw in (("front", 0), ("45", 45), ("profile", 90)):
             # Isolate brow tension from the open mouth in frontal clay.
             yield shot(prefix+"_"+suffix, clay=clay, yaw=yaw, snarl=0 if clay and yaw == 0 else .74)
+    yield shot("daylight_match_00m06s", yaw=15, pitch=-9, snarl=.82)
     yield shot("firelight_whitehand", light=1, yaw=-8, snarl=.38)
     yield shot("forest_shade_front", light=2, snarl=.55)
     yield shot("daylight_low_rim", pitch=-15, yaw=-24, snarl=1)
@@ -43,7 +44,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--asset-root", type=Path, default=ROOT)
     report = bake(parser.parse_args().asset_root)
-    doc = dict(tag="lurtz_c4", geometry=report, table_dirs=[TABLES.relative_to(ROOT).as_posix()],
+    doc = dict(tag="lurtz_c5", geometry=report, table_dirs=[TABLES.relative_to(ROOT).as_posix()],
                defaults=dict(scene="scenes/lurtz_hero/main.loft", size="1024x1024",
                              variant="det-only", precision="f32", samples=1, time=0,
                              repeatability=True, warmup=30, frames=60, timeout_s=900),

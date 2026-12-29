@@ -21,9 +21,9 @@
 
 const UR_CAGE = 18044u*24u;
 const UR_COAT = UR_CAGE+GORGET_COUNT+GORGET_PLATES_COUNT;
-const_assert UR_COAT == 459168u;
-const_assert UR_COAT+DREAD_COUNT == 763296u;
-const_assert DREAD_FRIZZ_COUNT+16u*6u == 147552u;
+const_assert UR_COAT == 460704u;
+const_assert UR_COAT+DREAD_COUNT == 764832u;
+const_assert DREAD_FRIZZ_COUNT+16u*6u == 221280u;
 
 struct UR_Vertex {
     @builtin(position) clip: vec4f,
@@ -95,21 +95,21 @@ fn ur_rig() -> UR_Rig {
             vec3f(.98),vec3f(.41),vec3f(.29),vec3f(.12),.24);
     }
     switch ur_light() {
-        case 1u: { // Isengard. A low fire clears the underside of the brow.
-            return UR_Rig(plens_direction(vec2f(67,-18)),plens_direction(vec2f(-42,61)),
-                vec3f(1.83,.72,.226),vec3f(.83,.89,.94),
-                vec3f(.135,.161,.187),vec3f(.132,.049,.018),.235);
+        case 1u: { // Isengard. Vivid low fire carves glossy burnt-umber +X cheek; cool overhead models chalk.
+            return UR_Rig(plens_direction(vec2f(54,-16)),plens_direction(vec2f(-38,62)),
+                vec3f(2.75,1.15,.34),vec3f(.84,.87,.90),
+                vec3f(.078,.084,.090),vec3f(.16,.062,.022),.26);
         }
-        case 2u: { // Blue skylight and a warmer break between the trees.
-            return UR_Rig(plens_direction(vec2f(-48,53)),plens_direction(vec2f(128,24)),
-                vec3f(.28,.45,.62),vec3f(.44,.55,.60),
-                vec3f(.165,.245,.345),vec3f(.085,.118,.138),.42);
+        case 2u: { // Amon Hen forest shade. Desaturated charcoal-slate mood with crisp cool specular streaks.
+            return UR_Rig(plens_direction(vec2f(-45,52)),plens_direction(vec2f(126,26)),
+                vec3f(.56,.65,.72),vec3f(.64,.70,.74),
+                vec3f(.21,.27,.33),vec3f(.10,.12,.14),.36);
         }
-        default: { // Amon Hen. Split the warm sun from the cool canopy.
+        default: { // Amon Hen daylight. Blazing sunlit side-key + readable open sky shadow fill.
             let low = smoothstep(6.,15.,-ur_pitch());
-            return UR_Rig(plens_direction(vec2f(-73,31)),plens_direction(vec2f(-132,29)),
-                vec3f(1.08,.99,.93),vec3f(4.3,3.48,2.75)*(1.+.23*low),
-                vec3f(.58,.74,.96),vec3f(.255,.222,.212),.145);
+            return UR_Rig(plens_direction(vec2f(-64,30)),plens_direction(vec2f(-128,26)),
+                vec3f(2.25,2.02,1.76),vec3f(3.85,3.25,2.60)*(1.+.22*low),
+                vec3f(.50,.58,.68),vec3f(.22,.195,.180),.14);
         }
     }
 }
@@ -171,14 +171,14 @@ fn ur_lighting(p: vec3f, n: vec3f, ao: f32) -> UR_Light {
     let rig = ur_rig();
     let day = !ur_clay() && ur_light()==0u;
     let fire = !ur_clay() && ur_light()==1u;
-    // The low fire clears the brow from below but falls off above the
-    // sockets. The cool overhead source can then model the chalk itself.
-    let upper = smoothstep(288.,344.,p.y);
-    let key = ur_visibility(KeyZ,p,n,rig.key,rig.radius)*select(1.,1.-.83*upper,fire);
+    // Follow 3D brow-ridge geometry & surface normal rather than a hard horizontal
+    // p.y band so firelight glides organically off the forehead creases & chalk.
+    let upper = smoothstep(296.,364.,p.y)*smoothstep(-.25,.45,n.y+.22);
+    let key = ur_visibility(KeyZ,p,n,rig.key,rig.radius)*select(1.,1.-.80*upper,fire);
     let rim = ur_visibility(RimZ,p,n,rig.rim,select(.14,.085,day));
     let bounce = select(0.,saturate(-.62*n.x-.78*n.y),day);
-    let hemi = mix(rig.earth,rig.sky,.5+.5*n.y)+.48*bounce*rig.earth;
-    let cool = select(1.,1.+.42*upper,fire);
+    let hemi = mix(rig.earth,rig.sky,.5+.5*n.y)+.42*bounce*rig.earth;
+    let cool = select(1.,1.+.38*upper,fire);
     return UR_Light(rig,key*rig.direct,rim*cool*rig.edge,ao*hemi,vec2f(key,rim));
 }
 
@@ -197,25 +197,30 @@ fn ur_plate(rgb: vec3f, rho: vec3f, n: vec3f, depth: f32) -> UR_Plate {
     return UR_Plate(vec4f(max(vec3f(0),rgb),1),vec4f(rho,1),vec4f(n,depth));
 }
 
-// Conjunctival inflammation concentrated at the two canthi. Three
-// engorged feeders join the smaller branches in weye_sclera. The iris
-// and the portion of the cornea reflecting the sky stay clear.
+// Dirty jaundiced bloodshot Uruk sclera with noise-warped organic capillary
+// webs concentrating at both canthi (replacing clean symmetrical red squiggles).
 fn ur_conjunctiva(p: vec2f, fp: f32, seed: u32) -> vec3f {
     let x = abs(p.x);
     let temple = p.x>0.;
-    let reach = smoothstep(5.3,10.2,x);
+    let reach = smoothstep(4.6,9.8,x);
+    let warp_n = bcc_noise(vec3f(p*.85,1.7),seed+131u);
+    let fine_n = bcc_noise(vec3f(p*2.15,3.1),seed+173u);
+    let blotch = smoothstep(-.15,.65,warp_n.x+.42*fine_n.x);
     var veins = 0.;
-    for (var i=0u; i<3u; i++) {
-        let phase = 6.2831853*rnd(seed+19u*i+select(0u,79u,temple));
-        let u = x-8.1-.78*sin(phase);
-        let path = .21*p.x-1.3+(f32(i)-1.)*1.73+.42*sin(phase+x)+.13*sin(3.7*x-phase);
-        let d = p.y-path;
+    for (var i=0u; i<4u; i++) {
+        let phase = 6.2831853*rnd(seed+23u*i+select(0u,79u,temple));
+        let u = x-7.6-.95*sin(phase);
+        let qy = p.y+.85*warp_n.x+.28*fine_n.x;
+        let path = .18*p.x-1.25+(f32(i)-1.5)*1.42+.52*sin(phase+.85*x+warp_n.y);
+        let d = qy-path;
         let branch = max(0.,-u);
-        veins += weye_vessel(d,.096,fp)+smoothstep(0.,.55,branch)
-            *weye_vessel(d+.61*branch*cos(phase),.058,fp);
+        let fade = .55+.45*smoothstep(-.4,.5,fine_n.x+sin(phase+x));
+        veins += fade*(weye_vessel(d,.058,fp)+smoothstep(0.,.65,branch)
+            *weye_vessel(d+.58*branch*cos(phase)+.24*warp_n.z,.036,fp));
     }
-    let red = reach*(.32+veins*1.8)*(1.+.22*select(1.,0.,temple));
-    return vec3f(.76,.625,.445)*exp(-vec3f(.145,1.13,.92)*red);
+    let red = reach*(.42+.35*blotch+veins*1.55)*(1.+.28*select(1.,0.,temple));
+    let jaundiced = mix(vec3f(.68,.58,.36),vec3f(.56,.44,.26),.45*blotch);
+    return jaundiced*exp(-vec3f(.12,1.18,1.06)*red);
 }
 
 fn ur_eye(v: UR_Vertex, view: vec3f, light: UR_Light, fp: f32) -> vec3f {
@@ -224,42 +229,56 @@ fn ur_eye(v: UR_Vertex, view: vec3f, light: UR_Light, fp: f32) -> vec3f {
     let center = LidCurves[i];
     let eye = WEYE_Eye(center.xyz-vec3f(0,0,UR_SHAPE.socket_mm),center.w,
                        LidCurves[i+1u].xy,LidCurves[i+2u],LidCurves[i+3u]);
+    // Posed eyelid retraction exposes outer sclera beyond rest LidCurves at
+    // oblique yaw; rely on the exact posed lid Z-buffer instead of clipping
+    // visible sclera to a pitch-black #000000 canthus triangle.
+    let eye_open = WEYE_Eye(eye.center_mm,eye.radius_mm,
+                            eye.span_mm+vec2f(-3.2,5.0),
+                            eye.upper_mm+vec4f(2.2),eye.lower_mm-vec4f(3.6));
     let axes = weye_gnm_axes(left);
-    let optics = WEYE_Iris(vec3f(.25,1.26,.76),1.59,45.,291u+v.kind);
+    // Constricted feral predator pupil in daylight; slightly wider in firelight.
+    let pupil_r = select(1.32,1.58,ur_light()==1u);
+    let optics = WEYE_Iris(vec3f(.24,1.42,.58),pupil_r,62.,291u+v.kind);
     var h = weye_trace_eye(eye,eye.center_mm+axes*(v.p-eye.center_mm),axes*view,optics,fp);
     let rig = light.rig;
     let sunlit = left && ur_light()==0u;
-    let aperture = select(.53,.25,ur_light()==1u);
+    let aperture = select(.56,.30,ur_light()==1u);
     let k = WEYE_Light(axes*rig.key,LTC_PI*rig.direct,light.vis.x*aperture,vec2f(rig.radius,rig.radius*1.45));
-    // Put the broad fill in the sky term. Only a small gap in the canopy
-    // reflects as a distinct catchlight. Feather it in reflection space.
+    // Irregular elongated canopy sky break instead of a studio rectangle.
     let gap = axes*plens_direction(vec2f(-21,6));
-    let glint = smoothstep(.985,1.,dot(gap,h.surface.reflected));
-    let f = WEYE_Light(gap,LTC_PI*rig.sky*select(.079,.56,sunlit),glint,vec2f(.135,.087));
+    let canopy = .35+.65*smoothstep(-.22,.48,bcc_noise(h.surface.reflected*5.2,919u).x);
+    let glint = smoothstep(.965,.998,dot(gap,h.surface.reflected))*canopy;
+    let f = WEYE_Light(gap,LTC_PI*rig.sky*select(.09,.28,sunlit),glint,vec2f(.28,.125));
     let r = WEYE_Light(axes*rig.rim,LTC_PI*rig.edge,light.vis.y,vec2f(.12,.31));
     var caustic: WEYE_Caustic;
     if h.iris_weight>0. {
         caustic = weye_caustic(h.iris_mm,k.direction);
-        // Break up the radial pattern in refracted iris coordinates.
-        // Corneal reflections stay neutral over the darker pigment.
+        // Fierce luminous sickly sulfur-amber predator iris (01_daylight_front_clean_00m06s.png).
         let fleck = bcc_noise(h.iris_mm/1.45,optics.seed+17u).x;
-        let stain = smoothstep(.04,.62,fleck)*sm_band_keep(h.fp,.39,1.67);
-        let amber = vec3f(1.16,1.15,.91);
-        h.iris_color *= amber*mix(vec3f(1),vec3f(.68,.51,.34),stain);
+        let grain = bcc_noise(h.iris_mm/.62,optics.seed+43u).x;
+        let stain = smoothstep(.02,.62,fleck+.42*grain)*sm_band_keep(h.fp,.35,1.67);
+        let cloud = smoothstep(2.6,5.0,length(h.iris_mm.xy))*sm_band_keep(h.fp,.25,1.8);
+        let amber = select(vec3f(1.38,1.18,.48),vec3f(1.18,.92,.44),ur_light()==1u);
+        let raw_iris = h.iris_color*amber*mix(vec3f(1),vec3f(.60,.44,.24),stain);
+        h.iris_color = mix(raw_iris,vec3f(.24,.21,.14),.18*cloud);
     }
-    let sky = select(.33*light.ambient+.15*rig.sky,.91*light.ambient+.88*rig.sky,sunlit);
-    let hdr = weye_shade_eye_with_rim(eye,h,k,f,r,sky,caustic);
+    let sky = select(.52*light.ambient+.28*rig.sky,.82*light.ambient+.62*rig.sky,sunlit);
+    let hdr = weye_shade_eye_with_rim(eye_open,h,k,f,r,sky,caustic);
     let xy = h.surface.p.xy*weye_scale(eye);
     let lids = weye_lids(eye,(xy.x-eye.span_mm.x)/(eye.span_mm.y-eye.span_mm.x));
-    let shade = mix(.44,1.,smoothstep(.09,3.64,lids.y-xy.y));
-    var tint = vec3f(1);
+    let shade = mix(.26,1.,smoothstep(.12,4.4,lids.y-xy.y));
+    // Soft wet crimson-dark canthal pocket shadowing near outer lid corners (never #000000).
+    let canthus_gap = weye_gap(eye,xy);
+    let canthus_tint = mix(vec3f(.42,.18,.16),vec3f(1),smoothstep(-1.4,1.2,canthus_gap));
+    var tint = canthus_tint;
     if h.iris_weight<1. {
-        tint = mix(ur_conjunctiva(xy,h.fp,optics.seed),tint,max(h.iris_weight,glint));
+        tint = mix(ur_conjunctiva(xy,h.fp,optics.seed)*canthus_tint,vec3f(1),max(h.iris_weight,glint));
     }
-    let meniscus = weye_vessel(xy.y-lids.x-.29,.112,fp);
-    let bead = smoothstep(.04,.78,dot(h.surface.n,gap))*(.6+.4*sin(1.47*xy.x));
-    let film = .19*rig.sky*meniscus*bead*weye_flag_at(eye,h.surface.p,h.view,.5*fp);
-    return select(.58,1.,left)*shade*(hdr*tint+film);
+    // Gleaming wet tear meniscus hugging the lower lid margin.
+    let meniscus = weye_vessel(xy.y-lids.x-.22,.145,fp);
+    let bead = smoothstep(.0,.74,dot(h.surface.n,gap))*(.62+.38*sin(1.47*xy.x));
+    let film = .58*(rig.sky+.25*light.key)*meniscus*bead*weye_flag_at(eye_open,h.surface.p,h.view,.5*fp);
+    return select(.82,1.,left)*shade*(hdr*tint+film);
 }
 
 fn ur_oral(s: UralSurface, n: vec3f, view: vec3f, light: UR_Light) -> vec3f {
@@ -276,18 +295,23 @@ fn ur_armor(g: GorgetFinish, p: vec3f, n: vec3f, view: vec3f, light: UR_Light) -
     let u = normalize(cross(vec3f(0,1,0),l));
     let r = light.rig.radius;
     let rect = LTC_Rect(l,r*u,r*cross(l,u));
-    // Soot on the recessed plate kills the bright pit highlights.
-    // Retain bright metal only where the rolled edge rubs through it.
-    let rub = smoothstep(.117,.204,g.albedo.g);
-    let dent = bcc_noise(p/19.,857u);
-    let normal = normalize(mix(n,g.normal,.38+.47*rub)+.069*dent.yzw);
-    let alpha = clamp(g.alpha+.12-.04*rub,.22,.72);
-    let lobe = ltc_ggx(normal,view,alpha,mix(.031,.083+.08*rub,g.metal));
+    // Broad 25-50 mm soot vs rubbed-iron breakup over hammered blackened iron.
+    let soot_patch = smoothstep(-.22,.46,bcc_noise(p/34.,863u).x);
+    let rub = saturate(smoothstep(.085,.190,g.albedo.g)*(1.-.32*soot_patch));
+    let dent = bcc_noise(p/16.,857u);
+    let normal = normalize(mix(n,g.normal,.58+.38*rub)+.082*dent.yzw);
+    let alpha = clamp(g.alpha+.04+.08*soot_patch-.08*rub,.14,.74);
+    let lobe = ltc_ggx(normal,view,alpha,mix(.038,.095+.12*rub,g.metal));
     let gloss = ltc_eval_rect(rect,lobe)*LTC_PI/(4.*r*r);
-    let edge = pow(saturate(dot(normal,normalize(view+light.rig.rim))),29.);
-    let reflection = light.key*gloss+light.rim*edge*(.054+.115*g.metal);
-    let soot = mix(vec3f(.38,.44,.5),vec3f(.65),rub);
-    return ur_lambert(normal,light)*g.albedo*soot*(1.-.57*g.metal)+reflection;
+    let edge = pow(saturate(dot(normal,normalize(view+light.rig.rim))),34.);
+    // Crisp dark forged-iron grazing sky sheen without satin blue-plastic washout.
+    let facing = saturate(dot(normal,view));
+    let grazing = 1.-facing;
+    let sky_metal = light.rig.sky*g.metal*(.028+.115*grazing*grazing)*(.34+.66*rub);
+    let earth_metal = light.rig.earth*g.metal*(.018+.035*grazing)*(.5-.5*normal.y);
+    let reflection = light.key*gloss+light.rim*edge*(.085+.16*g.metal)+sky_metal+earth_metal;
+    let soot = mix(vec3f(.38,.40,.43),vec3f(.78),rub)*mix(1.,.64,soot_patch);
+    return ur_lambert(normal,light)*g.albedo*soot*(1.-.62*g.metal)+reflection;
 }
 
 fn ur_hair(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light, fp: f32) -> vec3f {
@@ -295,8 +319,15 @@ fn ur_hair(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light, fp: f32) -> vec
     let finish = dread_finish(v.attrib,n,t,fp);
     let key = dread_light(finish,n,view,light.rig.key);
     let rim = dread_light(finish,n,view,light.rig.rim);
-    let cavity = finish.visibility*(.26+.74*max(light.vis.x,light.vis.y));
-    return light.ambient*finish.color*cavity+light.key*key+light.rim*rim;
+    let cavity = finish.visibility*(.58+.42*max(light.vis.x,light.vis.y));
+    let grazing = 1.-saturate(dot(n,view));
+    let sky_h = safely(view+vec3f(0.,1.,0.),n);
+    let sky_along = dot(finish.tangent,sky_h);
+    // Anisotropic overhead sky sheen keeps shaded back locks fibrous & legible
+    // without blowing out sunlit front locks into blonde.
+    let sky_spec = light.rig.sky*(.032+.065*finish.grease)*exp(-18.*sky_along*sky_along)*(.35+.65*saturate(n.y+.5));
+    let sky_return = light.rig.sky*finish.color*(.30+.38*grazing*grazing)+sky_spec;
+    return cavity*(light.ambient*finish.color+sky_return)+light.key*key+light.rim*rim;
 }
 
 struct UR_Frizz {
@@ -320,10 +351,11 @@ fn ur_thread(i: u32) -> DreadTuft {
 
 @vertex fn ur_frizz_vs(@builtin(vertex_index) i: u32) -> UR_Frizz {
     if ur_clay() { return UR_Frizz(vec4f(2,2,1,1),vec3f(0),vec3f(0),vec2f(0),0u); }
-    var tuft: DreadTuft;
     let liquid = i>=DREAD_FRIZZ_COUNT;
-    if liquid { tuft = ur_thread(i-DREAD_FRIZZ_COUNT); }
-    else { tuft = dread_tuft(i); }
+    // Retire the ruler-straight mid-mouth saliva stick; organic wetness lives
+    // in corner lip pools, inner vermilion seal glints, and wet gumline highlights.
+    if liquid { return UR_Frizz(vec4f(2,2,1,1),vec3f(0),vec3f(0),vec2f(0),1u); }
+    let tuft = dread_tuft(i);
     let size = vec2f(frame.size.xy);
     let cam = ur_camera(size);
     let clip = plens_project_clip(cam,tuft.p);
@@ -335,7 +367,7 @@ fn ur_thread(i: u32) -> DreadTuft {
     let radius = tuft.radius/(cam.pixel_scale_at_1mm*max(cam.near_mm,clip.w));
     let across = tuft.edge*(radius+.5);
     let offset = 2.*side*across*clip.w/size;
-    return UR_Frizz(clip+vec4f(offset,0,0),tuft.p,tuft.t,vec2f(across,radius),u32(liquid));
+    return UR_Frizz(clip+vec4f(offset,0,0),tuft.p,tuft.t,vec2f(across,radius),0u);
 }
 
 fn ur_wet_glint(t: vec3f, v: vec3f, l: vec3f) -> f32 {
@@ -351,16 +383,9 @@ fn ur_wet_glint(t: vec3f, v: vec3f, l: vec3f) -> f32 {
     let light = ur_lighting(v.p,view,1.);
     let t = safely(v.t,vec3f(0,-1,0));
     let cover = coverage(v.width_px.x,v.width_px.y);
-    if v.liquid!=0u {
-        let key = light.key*ur_wet_glint(t,view,light.rig.key);
-        let rim = light.rim*ur_wet_glint(t,view,light.rig.rim);
-        let sky = light.rig.sky*ur_wet_glint(t,view,plens_direction(vec2f(-21,6)));
-        let shine = .73*(key+rim)+.41*sky;
-        return layer(.043*light.ambient+shine,.46*cover);
-    }
     let key = light.key*dread_scatter(t,view,light.rig.key);
     let rim = light.rim*dread_scatter(t,view,light.rig.rim);
-    return layer(.055*light.ambient+key+rim,.72*cover);
+    return layer(.058*light.ambient+key+rim,.66*cover);
 }
 
 // Fan two stress lines out of the glabella into the compressed brow.
@@ -380,16 +405,21 @@ fn ur_frown(p: vec3f, dp: mat2x3f, snarl: f32) -> vec4f {
     return (.67+.33*snarl)*(end*(a+b)+uruk_bell((p.x-4.)/38.)*furrows);
 }
 
-fn ur_paint(p: vec3f, dp: mat2x3f, contact: f32, wear: f32, flex: f32) -> ClayPaint {
+fn ur_paint(p: vec3f, dp: mat2x3f, contact: f32, wear: f32, flex: f32,
+            hide_crack: vec4f, hide_crack_grad: vec3f) -> ClayPaint {
     if contact<=0. || p.y<218. { return ClayPaint(); }
     let stencil = clay_hand_mm(p.xy);
     if stencil.x < -9. { return ClayPaint(); }
     let x = abs(p.x);
     let tip = uruk_bell(x/17.)*uruk_bell((p.y-268.)/13.);
-    // The outside pad is already lifting away at the temple.
-    let skip = smoothstep(40.,52.,p.x)*(1.-smoothstep(299.,345.,p.y));
-    let rub = saturate(wear+.61*tip+.31*skip);
-    return war_paint_clay(p,dp,stencil,contact*(1.-.47*skip),rub,flex,431u);
+    // Keep the outer +X cheek below y=300 bare for raw oxblood hide & scar,
+    // allow the crisp +X brow/temple thumb patch above y=300, and keep the two
+    // -X diagonal finger bars starkly opaque against the shadow cheek.
+    let skip = smoothstep(34.,48.,p.x)*(1.-smoothstep(296.,314.,p.y));
+    let shadow_keep = smoothstep(-2.,-24.,p.x)*smoothstep(224.,336.,p.y);
+    let rub = saturate(wear*(1.-.68*shadow_keep)+.48*tip+.42*skip);
+    return war_paint_clay_coupled(p,dp,stencil,contact*(1.-.62*skip),rub,flex,
+                                  hide_crack,hide_crack_grad,431u);
 }
 
 fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
@@ -397,27 +427,29 @@ fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
     let p = v.rest;
     let x = abs(p.x);
     let front = smoothstep(68.,105.,p.z);
-    let lid = (1.-smoothstep(6.,21.,length(vec2f(x-31.,p.y-302.))))*front;
+    let lid = (1.-smoothstep(8.,28.,length(vec2f(x-31.,p.y-302.))))*front;
     let nose = (1.-smoothstep(14.,29.,x))*smoothstep(246.,265.,p.y)*(1.-smoothstep(290.,309.,p.y))*front;
-    let zygoma = uruk_bell((x-51.)/16.)*uruk_bell((p.y-279.)/18.)*front;
-    // Between ring 5 and the bag the lip flags fade. Keep the wet
-    // response through that span until it blends into the lining.
-    let lip = smoothstep(.05,.9,v.attrib.w);
+    let zygoma = uruk_bell((x-51.)/18.)*uruk_bell((p.y-277.)/20.)*front;
+    // Preliminary lip mask for skin tension; final irregular hide-blended lip
+    // transition is computed after hide evaluation so the vermilion breaks
+    // organically into the surrounding gnarled leather (zero lipstick gasket!).
+    let lip_base = smoothstep(.16,1.05,v.attrib.w);
     let lower = saturate(v.attrib.y/max(.001,v.attrib.x+v.attrib.y));
     let pocket = max(0.,v.attrib.z);
     let crest = saturate(-13.*v.attrib.z);
     let hollow = 1.-.992*smoothstep(0.,.39,pocket);
-    let tension = (.53+.39*zygoma+.28*nose)*(1.-lip)*(1.-lid);
+    let tension = (.54+.38*zygoma+.28*nose)*(1.-lip_base)*(1.-lid);
 
     let basis = mat3x3f(v.grad_x.xyz,v.grad_y.xyz,v.grad_z.xyz);
     let dp = transpose(basis)*pixel;
     let fp_major = max(.005,sm_fp_major(dp));
-    // One runoff field both strips the clay and wets the exposed skin.
-    let runoff = bcc_noise(p*vec3f(.68,.083,.36),617u);
-    let trail = smoothstep(.21,.68,runoff.x)*smoothstep(7.,20.,x)
+    // Restrict runoff streaks strictly to localized sweat/tear channels so
+    // the cheek reads as cracked parched hide instead of vertically smeared clay.
+    let runoff = bcc_noise(p*vec3f(.62,.11,.38),617u);
+    let trail = smoothstep(.42,.80,runoff.x)*smoothstep(10.,22.,x)*(1.-smoothstep(42.,62.,x))
               *front*sm_band_keep(fp_major,.49,1.96);
     let tear = uruk_bell((x-32.)/14.)*uruk_bell((p.y-294.)/4.)*front;
-    let oil_zone = saturate(.73*nose+.53*zygoma+.067*front+.34*crest+.79*trail+.62*tear);
+    let oil_zone = saturate(.74*nose+.56*zygoma+.07*front+.36*crest+.58*trail+.62*tear);
     let snarl = ur_snarl();
     let expr = SHPM_Expression(0,.67,0,.91,snarl,.18);
     let form = SHPM_Archetype(vec3f(0,1.14,3.94),vec3f(.19,-.01,.03),.8,1,1,.15,0,1);
@@ -431,20 +463,23 @@ fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
     let scar = shpm_scar_mm(p,vec2f(57,305),vec2f(45,252));
     let hide = hide_4k_micro(p,dp,basis,oil_zone,tension,scar,frown,7023u);
     var detail = hide.detail;
-    let mel = .251*exp(detail.log_mel_blood.x);
-    let hb = .041*exp(detail.log_mel_blood.y+.26*zygoma+.43*lid);
+    let mel = .245*exp(detail.log_mel_blood.x);
+    let hb = .044*exp(detail.log_mel_blood.y+.30*zygoma+.45*lid);
     let base = skm_sample_albedo(mel,hb,.16,1.);
-    let jaw = (1.-smoothstep(214.,256.,p.y))*smoothstep(13.,43.,x);
-    let tone = mix(vec3f(1),vec3f(.65,.54,.79),lid)*mix(vec3f(1),vec3f(.71,.87,1.09),jaw);
-    let forehead = smoothstep(304.,351.,p.y)*front;
-    let cold = mix(vec3f(1),vec3f(.69,.85,1.03),forehead);
-    let damaged = zygoma*(.31+.69*hide.abrasion)*smoothstep(-44.,28.,p.x);
-    let malar = mix(vec3f(1),vec3f(1.54,.77,.92),damaged);
+    let jaw = (1.-smoothstep(214.,258.,p.y))*smoothstep(13.,44.,x);
+    let tone = mix(vec3f(1),vec3f(.68,.55,.56),lid)*mix(vec3f(1),vec3f(.88,.90,.92),jaw);
+    let forehead = smoothstep(306.,352.,p.y)*front;
+    let cold = mix(vec3f(1),vec3f(.88,.90,.92),forehead);
+    // Localized earthy oxblood cheek patch over smoky charcoal-graphite hide.
+    let damaged = zygoma*(.34+.66*hide.abrasion)*smoothstep(-52.,24.,p.x);
+    let malar = mix(vec3f(1),vec3f(1.26,.78,.70),damaged);
     var rho = hide_4k_albedo(hide,base)*tone*cold*malar;
-    rho = mix(rho,vec3f(.026,.003,.005),smoothstep(.02,.28,pocket));
+    rho = mix(rho,vec3f(.020,.003,.005),smoothstep(.02,.28,pocket));
     var oil = hide.wet;
     var alpha = hide.alpha;
     detail.gradient = basis*detail.gradient;
+    let lip_warp = bcc_noise(p*.42,997u).x+.45*bcc_noise(p*1.15,1009u).x;
+    let lip = smoothstep(.26,1.32,v.attrib.w+.38*lip_warp-.25*hide.crack_trench);
     var saliva = 0.;
     if lip>0. {
         let roll = URAL_RING_MM*vec3f(v.grad_x.w,v.grad_y.w,v.grad_z.w);
@@ -459,13 +494,13 @@ fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
         alpha = mix(alpha,mouth.alpha,lip);
         saliva = mouth.wet*lip;
     }
-    if p.y>199. && p.y<232. && x>8. && x<28. && p.z>112. {
+    if p.y>205. && p.y<232. && x>8. && x<28. && p.z>112. {
         let drip = ural_dribble(p,dp);
-        rho = mix(rho,vec3f(.071,.004,.007),.84*drip.x);
-        detail.gradient = (1.-.89*drip.x)*detail.gradient+basis*drip.yzw;
+        rho = mix(rho,vec3f(.036,.003,.004),.62*drip.x);
+        detail.gradient = (1.-.85*drip.x)*detail.gradient+basis*drip.yzw;
         detail.variance_trace *= (1.-drip.x)*(1.-drip.x);
-        detail.spec_mul = mix(detail.spec_mul,2.1,drip.x);
-        alpha = mix(alpha,vec2f(.081,.28),drip.x);
+        detail.spec_mul = mix(detail.spec_mul,3.2,drip.x);
+        alpha = mix(alpha,vec2f(.048,.16),drip.x);
         oil = max(oil,drip.x);
         saliva = max(saliva,drip.x);
     }
@@ -485,37 +520,56 @@ fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
     var reflection = LTC_PI*(light.key*dot(sm_eval_specular(film,key),vec2f(1))
                            +light.rim*dot(sm_eval_specular(film,rim),vec2f(1)));
     if saliva>0. {
-        // The same narrow canopy opening reflected by the cornea traces
-        // the wet inner lip even when both directional lamps rake behind it.
+        // Organic corner & inner-lip broken wet highlights replacing the straight wire.
         let gap = plens_direction(vec2f(-21,9));
-        let access = smoothstep(116.,136.,v.p.z)*v.n_ao.w;
-        reflection += LTC_PI*.27*access*saliva*light.rig.sky*dot(sm_eval_specular(film,gap),vec2f(1));
+        let side_fill = plens_direction(vec2f(34,16));
+        let corner_boost = 1.+1.05*smoothstep(11.0,20.0,x)*lip;
+        let access = smoothstep(112.,135.,v.p.z)*v.n_ao.w;
+        reflection += LTC_PI*access*saliva*corner_boost*(
+            .52*light.rig.sky*dot(sm_eval_specular(film,gap),vec2f(1))
+          + .28*(light.rig.sky+.40*light.rig.direct)*dot(sm_eval_specular(film,side_fill),vec2f(1))
+        );
     }
-    var radiance = diffuse+sm_ines_rational_clip(reflection,mix(3.1,1.85,lip));
+    var radiance = diffuse+sm_ines_rational_clip(reflection,mix(3.1,1.65,lip));
+
+    // Balanced environmental sky/ground return on bare hide keeps Amon Hen
+    // 6:1 sunlit drama while revealing shadow-cheek cracks & pores clearly.
+    let sky_access = saturate(.48+.38*diffuse_n.y+.14*diffuse_n.x);
+    let bounce_skin = array<vec3f,3>(
+        vec3f(.30,.33,.37),
+        vec3f(.045,.021,.010),
+        vec3f(.145,.185,.225)
+    )[ur_light()];
+    radiance += rho*bounce_skin*sky_access*film.diffuse_pass
+              *(1.-lip)*(1.-smoothstep(.0,.22,pocket));
 
     let socket = length(vec2f((x-31.)*.69,p.y-302.-.145*(x-31.)));
     let pressure = smoothstep(63.,92.,p.z)*smoothstep(7.,14.,socket)
                  *(1.-lip)*(1.-smoothstep(.0,.22,pocket));
     let brow = uruk_bell((x-35.)/13.)*uruk_bell((p.y-328.+.067*p.x)/12.);
-    let wear = .15*hide.ridge+.33*zygoma*hide.ridge+.14*hide.wet+.54*trail+.44*brow;
-    let paint = ur_paint(p,dp,pressure,wear,flex);
+    let wear = .14*hide.ridge+.32*zygoma*hide.ridge+.13*hide.wet+.48*trail+.42*brow;
+    let hide_crack = vec4f(hide.crack_trench,hide.plate_edge,hide.ridge,hide.plate_id);
+    let paint = ur_paint(p,dp,pressure,wear,flex,hide_crack,hide.crack_grad);
     if paint.coverage>0. {
-        // sm_prepare_film clamps the narrow skin lobe at .54. Clay needs
-        // its own matte lobe and energy debit. A broken flake uncovers
-        // the original wet highlight at full strength in the gap.
-        let through = mix(.87,.17,smoothstep(.025,.19,paint.thickness_mm));
+        // Thick dry gypsum fills micro-pores while following deep hide cracks & folds.
+        let through = mix(.78,.12,smoothstep(.020,.11,paint.thickness_mm));
         let slope = basis*paint.gradient+through*detail.gradient;
         let tangent = slope-deep*dot(slope,deep);
         let clay_n = normalize(deep-tangent);
         let variance = paint.variance_trace+through*through*detail.variance_trace;
-        let clay = sm_lobe(clay_n,view,paint.alpha,variance,.032,DfgLut);
-        let matte = ur_lambert(clay_n,light)*paint.color*(1.-clay.albedo);
-        let sheen = LTC_PI*(light.key*sm_projected_ggx(clay,key,.032)
-                           +light.rim*sm_projected_ggx(clay,rim,.032));
+        let clay = sm_lobe(clay_n,view,paint.alpha,variance,.025,DfgLut);
+        let paint_bounce = array<vec3f,3>(
+            vec3f(.12,.13,.14),
+            vec3f(.065,.068,.070),
+            vec3f(.09,.125,.16)
+        )[ur_light()];
+        let matte = (ur_lambert(clay_n,light)+paint_bounce*sky_access)*paint.color*(1.-clay.albedo);
+        let sheen = LTC_PI*(light.key*sm_projected_ggx(clay,key,.025)
+                           +light.rim*sm_projected_ggx(clay,rim,.025));
         radiance = mix(radiance,matte+sheen,paint.coverage);
         rho = mix(rho,paint.color,paint.coverage);
     }
-    let occlusion = hollow*groove*(1.-.23*lid)*mix(.65,1.,v.n_ao.w);
+    let occlusion = hollow*groove*(1.-.21*lid)*mix(.68,1.,v.n_ao.w);
     return ur_plate(occlusion*radiance,rho*occlusion,n,depth);
 }
 
@@ -544,18 +598,44 @@ fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
             if v.attrib.w<5.8 {
                 let plate = ur_skin(v,n,view,light,pixel,depth);
                 if v.attrib.w<=5. { return plate; }
-                rgb = ur_oral(ural_lining(v.rest,v.p,false),n,view,light);
+                let bag = ural_lining(v.rest,v.p,false);
+                rgb = ur_oral(bag,n,view,light)+bag.rho*vec3f(.18,.045,.045)*(light.rig.sky+light.rig.earth)*.45;
                 let inner = smoothstep(5.,5.8,v.attrib.w);
                 return ur_plate(mix(plate.radiance.rgb,rgb,inner),plate.substrate.rgb*(1.-inner),n,depth);
             }
-            rgb = ur_oral(ural_lining(v.rest,v.p,false),n,view,light);
+            let bag = ural_lining(v.rest,v.p,false);
+            rgb = ur_oral(bag,n,view,light)+bag.rho*vec3f(.18,.045,.045)*(light.rig.sky+light.rig.earth)*.45;
         }
         case 1u,2u: { rgb = ur_eye(v,view,light,fp); }
         case 3u,4u: {
             let dental = ural_dental(v.rest,v.p,v.attrib.z,v.attrib.w,fp);
-            rgb = ur_oral(dental,n,view,light);
+            let crown = smoothstep(.35,.85,v.attrib.z);
+            let opening = smoothstep(88.,120.,v.p.z);
+            let bounce = array<vec3f,3>(
+                vec3f(.38,.40,.42),
+                vec3f(.36,.22,.095),
+                vec3f(.20,.26,.32)
+            )[ur_light()];
+            // Wet glossy saliva specular glints across curved stained enamel & swollen gums.
+            let gap = plens_direction(vec2f(-21,9));
+            let side_sky = plens_direction(vec2f(32,18));
+            let nh_g = saturate(dot(n,safely(view+gap,n)));
+            let nh_s = saturate(dot(n,safely(view+side_sky,n)));
+            let exp_g = clamp(2./(dental.alpha*dental.alpha),24.,260.);
+            let wet_spec = opening*dental.gloss*(
+                light.rig.sky*pow(max(nh_g,1e-5),exp_g)*.72
+              + (light.rig.sky+.35*light.rig.direct)*pow(max(nh_s,1e-5),exp_g*.65)*.38
+            );
+            rgb = ur_oral(dental,n,view,light)+crown*opening*dental.rho*bounce+wet_spec;
         }
-        case 5u: { rgb = ur_oral(ural_lining(v.rest,v.p,true),n,view,light); }
+        case 5u: {
+            let lining = ural_lining(v.rest,v.p,true);
+            let gap = plens_direction(vec2f(-18,12));
+            let nh = saturate(dot(n,safely(view+gap,n)));
+            let wet_glint = lining.access*lining.gloss*light.rig.sky*pow(max(nh,1e-5),52.)*.85;
+            let mucosal_bounce = lining.rho*vec3f(.28,.065,.065)*(light.rig.sky+light.rig.earth)*.65;
+            rgb = ur_oral(lining,n,view,light)+mucosal_bounce+wet_glint;
+        }
         case 6u: { rgb = ur_armor(gorget_finish(v.p,n,v.attrib.xyz,fp),v.p,n,view,light); }
         case 8u: { rgb = ur_armor(gorget_plate_finish(v.p,n,v.attrib.xyz,fp),v.p,n,view,light); }
         default: { rgb = ur_hair(v,n,view,light,fp); }

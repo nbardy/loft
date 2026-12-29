@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //@import "../../stdlib/character/portrait_lens.wgsl"
 //@import "../../stdlib/character/uruk_anatomy.wgsl"
-const UR_SHAPE = UrukShape(6.5,5.8,8.2,25.,.17);
+const UR_SHAPE = UrukShape(6.1,5.8,8.2,23.5,.19);
 
 // Sorted scene parameters begin after the three reserved rows.
 @group(0) @binding(2) var<storage,read> loft_params: array<vec4f>;

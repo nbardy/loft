@@ -71,19 +71,19 @@ fn krg_lobe(h: vec3f, footprint_mm: f32, rough_uv: vec2f, density: f32) -> KRG_L
     let q = dot(xy,xy) + h.z*h.z;
     let ggx = 1.0 / (KRG_PI * alpha.x * alpha.y * q*q);
     let fp = max(footprint_mm, 0.0);
-    // Finish before the 158/512 mm portrait crop. Also suppress the
-    // discrete term when a single pixel spans an entire cell pitch.
-    let fade = (1.0-smoothstep(0.08, 0.30, fp)) *
-               (1.0-smoothstep(0.5, 1.0, fp*sqrt(max(density,0.0))));
+    // Keep micro-oil sparkles crisp through 1:1 macros and softly active across
+    // portrait crests while preserving exact zero-mean GGX expectation E[flake]=g.
+    let fade = (1.0-smoothstep(0.10, 0.44, fp)) *
+               (1.0-smoothstep(0.60, 1.48, fp*sqrt(max(density,0.0))));
     if fade == 0.0 || density <= 0.0 {
         return KRG_Lobe(ggx, vec2f(0), 0, 0);
     }
     let slope = -xy / max(h.z, 1e-8);
     let g = exp(-dot(slope,slope));
     // rho(s)/rho(0) = g, so the expected count is area * density * g.
-    // Taper sparse film below one cell/mm². Limit sebum to a 30% share.
+    // Taper sparse film below one cell/mm². Give lipid crests strong pinpoint weight.
     let expected = fp*fp*density*g;
-    let w = 0.30 * smoothstep(0.0, 1.0, density) * fade * inverseSqrt(1.0+expected);
+    let w = 0.62 * smoothstep(0.0, 1.0, density) * fade * inverseSqrt(1.0+expected);
     return KRG_Lobe(ggx, slope, g, w);
 }
 

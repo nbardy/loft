@@ -28,7 +28,12 @@ fn ur_glow(src: texture_2d<f32>, uv: vec2f, step_uv: vec2f) -> vec3f {
     let halo = ur_glow(Bloom,uv,vec2f(0,.0028));
     let falloff = plens_vignette((uv-.5)*vec2f(1.23,1.85)+.5,2.8);
     let scene = pcam_mix_bloom(color,halo)*falloff;
-    let srgb = pcam_tonemap_srgb(scene*array<f32,3>(1.12,1.29,1.16)[ur_light()]);
+    // Gentle photographic film toe (~1.33x max) preserves deep 35mm black anchors
+    // and Amon Hen sunlit drama while keeping shadow-cheek hide detail readable.
+    let exposed = scene*array<f32,3>(1.08,1.18,1.18)[ur_light()];
+    let lum = dot(exposed,PCAM_LUMA);
+    let gain = pow(clamp(.11/max(lum,.006),1.,18.),.10);
+    let srgb = pcam_tonemap_srgb(exposed*gain);
     let c = pcam_film_grain(srgb,vec2u(px.xy),size.y,897u,.71);
     return vec4f(select(pow((c+.055)/1.055,vec3f(2.4)),c/12.92,c<=vec3f(.04045)),1);
 }

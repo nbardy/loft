@@ -40,10 +40,10 @@ fn hm_lock(style: u32, id: u32, seed: vec3f) -> HM_Lock {
             else if id>=72u { g.kind=HM_TEMPLE; g.index=id-72u; g.lanes=4u; }
         }
         case 4u: {
-            g.lanes=30u;
+            g.lanes=28u;
             if id>=114u { g.kind=HM_BUN; g.index=id-114u; g.lanes=15u; }
             else if id>=102u { g.kind=HM_NAPE; g.index=id-102u; g.lanes=12u; }
-            else if id>=90u { g.kind=HM_TEMPLE; g.index=id-90u; g.lanes=6u; }
+            else if id>=84u { g.kind=HM_TEMPLE; g.index=id-84u; g.lanes=9u; }
         }
         default: {
             g.lanes=32u;
@@ -60,10 +60,29 @@ fn hm_lane(g: HM_Lock) -> f32 {
     return 2.*(f32(g.index%g.lanes)+.24+.52*g.noise.y)/f32(g.lanes)-1.;
 }
 fn hm_envelope(g: HM_Lock, t: f32) -> f32 {
-    // Keep enough width late in the fall for separate bundles to end at
-    // different heights. Only the last ring must collapse geometrically.
-    let tip = (1.-.64*smoothstep(.58+.16*g.noise.y,.96,t))*(1.-smoothstep(.90,1.,t));
-    return (.23+.77*smoothstep(0.,.17,t))*tip*(.92+.08*sin(g.phase+12.*t));
+    // Distinct envelopes per hair family: rounded coil clusters, gradual jaw
+    // emergence, feathered Elder temple wisps, broad continuous drape waves,
+    // and wide overlapping crown roots with asymmetric late separation.
+    let ripple = .92+.08*sin(g.phase+12.*t);
+    let close = 1.-smoothstep(.90,1.,t);
+    if g.kind==HM_COIL {
+        let tip = (1.-.62*smoothstep(.50+.24*g.noise.y,.94,t))*close;
+        return (.26+.74*smoothstep(0.,.22,t))*tip*ripple;
+    }
+    if g.kind==HM_JAW {
+        let tip = (1.-.72*smoothstep(.54+.18*g.noise.y,.95,t))*close;
+        return (.14+.86*smoothstep(0.,.26,t))*tip*ripple;
+    }
+    if g.kind==HM_TEMPLE && g.style==4u {
+        let tip = (1.-.58*smoothstep(.44+.20*g.noise.y,.96,t))*close;
+        return (.28+.72*smoothstep(0.,.22,t))*tip*ripple;
+    }
+    if g.kind==HM_DRAPE {
+        let tip = (1.-.56*smoothstep(.64+.16*g.noise.y,.97,t))*close;
+        return (.32+.68*smoothstep(0.,.16,t))*tip*ripple;
+    }
+    let tip = (1.-.64*smoothstep(.58+.16*g.noise.y,.96,t))*close;
+    return (.32+.68*smoothstep(0.,.15,t))*tip*ripple;
 }
 
 // A rounded contact over a few millimetres prevents a kink at the
@@ -127,7 +146,7 @@ fn hm_temple(g: HM_Lock, t: f32) -> HM_Point {
     let az = 1.30-.13*u+t*length_scale*(.93+.29*g.noise.z+.18*u);
     let y0 = -.13+.38*u+.025*sin(g.phase);
     let wave = sin(g.phase*.46+4.6*t+3.*u);
-    let break_up = select(.033,.061,g.style==4u)*wave;
+    let break_up = select(.033,.035,g.style==4u)*wave;
     let y = mix(y0,crest+.34*u+break_up,smoothstep(0.,.255,t))
           - (.39+.18*g.noise.y)*smoothstep(.44+.11*u,1.,t);
     let d = normalize(vec3f(side*sin(az),y,cos(az)));
@@ -135,7 +154,7 @@ fn hm_temple(g: HM_Lock, t: f32) -> HM_Point {
     let lift = mix(-8.5,1.+1.9*u+1.15*wave,smoothstep(0.,.23,t));
     var width = 4.2+18./f32(g.lanes)+.85*wave;
     if g.style==3u { width*=1.27; }
-    if g.style==4u { width*=.60+.45*g.noise.z; }
+    if g.style==4u { width*=.72+.30*g.noise.z; }
     return HM_Point(vec3f(lift,0,0),d,vec2f(width,1.65+.91*u)*hm_envelope(g,t),
                     .23*wave+.16*side*t);
 }
@@ -146,14 +165,14 @@ fn hm_tendril(g: HM_Lock, t: f32) -> HM_Point {
     let short_side = side>0.;
     let a = g.phase*.44+side*.83+t*(select(6.4,9.2,short_side)+3.4*g.noise.y);
     // The first third is carried by the crown and the release arc.
-    let y = mix(321.+12.*i,135.+24.*i+29.*g.noise.z+10.*side,saturate(1.5*t-.5));
+    let y = mix(321.+12.*i,132.+28.*i+34.*g.noise.z+12.*side,saturate(1.5*t-.5));
     let roll = 1.-smoothstep(112.,207.,y);
     // The temple wisp stays anterior to the pinna, then rolls forward
     // onto the clavicle instead of disappearing through the shoulder.
     let temple = smoothstep(224.,258.,y);
-    let x = 72.+1.35*i-3.2*temple+select(4.6,2.7,short_side)*sin(a)+9.*roll;
-    let z = 63.+18.*temple-3.4*i+6.*cos(a)+14.*roll;
-    let width = mix(select(3.85,2.45,short_side),.66,i*.5)*(.83+.17*sin(4.*t+g.phase));
+    let x = 64.5+1.10*i-3.5*temple+select(3.0,1.8,short_side)*sin(a)+8.*roll;
+    let z = 54.+14.*temple-3.0*i+4.4*cos(a)+12.*roll;
+    let width = mix(select(2.05,1.55,short_side),.48,i*.5)*(.83+.17*sin(4.*t+g.phase));
     return HM_Point(vec3f(side*x,y,z),normalize(vec3f(side,.06,.55)),
         width*vec2f(1,.39)*hm_envelope(g,t),.92*sin(a*.56)+.48*t);
 }
@@ -163,7 +182,7 @@ fn hm_tendril(g: HM_Lock, t: f32) -> HM_Point {
 // The widow's peak is shallow on the cropped style, deeper on the elf.
 fn hm_hairline(az: f32, style: u32) -> f32 {
     let a = abs(az);
-    let mid = array<f32,5>(.51,.53,.48,.52,.55)[style];
+    let mid = array<f32,5>(.51,.53,.45,.52,.55)[style];
     let arch = array<f32,5>(.091,.042,.105,.046,.072)[style];
     let front = mid+arch*smoothstep(.015,.55,a)-.105*smoothstep(.57,1.01,a);
     let side = select(-.17,-.045,style==1u);
@@ -190,9 +209,9 @@ fn hm_crown(g: HM_Lock, t: f32) -> HM_Point {
     let row = f32(g.index/g.lanes);
     let rows = select(3.,6.,coil);
     // Equal angles leave up to 35 mm between roots on the steep temple.
-    // Halve the first-row jitter, pack the corners and relax over the crown.
+    // Keep central coil spacing completely packed so s1 has zero midline opening.
     let lane = hm_lane(g)-select(0.,.52*(g.noise.y-.5)/f32(g.lanes),row==0.);
-    let entry_lane = lane+.16*sin(HM_PI*lane);
+    let entry_lane = lane+select(.16,0.,coil)*sin(HM_PI*lane);
     let side = sign(lane);
     let phase = 7.*lane+row*.91+g.phase*.34;
     let gathered = g.style>=3u;
@@ -203,10 +222,10 @@ fn hm_crown(g: HM_Lock, t: f32) -> HM_Point {
     // The last coil course runs out of skull in as little as 10 mm.
     // Reduce the orbit there so a tip cannot reverse along its own axis.
     let rear = select(0.,smoothstep(.72,.88,start),coil);
-    let part = array<f32,5>(-.19,0.,-.047,0.,-.10)[g.style];
+    let part = array<f32,5>(-.19,0.,-.047,0.,-.06)[g.style];
     let seam = part+.011*sin(18.*s)+.007*sin(35.*s+1.);
     let u = mix(entry_lane+(1.-abs(entry_lane))*seam,lane,smoothstep(.04,.56,s));
-    let swing = array<f32,5>(.064,.017,.052,.081,.046)[g.style]*sin(6.3*t+phase)*sin(HM_PI*t);
+    let swing = array<f32,5>(.064,.012,.052,.081,.046)[g.style]*sin(6.3*t+phase)*sin(HM_PI*t);
     // The fair forelock crosses the part in a lifted wave. Keep the
     // temporal anchors fixed as the longer centre locks sweep across.
     let forelock = 1.-smoothstep(.04,.82,abs(lane+.16));
@@ -215,57 +234,60 @@ fn hm_crown(g: HM_Lock, t: f32) -> HM_Point {
     let phi = (u+swing*smoothstep(0.,.16,s)*(1.-.90*rear)+.24*quiff+silvan)*1.57;
     var d = hm_skull_arc(s,phi);
     let temple = smoothstep(.44,.96,abs(u));
+    let coil_fade = select(0.,smoothstep(.54,.92,abs(u)),coil);
     if s<.29 {
         // Evaluate the hairline once at the root longitude. Following
         // its steep temporal slope as the guide advances creates hooks.
         let seam0 = part+.007*sin(1.);
         let entry = hm_skull_arc(0.,(entry_lane+(1.-abs(entry_lane))*seam0)*1.57);
         let az = atan2(entry.x,entry.z);
-        let y = hm_hairline(az,g.style)+.035*(g.noise.z-.5);
+        let stagger = select(.035,.046,g.style==0u);
+        let y = hm_hairline(az,g.style)+stagger*(g.noise.z-.5);
         let r = sqrt(1.-y*y);
         let fit = vec3f(r*sin(az),y,r*cos(az));
         d+=(fit-entry)*(1.-smoothstep(0.,.29,s));
     }
-    // Skim above the ear, leaving the swept-back point visible in profile.
-    d.y += temple*select(.055,-.104,coil)*smoothstep(.035,.17,s)*(1.-smoothstep(.26,.50,s));
+    // Skim above the ear without dropping isolated s1 coils onto the temple fade.
+    d.y += temple*select(.055,-.022,coil)*smoothstep(.035,.17,s)*(1.-smoothstep(.26,.50,s));
     let gather = select(0.,smoothstep(.53,.89,s),gathered);
     let pin = vec3f(.14*lane,select(-.16,.11,g.style==3u)+.065*cos(3.*lane),-1);
     d = normalize(mix(d,pin,gather));
-    // About 9–12 radians of turn over 36 intervals. The parent swells
-    // and bends with the orbit, without twisting a flat ribbon into hooks.
+    // Plush continuous 4C Afro crown for s1: tiny orbit prevents worm-pipe trenches
+    // while broad overlapping pads taper smoothly into the 3D temple fade.
+    let coil_front = select(0.,1.,coil && row==0.);
+    let coil_cluster = select(1.,.90+.18*sin(f32(g.index/3u)*2.3+row*1.7+.5*g.noise.z),coil);
     let curl = g.phase+t*(8.6+3.4*g.noise.y)+.29*sin(6.*t+phase);
     if coil {
-        // The cluster winds around a shared curved axis. Its transported
-        // elliptical section rotates above a staggered lower course.
         let theta = .58+3.09*s;
         let lateral = hm_unit(cross(d,vec3f(0,cos(theta),-sin(theta))),vec3f(1,0,0));
-        // Zero lateral velocity at both ends keeps the orbit from
-        // reversing a short section as it leaves the temporal hollow.
         let orbit = sin(HM_PI*t);
-        d=normalize(d+(.016+.012*g.noise.x)*lateral*cos(curl)*orbit*orbit*(1.-.85*rear)*(1.-.52*temple));
+        let front_soft = mix(1.,.55,coil_front);
+        d=normalize(d+(.005+.003*g.noise.x)*front_soft*lateral*cos(curl)*orbit*orbit*(1.-.85*rear)*(1.-.75*coil_fade));
     }
-    var broad = array<f32,5>(10.2,6.1+1.3*g.noise.z,11.3+2.5*forelock,12.8,4.8+3.7*g.noise.z)[g.style];
-    if g.style==4u && (row==0. || temple>.45) && g.noise.x<.46 {
-        broad*=.60+.15*g.noise.y;
+    var broad = array<f32,5>(10.2,10.2+1.8*g.noise.z,14.2+2.8*forelock,12.8,8.8+2.4*g.noise.z)[g.style];
+    if coil {
+        broad*=coil_cluster*(1.-.42*coil_fade);
     }
+    if g.style==0u && row==0. { broad*=.80+.40*g.noise.y; }
     if g.style==3u { broad*=1.+.14*temple; }
-    let height = array<f32,5>(5.3,5.1,4.9,6.1,3.25)[g.style];
+    let height_base = array<f32,5>(5.3,mix(5.8,4.2,coil_front)*(1.-.65*coil_fade),5.6,6.1,3.5)[g.style];
+    let height = height_base*coil_cluster;
     let wave = .5+.5*sin(7.*t+phase);
-    let loft = array<f32,5>(6.8,7.,3.9,6.3,3.1)[g.style];
-    let bulge = select(0.,(1.6+1.7*g.noise.z)*sin(curl)*(1.-.66*temple),coil);
-    let roll = select(0.,(1.-temple)*(2.1+1.8*g.noise.x)*sin(7.*lane+6.*s+.42*phase)*sin(HM_PI*t),g.style==4u);
-    let rise = (1.-temple*.66)*(loft*(.42+.80*wave)+height*.63+bulge+5.5*quiff+roll);
-    // Side coils compress into the fade. A looser bridge above the temple
-    // keeps the vertex clusters from reading as a row of identical beads.
-    let fade = select(1.,1.-.12*temple,coil);
+    let loft = array<f32,5>(6.8,mix(7.2,5.0,coil_front)*(1.-.72*coil_fade),6.6,6.3,3.8)[g.style]*coil_cluster;
+    let bulge = select(0.,(1.2+1.1*g.noise.z)*mix(1.,.52,coil_front)*sin(curl)*(1.-.82*coil_fade),coil);
+    let elder_lift = select(0.,3.6*smoothstep(-.12,.36,lane)*(1.-smoothstep(.58,.94,lane))*sin(HM_PI*saturate(s/.75)),g.style==4u);
+    let roll = select(0.,(1.-temple)*(1.9+1.5*g.noise.x)*sin(7.*lane+6.*s+.42*phase)*sin(HM_PI*t),g.style==4u);
+    let rise = (1.-temple*.66)*(loft*(.42+.80*wave)+height*.63+bulge+5.5*quiff+roll+elder_lift);
+    // Side coils taper smoothly into the temple skin-fade (zero floating caterpillars).
+    let fade = select(1.,1.-.55*coil_fade,coil);
     let taper = hm_envelope(g,t)*mix(1.,.42,gather)*fade;
     let radii = vec2f(broad,height*(.78+.33*g.noise.y))*taper;
-    // Let the first course slide along the scalp before it rises. A
-    // near-normal departure exposes the circular end of a lock in profile.
-    let entry_time = select(.18+.15*g.noise.x,.18,coil);
+    // Stagger first-course emergence on Fair hairline & coils for irregular clusters.
+    let entry_time = select(.14+.26*g.noise.x,.16+.14*g.noise.x,coil);
     let emergence = select(.17+.22*rear,entry_time,row==0.);
     let standing = mix(rise,5.3-2.3*temple,.85*rear);
     var lift = mix(-1.6,standing,smoothstep(0.,emergence,t))*(1.-.43*smoothstep(.72,1.,t));
+    if coil { lift -= 4.5*coil_fade*smoothstep(.12,.60,t); }
     if row==0. && t<emergence {
         // The convex supports bridge the temporal hollows and the cleft
         // above the orc's brow. Sink only the entry into the fitted skin.
@@ -274,7 +296,7 @@ fn hm_crown(g: HM_Lock, t: f32) -> HM_Point {
         let cleft = select(0.,4.5*(1.-smoothstep(.09,.26,abs(u))),g.style==3u);
         lift-=(depth*smoothstep(.71,.88,abs(u))*(1.-ear)+cleft)*(1.-smoothstep(0.,emergence,t));
     }
-    let twist = select(.29*sin(5.8*t+phase)+.17*side*t,.42*curl,coil);
+    let twist = select(.29*sin(5.8*t+phase)+.17*side*t,mix(.42,.26,coil_front)*curl,coil);
     // x encodes stand-off until the caller intersects the fitted skull.
     return HM_Point(vec3f(lift,0,0),d,radii,twist);
 }
@@ -321,7 +343,7 @@ fn hm_jaw_target(g: HM_Lock) -> vec2f {
     let side = smoothstep(.12,1.,abs(lane));
     switch g.style {
         case 3u: {
-            return vec2f(1.23*lane+.068*(row-.5),205.+row*7.+side*14.+5.*g.noise.y);
+            return vec2f(1.23*lane+.068*(row-.5),199.+row*11.+side*15.+8.*g.noise.y);
         }
         // Single overlapping course under the chin. Cheeks carry just
         // the fitted, short beard and stubble families.
@@ -345,7 +367,7 @@ fn hm_jaw(g: HM_Lock, t: f32) -> HM_Point {
     let yaw = atan2(n.x,n.z);
     let flow = -sign(lane)*hm_beard_flow(yaw,g.root.y);
     let wave = sin(g.phase+t*7.);
-    let open = smoothstep(.0,.34,t);
+    let open = smoothstep(.0,select(.34,.52,g.style==3u),t);
     var fall: f32;
     var lift: f32;
     var across: f32;
@@ -353,34 +375,36 @@ fn hm_jaw(g: HM_Lock, t: f32) -> HM_Point {
     var r: vec2f;
     switch g.style {
         case 3u: {
-            // Three adjacent roots in each of two courses converge on
-            // each fork. The six axes have unequal drops and splay angles.
+            // Three adjacent roots in each of two courses converge on each of
+            // six distinctly separated forks with organic feathered cheek emergence.
             let column = g.index%g.lanes;
             let fork = column/3u;
             let branch = f32(column%3u)-1.;
             let layer = f32(g.index/g.lanes);
-            let reach = array<f32,6>(33.,49.,68.,62.,53.,37.)[fork];
-            let splay = array<f32,6>(12.,4.,-8.,11.,-6.,-13.)[fork];
-            let turn = f32(fork)*2.4+5.6*t+.35*layer;
+            let reach = array<f32,6>(29.,47.,76.,59.,43.,31.)[fork];
+            let splay = array<f32,6>(15.,6.,-13.,16.,-9.,-17.)[fork];
+            let turn = f32(fork)*2.4+5.2*t+.35*layer;
             fall = t*(reach+10.*(g.noise.z-.5)-4.*layer);
-            // Broad flattened roots lap across the jaw. Keep both
-            // courses in contact until the six free ends diverge.
-            let split = smoothstep(.45,.93,t);
-            across = mix(flow*3.*t,splay-7.5*branch+2.7*sin(turn),split);
-            across += branch*(2.+4.*g.noise.y)*smoothstep(.56,1.,t);
-            lift = (5.4+6.2*chin+3.2*layer+2.6*cos(turn))*(.5+.5*split);
+            // Diverge earlier so at least 4-6 distinct forks separate cleanly
+            // while carrying a coherent mid-fork bend before terminal splay.
+            let split = smoothstep(.26,.78,t);
+            let mid_bend = 3.2*sin(f32(fork)*2.1+3.6*t)*smoothstep(.15,.65,t);
+            across = mix(flow*2.6*t,splay-7.2*branch+mid_bend+2.2*sin(turn),split);
+            across += branch*(2.6+4.6*g.noise.y)*smoothstep(.60,1.,t);
+            lift = (4.2+5.2*chin+2.6*layer+2.2*cos(turn))*(.38+.62*split);
             twist = .16*sin(turn)+split*(1.45+.38*branch)*sign(lane);
-            r = mix(vec2f(11.4,3.35),vec2f(8.5,4.6),smoothstep(.35,.72,t))*(.89+.12*chin+.12*g.noise.y);
+            r = mix(vec2f(5.4,2.0),vec2f(6.8,3.9),smoothstep(.22,.68,t))*(.88+.12*chin+.12*g.noise.y);
         }
         default: {
-            fall = t*(8.+6.*chin+5.*g.noise.y);
-            across = fall*flow*.46+open*(.62*wave+.89*chin*sin(6.*lane));
-            lift = 1.35+1.67*chin+.65*wave;
+            fall = t*(5.+4.*chin+3.*g.noise.y);
+            across = fall*flow*.46+open*(.45*wave+.65*chin*sin(6.*lane));
+            lift = .45+.55*chin+.25*wave;
             twist = .13*wave+.27*t*sign(lane);
-            r = vec2f(3.2,1.45)*(.74+.23*chin+.14*g.noise.x);
+            r = vec2f(.95,.38)*(.74+.23*chin+.14*g.noise.x);
         }
     }
-    let p = g.root+vec3f(0,-fall,0)+n*mix(-1.35,lift,open)+u*across;
+    let root_bury = select(-1.35,-2.4,g.style==3u);
+    let p = g.root+vec3f(0,-fall,0)+n*mix(root_bury,lift,open)+u*across;
     return HM_Point(p,n,r*hm_envelope(g,t),twist);
 }
 fn hm_path(g: HM_Lock, t: f32) -> HM_Point {
@@ -407,15 +431,22 @@ fn hm_child(g: HM_Lock, m: HM_Section, outward: vec3f, t: f32, end: f32) -> HM_S
     let taper = 1.-smoothstep(end-.19,end,t);
     let start = smoothstep(0.,.16,t);
     if g.kind==HM_COIL {
-        // A lower, staggered cluster fills the trough between two turns.
-        // Use the scalp frame here: rotating the offset with the parent
-        // opens the same long skin channel on every half-turn.
+        // Uniformly bridge every inter-lane trough with a spongy staggered coil
+        // puff (never alternating sign, which ripped open a midline scalp canyon).
         let axis = cross(m.u,m.v);
         let u = hm_unit(cross(outward,axis),m.u);
         let v = cross(axis,u);
-        let roll = sin(g.phase+9.*t);
-        let p = m.p+start*(u*m.ab.x*(1.15+.13*roll)-v*(m.ab.y*.43));
-        return HM_Section(p,u,v,m.ab*vec2f(1.07,.65+.12*roll)*taper);
+        let roll = sin(g.phase+11.*t);
+        let p = m.p+start*(u*m.ab.x*(.54+.10*roll)+v*(m.ab.y*(.24+.22*roll)));
+        return HM_Section(p,u,v,m.ab*vec2f(.86,.68+.14*roll)*taper);
+    }
+    if g.style==4u && g.kind==HM_TEMPLE {
+        // Lower thin overlapping under-layer bridges bare flesh gaps between
+        // Elder temple locks instead of splitting into parallel cables.
+        let side = select(-1.,1.,g.noise.z>.5);
+        let p = m.p+start*(side*m.ab.x*.74*m.u - m.ab.y*.30*m.v);
+        let scale = (.64+.18*g.noise.y)*taper;
+        return HM_Section(p,m.u,m.v,m.ab*vec2f(scale,scale*.68));
     }
     // Integrated ribs, separate locks, then thin early escapes. Child
     // centre lines diverge before their own tapered end, never at the root.
@@ -473,16 +504,18 @@ fn hm_fibers(n: vec3f, t: vec3f, coord: vec2f, seed: u32, mm: f32, circumference
     // only the surface normal leaves a continuous white hoop at T.H=0.
     let drift = sin(7.4*s+turn*2.+5.*groove);
     let tilt = .11*groove+.14*ridges;
-    let ripple = select(.021,.115,coil)*sin(15.*s+turn*2.);
+    let ripple = select(.021,.24,coil)*sin(select(15.,27.,coil)*s+turn*select(2.,3.,coil));
     let bend = .081*flock+.052*streak+.031*hair+.073*drift*keep.x;
     let axis = normalize(t+cross_t*(.066*ridges+ripple)+n*bend);
     let normal = normalize(n+tilt*cross_t-bend*axis);
     let trench = 1.-smoothstep(-.89,-.08,groove+.24*flock);
-    let cavity = 1.-select(.43,.31,coil)*trench;
+    let cavity = 1.-select(.43,.24,coil)*trench;
     let tone = clamp(1.+.19*groove+.53*ridges,.32,1.78);
     // Long glints break at different distances on adjacent bundles.
-    // Modulation is periodic around the section and fixed to the groom.
-    let breakup = hm_flute(1.31*s+.031*wave+.051*flock,5u,seed+4u);
+    // On 4C coils triple micro-kink breakup so crown reads as plush matte wool.
+    let breakup_f = select(1.31,3.80,coil);
+    let breakup = hm_flute(breakup_f*s+select(.031,.065,coil)*wave+select(.051,.095,coil)*flock,
+                           select(5u,9u,coil),seed+4u);
     let flash = clamp(.78+.78*ridges+.21*flock,.07,1.72)*(.80+.42*breakup);
     // The fringe remains phase-locked to the lit flutes. The broad
     // component survives where the sub-mm streaks have filtered out.
@@ -492,19 +525,21 @@ fn hm_fibers(n: vec3f, t: vec3f, coord: vec2f, seed: u32, mm: f32, circumference
 
 // Shift the cuticle reflection and the broader pigmented internal return
 // in opposite directions along the local tangent (Kajiya–Kay R / TRT).
-fn hm_bands(h: HM_Fibers, v: vec3f, l: vec3f, tint: vec3f, rough: f32, silver: bool) -> vec3f {
+fn hm_bands(h: HM_Fibers, v: vec3f, l: vec3f, tint: vec3f, rough: f32, silver: bool, coil: bool) -> vec3f {
     let half_dir = hm_unit(l+v,l);
     let d = dot(h.tangent,half_dir);
     // Project cuticle tilt into the half-vector plane. A constant shift
     // across the whole circumference produces a painted hoop on a tube.
     let nh = dot(h.normal,half_dir);
     let offset = vec2f(d)+vec2f(.080,-.168)*nh;
-    let rates = vec2f(select(165.,92.,silver),42.)/rough;
+    let rates = vec2f(select(select(165.,58.,coil),68.,silver),42.)/rough;
     let spread = 1.+2.*rates*h.variance;
     let lobes = exp(-offset*offset*rates/spread)*inverseSqrt(spread);
     let exposure = smoothstep(-.36,.74,dot(h.normal,l));
     let sheen = .11+.89*saturate(nh);
-    let reflection = vec3f(1.,.965,.91)*(.085*lobes.x*h.glint*select(1.,.65,silver));
-    let internal = sqrt(max(tint,vec3f(0)))*(.165*lobes.y*mix(.58,1.,h.glint));
+    let refl_mul = select(select(1.,.24,coil),.45,silver);
+    let int_mul = select(1.,.72,coil);
+    let reflection = vec3f(1.,.965,.91)*(.085*lobes.x*h.glint*refl_mul);
+    let internal = sqrt(max(tint,vec3f(0)))*(.165*lobes.y*mix(.58,1.,h.glint)*int_mul);
     return exposure*(tint*.71+(reflection+internal)*sheen);
 }

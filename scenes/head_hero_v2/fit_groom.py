@@ -13,11 +13,11 @@ import numpy as np
 # Family tags and counts from dual_groom_v2.wgsl, in dispatch order.
 BABY, BEARD, LIP, STUBBLE, BROW, FADE, VELLUS = 1, 2, 3, 4, 5, 7, 8
 RECIPES = (
-    ((BABY, 1650), (BEARD, 3200), (LIP, 1850), (STUBBLE, 1900), (BROW, 1800)),
-    ((FADE, 1700), (BABY, 650), (BEARD, 2850), (LIP, 1250), (STUBBLE, 1500), (BROW, 1050)),
-    ((BABY, 1450), (BROW, 1400)),
-    ((FADE, 1450), (BROW, 1900), (BEARD, 2700), (BABY, 570)),
-    ((BABY, 1400), (BROW, 1150)),
+    ((BABY, 1750), (BEARD, 4800), (LIP, 1500), (STUBBLE, 2500), (BROW, 1700)),
+    ((FADE, 2650), (BABY, 950), (BEARD, 2250), (LIP, 1050), (STUBBLE, 1150), (BROW, 950)),
+    ((BABY, 2600), (BROW, 2200)),
+    ((FADE, 1450), (BROW, 1900), (BEARD, 4000), (STUBBLE, 1800), (BABY, 570)),
+    ((BABY, 3400), (BROW, 1850)),
 )
 
 
@@ -59,7 +59,7 @@ def weights(s, data):
     sy = sy/np.maximum(1e-8, np.hypot(sy, np.hypot(px/78, (pz-24)/96)))
     w, *amp = ((11, 3.6, 1.8, .85), (7.5, 2.1, 1, .5), (11.5, 3.6, 1.9, .85),
                (13, 4.8, 2.4, 1.1), (13.5, 3.2, 1.6, .8))[s]
-    mid = (.51, .53, .48, .52, .55)[s]
+    mid = (.51, .53, .45, .52, .55)[s]
     arch = (.091, .042, .105, .046, .072)[s]
     front = mid+arch*smooth(.015, .55, a)-.105*smooth(.57, 1.01, a)
     front += .015*np.sin(16*az+.7)+.012*np.cos(8*az-.5)
@@ -69,16 +69,19 @@ def weights(s, data):
     nape = side+(-.49-side)*smooth(1.52, 2.47, a)
     hair = 99*(sy-front-(nape-front)*smooth(.91, 1.39, a))+scallop(80*az, *amp)-18*scar
     temple = smooth(.44, .89, x)*smooth(.06, .34, z)
-    edge = smooth(-w, 1, hair)*(1-smooth(0, w, hair))
+    elder_temple = np.where((s == 4) & (temple > .25), 1.75*w, w)
+    edge = smooth(-w, 1, hair)*(1-smooth(0, elder_temple, hair))
     socket = (x-.39)/.19
     bare = ((abs(socket) > 1.2) | (abs(y-.03-.009*socket) > .105)) & (hair < 0) & (y > -1.12)
     u = (x-.38)/.25
     brow = .211-.024*u-.040*u*u+.006*np.sin(33*q+.5)
     width = .043-.025*smooth(.18, 1, u)
     arch = (1-smooth(.007, width, abs(y-brow)))*(1-smooth(.19, .285, abs(x-.38)))
+    f_lo = -.7*w if s == 1 else -.5*w
+    f_hi = (14, 34) if s == 1 else (8, 24)
     result = {
-        BABY: skin*edge*(.32+.68*smooth(-.5, .25, z)+(2.25 if s == 4 else 1.15)*temple),
-        FADE: skin*smooth(-.5*w, .5*w, hair)*(1-smooth(8, 24, hair)),
+        BABY: skin*edge*(.32+.68*smooth(-.5, .25, z)+(2.65 if s == 4 else 1.15)*temple),
+        FADE: skin*smooth(f_lo, .5*w, hair)*(1-smooth(f_hi[0], f_hi[1], hair)),
         BROW: skin*arch*face*(1-scar)*(.72+.27*(np.sin(63*q+14*y)+.51*np.cos(114*q-32*y))),
         VELLUS: live & (bare | (ear > .5)),
     }
@@ -86,27 +89,28 @@ def weights(s, data):
         return result
 
     rise = smooth(.24, .97, x)
-    cheek = -.56+.41*rise-(.055*np.sin(np.pi*rise) if s == 1 else 0.)
+    cheek = (-.56+.41*rise-(.055*np.sin(np.pi*rise) if s == 1 else 0.)
+             + (.105*smooth(.10, .85, x)+.045*(1-smooth(.05, .35, x)) if s == 3 else 0.))
     depth = 110*(cheek-y)
     rear = -.18+.32*smooth(-.92, -.18, y)
     noise = scallop(80*q+55*y, 4.2, 2.1, 1.1)
-    ragged = 0.
-    if s != 3:
-        band = smooth(.29, .48, x)*smooth(.02, .28, z)*(1-smooth(12, 27, abs(depth)))
-        arc = 80*np.arctan2(q, z)
-        noise += band*(scallop(arc+.12*depth, 6.8, 3.3, 1.55)-noise)
-        gaps = .58*np.sin(.29*arc+.22*depth)+.42*np.cos(.47*arc-.35*depth)
-        ragged = band*(.35+.65*smooth(-.65, .68, gaps))
+    band = smooth(.24, .46, x)*smooth(.02, .28, z)*(1-smooth(12, 27, abs(depth)))
+    arc = 80*np.arctan2(q, z)
+    noise += band*(scallop(arc+.12*depth, 6.8, 3.3, 1.55)-noise)
+    gaps = .58*np.sin(.29*arc+.22*depth)+.42*np.cos(.47*arc-.35*depth)
+    ragged = band*(.35+.65*smooth(-.65, .68, gaps))
     jaw = np.minimum(np.minimum(depth, 110*(y+.992)), 79.2*(z-rear))+noise
     margin = np.minimum(lip-1.12, tusk-1) if s == 3 else lip-1.12
     jaw += face*(np.minimum(jaw, 14*margin)-jaw)-18*(smooth(.02, .18, mouth)+scar)
-    width = (18 if s == 1 else 14)+6*ragged
+    width = (18 if s in (1, 3) else 14)+6*ragged
     fade = smooth(3.5*ragged if s == 1 else 0, width, jaw)
     tufts = 1.
     if s == 3:
-        tufts = (.35+.65*smooth(-.3, .4, np.sin(q*21+y*8)+np.cos(y*17)))*(1-smooth(-.9, -.55, y))
+        tufts = (.35+.65*smooth(-.3, .4, np.sin(q*21+y*8)+np.cos(y*17)))*(.34+.66*(1-smooth(-.86, -.28, y)))
+    chin_acc = 1.+1.15*(1-smooth(.16, .58, x))*smooth(-.54, -.82, y) if s == 0 else 1.
+    edge_cut = .42 if s == 3 else .56
     lip_y = y+.12*smooth(.22, .48, x)
-    result[BEARD] = skin*fade*tufts*(1-.56*ragged)
+    result[BEARD] = skin*fade*tufts*chin_acc*(1-edge_cut*ragged)
     result[STUBBLE] = skin*smooth(-.28*width-4*ragged, 0, jaw)*(1-fade)*(1-.68*ragged)
     result[LIP] = (skin*face*(1-smooth(.34, .54, x))*smooth(-.55, -.46, lip_y)
                    *(1-smooth(-.43, -.36, lip_y))*smooth(1.12, 1.36, lip)*(.55+.45*smooth(0, .08, x)))
@@ -130,7 +134,7 @@ def jaw_errors(s, p):
         yaw, height = .43*lane, 206+5*side+5*z
     else:
         row = i//lanes
-        yaw, height = 1.23*lane+.068*(row-.5), 205+row*7+side*14+5*y
+        yaw, height = 1.23*lane+.068*(row-.5), 199+row*11+side*15+8*y
     x, y, z = p.T
     error = (128*(np.arctan2(x, z-34)-yaw[:, None]))**2+(y-height[:, None])**2
     cost = error+.4*np.maximum(0, 78-np.hypot(x, z-34))

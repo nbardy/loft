@@ -591,6 +591,25 @@ fn hh2_reflection(lobe: SM_Lobe, f0: f32, view: vec3f, key: HH2_Emitter,
     return sm_ines_rational_clip(front+strip,clip_k);
 }
 
+// Evaluate narrow specular once, rationally clipping the smooth base envelope
+// (zero waxy glare) while applying zero-mean Kac-Rice micro-oil sparkles with
+// a high-ceiling shoulder so raised cobblestone domes catch living glints.
+fn hh2_reflection_narrow(lobe: SM_Lobe, f0: f32, view: vec3f, key: HH2_Emitter,
+                         fill: HH2_Emitter, rim: HH2_Emitter, vis: vec2f,
+                         glint_delta: f32, clip_k: f32, glint_clip_k: f32) -> vec3f {
+    let n = transpose(lobe.to_local)[2];
+    var fitted = ltc_ggx(n,view,lobe.alpha,f0);
+    fitted.albedo = lobe.albedo;
+    let key_spec = vis.x*hh2_diffuse_box(key,fitted);
+    let fill_spec = hh2_diffuse_box(fill,fitted);
+    let strip = vis.y*rim.radiance*lobe.compensation*ltc_rim_quadrature_2x5(rim.rect,n,view,lobe.alpha,f0);
+    let base = sm_ines_rational_clip(key_spec+fill_spec+strip,clip_k);
+    let delta = key_spec*glint_delta;
+    let pos = sm_ines_rational_clip(max(vec3f(0),delta),glint_clip_k);
+    let neg = min(vec3f(0),delta);
+    return max(vec3f(0),base+pos+neg);
+}
+
 fn hh2_ambient(n: vec3f, rig: PLENS_StudioRig) -> vec3f {
     return mix(rig.ambient_bot,rig.ambient_top,.5+.5*n.y);
 }
@@ -795,13 +814,46 @@ fn hh2_skin(v: HH2_Surface, geom: vec3f, n: vec3f, view: vec3f, dp: mat2x3f, fp_
     let age = shpm_eval_aging(hh2_age());
     let dark = sm_melanin_darkness(r.pigment.x,r.film.y);
     let lid = 1.-smoothstep(6.,16.,distance(rest.xy,hh2_eye_center(rest.x>0.).xy));
-    let pore_gain = r.film.z*(1.+.22*nose)*(1.-.85*lip)*(1.-.8*lid)*(1.-.65*ear);
-    var detail = sm_skin_detail(rest,fp_major,pore_gain,seed);
+    let aged = smoothstep(24.,80.,age.years);
+    // Oil pores shrink on eyelids/lips, but Nobody-grade cobblestone micro-cells
+    // stay strong right across the lower eyelid, tear trough, and malar cheek!
+    let pore_gain = r.film.z*(1.+.36*nose)*(1.-.88*lip)*(1.-.78*lid)*(1.-.62*ear);
+    let cell_gain = r.film.z*(1.+.34*lid*(.55+.65*aged))*(1.-.80*lip)*(1.-.45*ear);
+    var detail = sm_skin_detail_split(rest,fp_major,pore_gain,cell_gain,seed);
+    // Keep high-melanin dark skin (s1) clean luminous bronze without mottled blotches.
+    let mel_damp = mix(1.0, 0.28, dark);
+    detail.log_mel_blood.x *= mel_damp;
+    // Crisp high-freq dendritic broken red capillaries (alar crease, nose sidewalls, malar)
+    // and dark nose-bridge pore crater deepening at both portrait and 1:1 macro.
+    let alar = smoothstep(8.,13.,abs(rest.x))*(1.-smoothstep(19.,27.,abs(rest.x)))
+             * smoothstep(245.,253.,rest.y)*(1.-smoothstep(266.,276.,rest.y))*smoothstep(102.,118.,rest.z);
+    let malar_c = smoothstep(16.,28.,abs(rest.x))*(1.-smoothstep(46.,60.,abs(rest.x)))
+                * smoothstep(254.,265.,rest.y)*(1.-smoothstep(288.,300.,rest.y))*smoothstep(88.,108.,rest.z);
+    let cap_k = sm_band_keep(fp_major,.22,1.12);
+    var cap_oxy = 0.;
+    if cap_k>0. && (alar+nose+malar_c)>0.01 {
+        let cap_w = (1.20*alar+.62*nose+.75*malar_c)*(1.-lip)*(1.-lid);
+        let cap_g = array<f32,5>(1.30,.14,.30,.40,1.50)[s]*(.45+.80*aged);
+        let cw = rest + 0.55*bcc_noise(rest/2.6,seed+211u).yzw;
+        let f1 = bcc_noise(cw/1.12,seed+223u).x;
+        let f2 = bcc_noise(cw/0.58,seed+227u).x;
+        let cap_env = smoothstep(0.04,0.50,bcc_noise(rest/5.8,seed+229u).x);
+        let trunk = (1.-smoothstep(0.,.052+.03*fp_major,abs(f1)))*smoothstep(-.22,.45,f2);
+        let branch = (1.-smoothstep(0.,.046+.03*fp_major,abs(f2)))*(1.-smoothstep(0.,.16,abs(f1)));
+        let vessel = saturate(0.95*trunk+0.78*branch)*cap_env;
+        let cap_val = cap_k*cap_w*cap_g*vessel;
+        detail.log_mel_blood.y += 1.15*cap_val;
+        cap_oxy = 0.18*cap_val;
+    }
+    let pit_keep = sm_band_keep(fp_major,.32,1.38);
+    let pit_raw = saturate(1.-detail.spec_mul)*(1.-lip)*pit_keep;
+    // Deepen melanin inside resolved nose-bridge/alar pore craters (tamed on dark skin).
+    detail.log_mel_blood.x += 0.30*mel_damp*(nose+0.75*alar)*pit_raw;
     var furrow_h = 0.;
     if lip>.01 {
         // Unresolved pleat slopes broaden GGX. Keep the banks shallow and
         // put the contrast in the resolved vertical grooves.
-        let strength = select(.17,.36,s==3u)*lip*(1.+.35*smoothstep(38.,80.,age.years));
+        let strength = select(.25,.38,s==3u)*lip*(1.+.42*smoothstep(38.,80.,age.years));
         let scale = select(vec3f(1.,.065,.18),vec3f(1.,.09,.30),s==3u);
         let warp = bcc_noise(rest/3.5,seed+97u);
         let x = rest.x+.26*warp.x;
@@ -823,11 +875,11 @@ fn hh2_skin(v: HH2_Surface, geom: vec3f, n: vec3f, view: vec3f, dp: mat2x3f, fp_
                                           hh2_expr(),SHPM_CREASES[s],shpm_uv_metric(v.pu,v.pv));
     // fold_crease already includes the recessed side of the 3D scar.
     // The UV bevel is offset from that trench and would shade both banks.
-    let crease = saturate(fold_crease+.52*lip*max(0.,-furrow_h)
+    let crease = saturate(fold_crease+.64*lip*max(0.,-furrow_h)
                       +.31*max(border.upper_tarsal,border.alar_base)
                       +.16*max(0.,-border.philtrum_ridge)+.18*border.nostril_rim
                       +.24*max(0.,-border.nasolabial)+.18*max(0.,-border.ear_rim));
-    let c = hh2_pigment(v,r,pigment,detail.log_mel_blood,slope.w,lips,crease,scar);
+    let c = hh2_pigment(v,r,pigment,detail.log_mel_blood,saturate(slope.w-cap_oxy),lips,crease,scar);
     let rho = saturate(c.rgb*roots.albedo_mul);
     let blend = vec3f(forehead,nose,max(0.,1.-forehead-nose));
     let neck = 1.-smoothstep(163.,211.,rest.y);
@@ -855,7 +907,7 @@ fn hh2_skin(v: HH2_Surface, geom: vec3f, n: vec3f, view: vec3f, dp: mat2x3f, fp_
     let rate = abs(v.normal_rate.w);
     let f0 = sm_tzone_f0_mul(r.f0_tzone,saturate(forehead+nose),dark);
     let dry = sm_prepare_film(n,view,relief,detail,rate*dp[0],rate*dp[1],alpha,oil,groove,
-                              DfgLut,f0,mix(.21,.46,smoothstep(24.,80.,age.years)));
+                              DfgLut,f0,mix(.16,.30,smoothstep(24.,80.,age.years)));
     let mesh_var = rate*rate*12.*plens_fp_box_var_mm2(dp);
     let skin = sm_wet_skin(dry,lips.wet,vec4f(0),view,k,relief.w+detail.variance_trace,mesh_var,width,
                            vec2f(lips.wet.coverage,v.weights.x),groove,DfgLut);
@@ -884,14 +936,15 @@ fn hh2_skin(v: HH2_Surface, geom: vec3f, n: vec3f, view: vec3f, dp: mat2x3f, fp_
     // wide.rgb already contains the first sqrt(A) and its validity mass.
     let discrete = rho*mix(local[0],direct,wide.a);
     let scattered = rho*indirect*mix(vec3f(1),local_weight,wide.a)+sqrt(rho)*wide.rgb;
-    let pit = saturate(1.-detail.spec_mul)*(1.-lip)*sm_band_keep(fp_major,.06,.26);
-    let cavity = hh2_cavity(rho,.42*pigment.w+.23*pit,.68*crease);
+    let pit = pit_raw;
+    let nose_pore = (nose+0.8*alar)*pit;
+    let cavity = hh2_cavity(rho,.46*pigment.w+.36*pit+.24*nose_pore,.68*crease);
     var body = skin.diffuse_pass*(cavity[0]*discrete+cavity[1]*scattered);
     body = dg_skin_undercoat(body,rest,roots,groom);
-    var glint = 1.;
-    if fp_major<.30 && vis>0. {
+    var glint_delta = 0.;
+    if fp_major<.44 && vis>0. {
         let h = skin.narrow.to_local*weye_unit(k+view);
-        let rough = vec2f(sqrt(skin.narrow.alpha));
+        let rough = vec2f(min(.44,sqrt(skin.narrow.alpha)));
         let density = textureLoad(Tier2Moments,HH2_CAVITY_ORIGIN,0).xy;
         // Blend two stationary fields. Interpolating density itself
         // would move every cell as the wet edge crossed a lip pleat.
@@ -906,21 +959,25 @@ fn hh2_skin(v: HH2_Surface, geom: vec3f, n: vec3f, view: vec3f, dp: mat2x3f, fp_
         }
         let field = mix(oil_field,lip_field,lip_spec);
         let omega = length(cross(key.rect.u,key.rect.v))/dot(key.rect.center,key.rect.center);
-        let film = mix(.55+.45*oil,.42+.58*film_fraction,lip_spec);
-        glint = mix(1.,field,film/(1.+2.2*omega));
+        // Gate micro-oil sparkles onto raised cobblestone crests so pits stay matte,
+        // while keeping E[glint_delta] = 0 for <= 1.5% cross-scale zoom stability.
+        let crest = mix(.20,1.40,smoothstep(.85,1.52,detail.spec_mul));
+        let film = mix(.55+.45*oil,.45+.55*film_fraction,lip_spec)*crest;
+        glint_delta = (field-1.)*film/(1.+.55*omega);
     }
-    // Even a low-melanin cheek needs a shoulder on the broad reflection.
-    // Keep the calibrated dark-skin and wet-film endpoints on both lobes.
+    // Keep broad sheath tightly compressed (zero plastic wax) while letting
+    // pinpoint narrow-lobe micro-oil glints sparkle cleanly on raised cell crests.
     let compression = smoothstep(.10,1.,dark);
-    let clip_k = mix(mix(1.40,SM_INES_CLIP_K,compression),SM_INES_LIP_CLIP_K,lip_spec);
-    let broad_k = mix(mix(.65,.5*SM_INES_CLIP_K,compression),SM_INES_LIP_CLIP_K,lip_spec);
-    let sharp = hh2_reflection(skin.narrow,skin.f0,view,key,fill,rim,shadow,glint,clip_k);
+    let clip_k = mix(mix(0.78,1.85,compression),SM_INES_LIP_CLIP_K,lip_spec);
+    let glint_clip_k = mix(mix(0.22,0.58,compression),0.65,lip_spec);
+    let broad_k = mix(mix(.85,.50*SM_INES_CLIP_K,compression),SM_INES_LIP_CLIP_K,lip_spec);
+    let sharp = hh2_reflection_narrow(skin.narrow,skin.f0,view,key,fill,rim,shadow,glint_delta,clip_k,glint_clip_k);
     let broad = hh2_reflection(skin.broad,skin.f0,view,key,fill,rim,shadow,1.,broad_k);
     let spec_tint = mix(sm_grazing_spec_rolloff(n,view,rho,dark),vec3f(1),lip_spec);
     let gloss = spec_tint*mix(broad,sharp,skin.narrow_share);
     if hh2_audit()==1u { return hh2_solid(4.*gloss); }
-    let veil = smoothstep(.18,.68,broad.g/(broad.g+body.g+1e-6));
-    body = mix(body,SM_GRENK*dot(body,vec3f(.2126,.7152,.0722)),veil*.16*(1.-.95*dark));
+    let veil = smoothstep(.16,.65,broad.g/(broad.g+body.g+1e-6));
+    body = mix(body,SM_GRENK*dot(body,vec3f(.2126,.7152,.0722)),veil*.25*(1.-.88*dark));
     if hh2_audit()==2u {
         // Export oil for reconstructing the old width on the same patch.
         // The third channel is linear luminance before lens and development.

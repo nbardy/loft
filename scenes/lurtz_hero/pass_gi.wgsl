@@ -9,18 +9,29 @@
 
 fn ur_backdrop(uv: vec2f) -> vec3f {
     if ur_clay() { return vec3f(.107+.074*(1.-uv.y)); }
-    // Defocused tree trunks and openings in the canopy, behind the shoulder.
-    let axis = vec3f(uv,1.);
-    let trunk = grain3(axis*vec3f(11.,1.4,1.));
-    let leaf = grain3(axis*vec3f(6.,9.,1.)+trunk)+.38*grain3(axis*vec3f(18.,23.,1.));
-    let gap = smoothstep(.47,1.19,leaf+.46*trunk-.42*uv.y);
+    // Layered defocused forest trunks, deep woodland shade and soft bokeh gaps.
+    let p = vec3f(uv,1.);
+    let far_trunk = smoothstep(.34,.72,grain3(p*vec3f(14.,1.1,1.)+vec3f(2.1,0.,0.)));
+    let near_trunk = smoothstep(.42,.78,grain3(p*vec3f(7.5,.85,1.)+vec3f(5.7,1.2,0.)));
+    let canopy = grain3(p*vec3f(5.2,6.8,1.)+.45*far_trunk)+.35*grain3(p*vec3f(13.,17.,1.));
+    let bokeh = smoothstep(.62,1.18,canopy+.32*(1.-near_trunk)-.38*uv.y);
+    let mist = smoothstep(0.,1.,1.-uv.y);
     switch ur_light() {
         case 1u: {
-            let ember = smoothstep(.54,1.,trunk*leaf)*smoothstep(.18,.68,uv.y);
-            return vec3f(.009,.006,.005)+vec3f(.53,.19,.036)*ember;
+            let ember = smoothstep(.58,1.,far_trunk*canopy)*smoothstep(.20,.72,uv.y);
+            return vec3f(.008,.005,.004)+vec3f(.46,.16,.032)*ember;
         }
-        case 2u: { return mix(vec3f(.012,.031,.035),vec3f(.185,.289,.366),gap); }
-        default: { return mix(vec3f(.041,.065,.053),vec3f(.539,.487,.312),gap); }
+        case 2u: {
+            let shade = mix(vec3f(.016,.028,.034),vec3f(.042,.064,.074),far_trunk);
+            let sky_gap = vec3f(.22,.32,.40);
+            return mix(shade,sky_gap,bokeh*(1.-.65*near_trunk));
+        }
+        default: {
+            let bark = mix(vec3f(.032,.042,.034),vec3f(.078,.094,.072),far_trunk*(1.-.5*near_trunk));
+            let foliage = mix(bark,vec3f(.135,.152,.112),.45*mist);
+            let sky_gap = vec3f(.44,.47,.39);
+            return mix(foliage,sky_gap,bokeh*(1.-.58*near_trunk));
+        }
     }
 }
 
@@ -61,6 +72,6 @@ fn ur_backdrop(uv: vec2f) -> vec3f {
         occlusion += block;
         bounce += block*cosine*min(vec3f(1.),textureLoad(Direct,at,0).rgb);
     }
-    let ao = 1.-.67*saturate(occlusion/8.);
+    let ao = 1.-.64*saturate(occlusion/8.);
     return vec4f(over(ao*radiance+rho*bounce/8.,escape),1);
 }

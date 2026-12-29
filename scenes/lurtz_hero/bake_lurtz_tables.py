@@ -90,10 +90,9 @@ def alar_rim(p, exterior, side):
         [0, 4, 9, 12, 14, 15, 18, 23, 26, 28, 31, 33, 35, 38, 42, 45, 48],
         [171, 198, 215, 232, 255, 290, 315, 337, 349, 361, 384, 418, 451, 477, 501, 514, 531]))
     u, v = np.cos(theta), np.sin(theta)
-    # Inverse alar lift at .74 snarl. In pose the long axis tilts .4 mm
-    # laterally per mm of rise about (+/-12.6, 270.1 + .65*side).
-    x = side*(11.54 + 2.4*v + 3.85*u)
-    y = 264.74 + .62*side + 6.74*v + 1.47*v*v + .4*u - .38*u*v
+    # Inverse alar lift at .74 snarl with subtle organic asymmetry across rims.
+    x = side*(11.54 + 2.15*v + (3.85 + .24*side)*u + .38*u*v - .22*v*v)
+    y = 264.74 + .78*side + (6.35 + .27*side)*v + 1.68*v*v + .63*u - .62*u*v
     a, b, c = p[exterior.T]
     d, e = b-a, c-a
     det = d[:, 0]*e[:, 1]-e[:, 0]*d[:, 1]
@@ -159,7 +158,10 @@ def replace_nares(p, quads, flags, driver, mirror):
         rim, outward = alar_rim(p, exterior, side)
         center = rim.mean(0)
         axis = gnm.unit(np.array([-.08*side, .31, -1.]))
-        flare = rim + 1.5*outward
+        u_dir = outward[:, 0] * side
+        v_dir = outward[:, 1]
+        width = 1.95 + .48*u_dir - .32*v_dir
+        flare = rim + width[:, None]*outward
         # Bits 12..15 label the raised crest, rim and wall depth. There
         # is just one enclosing surface in both the clay and beauty draws.
         rings = [(.45*p[seam]+.55*flare, 0), (flare, 1),

@@ -14,8 +14,10 @@ fn ural_roll(p: vec3f, lower: f32, ring: f32, snarl: f32) -> vec3f {
     let crest = ural_bell((ring-2.04)/1.89);
     let bruise = ural_bell((p.x-9.8)/6.2);
     let knot = ural_bell((p.x+13.6)/4.5);
-    let swell = mix(1.22+1.18*knot,1.64+1.23*bruise,lower);
-    let tug = mix(-.87+.54*knot+.037*p.x,1.05+.85*bruise-.65*knot,lower);
+    let swell = mix(2.05+1.55*knot,2.55+1.75*bruise,lower);
+    // Lift the upper roll and drop the lower slightly on snarl so the jagged
+    // dental arch reads clearly behind thick, swollen torn lips.
+    let tug = mix(.35+.58*knot+.042*p.x,.25+.72*bruise-.58*knot,lower);
     let spread = (ring-2.)*mix(-.46,.64,lower);
     let attach = smoothstep(0.,1.,ring)*(1.-smoothstep(4.,6.,ring));
     return attach*end*vec3f(.63*crest*(bruise-knot),spread+(.57+.43*snarl)*tug,
@@ -45,12 +47,13 @@ fn ural_crown(p: vec3f, upper: bool, local: vec2f, height: f32, canine: bool, id
     let broken = smoothstep(.53,.91,rnd(id+1291u));
     let chip = smoothstep(-.43,2.64,local.x*select(-1.,1.,twist>0.)+.31*local.y);
     let wear = select(1.83,1.07,upper)*side;
-    let fang = select(4.21,2.77,upper)+direction*wear+.82*(rnd(id+1301u)-.5);
-    // Crown 9 is the lower central incisor beside the worn canine.
-    let incisor = select(.68+2.5*lean-1.52*broken-(.82+1.62*broken)*chip,
-                          -2.42-1.13*chip,id==9u);
-    let tip = select(incisor,fang-.38*length(local)-.64*chip,canine);
-    let taper = select(.15+.18*rnd(id+817u),.52+.12*height,canine);
+    let fang = select(5.25,3.55,upper)+direction*wear+1.05*(rnd(id+1301u)-.5);
+    // Crown 9 is the lower central incisor beside the worn canine: chipped and
+    // crooked rather than missing down to a black gum notch.
+    let incisor = select(1.88+2.45*lean-1.48*broken-(.78+1.55*broken)*chip,
+                          -.45-.72*chip,id==9u);
+    let tip = select(incisor,fang-.36*length(local)-.62*chip,canine);
+    let taper = select(.12+.14*rnd(id+817u),.35+.10*height,canine);
     let shift = vec2f(1.47*lean,1.83*twist)+select(vec2f(0),vec2f(.94*side,2.43),canine);
     let edge = shift+.38*twist*vec2f(local.y,-local.x)-taper*local;
     // A chip can remove half a short incisor. The lateral smoothstep's
@@ -67,16 +70,18 @@ fn ural_arch(p: vec3f, upper: bool, crown: bool, gape_mm: f32) -> vec3f {
     // A swollen gingival cuff buries the neck on both sides of the bite.
     let swelling = select(1.43*ural_bell((p.x+14.)/4.2),0.,upper);
     let cuff = select(.86,-.95,upper)*(1.+.32*sin(.77*p.x))+swelling;
-    return q+front*select(vec3f(0,cuff,.48+.58*swelling),vec3f(0,0,-1.48),crown);
+    return q+front*select(vec3f(0,cuff,.48+.58*swelling),vec3f(0,0,-.62),crown);
 }
 
-// A thinning liquid bridge between posed wet rims. XYZ is the centre
-// and W is the radius in mm. The second column gives the path tangent.
+// Curved, organically tapered liquid bridge (unused for mid-mouth stick,
+// kept organic for any caller requesting a corner meniscus strand).
 fn ural_filament(a: vec3f, b: vec3f, t: f32) -> mat2x4f {
-    let sag = vec3f(.86,-10.,1.24);
     let u = abs(2.*t-1.);
-    return mat2x4f(vec4f(mix(a,b,t)+sag*t*(1.-t),.09+.23*u*u*u),
-                   vec4f(b-a+sag*(1.-2.*t),0));
+    let sag = vec3f(3.6,-12.,2.8);
+    let wave = vec3f(.38,0.,.29)*sin(6.2831853*t);
+    let center = mix(a,b,t)+sag*t*(1.-t)+wave;
+    let tangent = b-a+sag*(1.-2.*t)+vec3f(.38,0.,.29)*6.2831853*cos(6.2831853*t);
+    return mat2x4f(vec4f(center,.047+.29*u*u*u),vec4f(tangent,0));
 }
 
 // Gaussian cut across a signed field. Filter across the crack normal
@@ -141,42 +146,43 @@ fn ural_lip(uv: vec2f, lower: f32, pixel: mat2x2f, seed: u32) -> UralLip {
     let grain = bcc_noise(vec3f(uv*vec2f(1.62,.71),3.5),mouth_seed+27u);
     let filter_width = max(length(pixel[0]),length(pixel[1]));
     let fine = 1.-smoothstep(.11,.59,filter_width);
-    let corners = smoothstep(13.5,22.,abs(uv.x));
-    let tear = smoothstep(.08,.55,swell.x+.15*grain.x*fine);
-    let pool = smoothstep(2.45,5.6,uv.y+1.45*swell.x+.51*fine*grain.x+2.05*corners);
-    let liquid = pool*mix(.34,.95,lower)*(.63+.37*tear)+corners*(.25+.58*tear);
-    let crack = saturate(split.x)*(1.-.54*pool);
-    let wet = saturate(.036+liquid+.16*tear*crack);
-    let clotted = mix(vec3f(.026,.003,.006),vec3f(.087,.006,.008),tear);
-    let plum = mix(vec3f(.029,.008,.012),vec3f(.043,.015,.022),lower);
-    let pigment = mix(plum,clotted,saturate(.75*corners*tear+.39*pool+.41*crack));
-    let rho = pigment*(.94+.29*swell.x+.18*grain.x*fine)*(1.-.79*crack);
-    // Reflected light breaks across the banks but bridges flooded splits.
-    let slope = (split.yz+vec2f(.112,.049)*fine*grain.yz)*(1.-.88*wet)+.082*swell.yz;
-    let variance = (split.w+.008*(1.-fine*fine))*(1.-wet)*(1.-wet);
-    let alpha = mix(vec2f(.32,.53),vec2f(.086,.29),wet);
-    return UralLip(rho,slope,variance,wet,alpha,mix(.21,1.86,wet)*(1.-.84*crack));
+    let corners = smoothstep(10.5,19.5,abs(uv.x));
+    let tear = smoothstep(.02,.50,swell.x+.18*grain.x*fine);
+    let pool = smoothstep(1.45,4.6,uv.y+1.65*swell.x+.60*fine*grain.x+2.45*corners);
+    let liquid = pool*mix(.52,1.0,lower)*(.60+.40*tear)+corners*(.55+.45*tear);
+    let crack = saturate(split.x*1.15)*(1.-.42*pool);
+    let wet = saturate(.08+liquid+.28*tear*crack);
+    // Dark necrotic bruised brown-charcoal & clotted oxblood lips (no rubbery magenta).
+    let clotted = mix(vec3f(.020,.004,.005),vec3f(.062,.007,.007),tear);
+    let plum = mix(vec3f(.028,.015,.014),vec3f(.042,.020,.019),lower);
+    let pigment = mix(plum,clotted,saturate(.70*corners*tear+.38*pool+.52*crack));
+    let rho = pigment*(.88+.36*swell.x+.24*grain.x*fine)*(1.-.82*crack);
+    // Reflected light breaks sharply across torn lip banks and pools wetly on inner crest.
+    let slope = (split.yz*1.15+vec2f(.145,.065)*fine*grain.yz)*(1.-.80*wet)+.125*swell.yz;
+    let variance = (split.w+.011*(1.-fine*fine))*(1.-wet)*(1.-wet);
+    let alpha = mix(vec2f(.28,.48),vec2f(.052,.19),wet);
+    return UralLip(rho,slope,variance,wet,alpha,mix(.28,3.10,wet)*(1.-.64*crack));
 }
 
-// Gravity drags a narrow thread down from a corner. The last bead gets
-// wider where it stalls in the hollow above the chin. x coverage, yzw
-// rest-space height gradient, for compositing on lip AND adjacent hide.
+// Gravity drags a narrow thread down from a corner. Keep it short, organic,
+// and driven primarily by high-gloss wet specular rather than red paint streaks.
 fn ural_dribble(p: vec3f, dp: mat2x3f) -> vec4f {
     let side = select(-1.,1.,p.x>0.);
     let fall = 231.9-p.y;
-    let reach = select(11.8,29.4,p.x>0.);
-    let fade = smoothstep(-1.,2.2,fall)*(1.-smoothstep(reach-.1,reach+1.7,fall));
-    let bead = ural_bell((fall-reach+.61)/1.48);
-    let phase = vec2f(.41,.95)*fall+side;
-    let center = 19.6-.144*fall+dot(sin(phase),vec2f(.58,.13));
-    let slope = -.144+dot(cos(phase),vec2f(.2378,.1235));
+    let reach = select(8.5,17.5,p.x>0.);
+    let fade = smoothstep(-1.,2.0,fall)*(1.-smoothstep(reach-.1,reach+1.6,fall));
+    let bead = ural_bell((fall-reach+.55)/1.35);
+    let phase = vec2f(.45,1.02)*fall+side;
+    let center = 19.8-.135*fall+dot(sin(phase),vec2f(.62,.15));
+    let slope = -.135+dot(cos(phase),vec2f(.279,.153));
     let d = abs(p.x)-center;
     let normal = vec3f(side,slope,0);
     let span = transpose(dp)*normal;
-    let width = .32+.13*sin(.68*fall)+.64*bead+.85*ural_bell(fall/4.);
+    let width = .24+.10*sin(.68*fall)+.48*bead+.62*ural_bell(fall/3.6);
     let s2 = width*width+dot(span,span)/12.;
-    let cover = fade*width*inverseSqrt(s2)*exp(-.5*d*d/s2);
-    return vec4f(cover,-cover*(.19+.37*bead)*d*normal/s2);
+    let break_n = smoothstep(-.30,.35,bcc_noise(p*.55,953u).x);
+    let cover = fade*(.42+.58*break_n)*width*inverseSqrt(s2)*exp(-.5*d*d/s2);
+    return vec4f(cover,-cover*(.24+.42*bead)*d*normal/s2);
 }
 
 struct UralSurface {
@@ -187,29 +193,38 @@ struct UralSurface {
 }
 
 // Use rest-space stains, but determine light access after the jaw opens.
-// No fixed fill inside the mouth. The light rig supplies all incident RGB.
+// Wet, translucent, tartar-stained enamel anchored in swollen wet crimson gums.
 fn ural_dental(rest: vec3f, p: vec3f, crown: f32, height: f32, fp: f32) -> UralSurface {
-    let stain = grain3(rest*.67);
-    let grit = grain3(rest*vec3f(2.7,.54,1.94));
-    let fissure = smoothstep(.61,.87,grit)*(1.-smoothstep(.14,.51,fp));
-    let socket = 1.-smoothstep(.34,.91,height+.22*(stain-.5));
-    let decay = saturate(.64*socket+.72*(stain-.31)+.43*fissure);
-    let ivory = mix(vec3f(.315,.243,.151),vec3f(.072,.029,.012),decay);
-    let gum = mix(vec3f(.053,.009,.014),vec3f(.151,.036,.039),stain);
+    let stain = grain3(rest*.56);
+    let plaque = .5+.5*bcc_noise(rest*.42,811u).x;
+    let grit = grain3(rest*vec3f(2.4,.62,1.85));
+    let fissure = smoothstep(.66,.90,grit)*(1.-smoothstep(.14,.51,fp));
+    let socket = 1.-smoothstep(.26,.82,height+.24*(stain-.5));
+    let decay = saturate(.72*socket+.46*(stain-.26)+.30*(plaque-.34)+.30*fissure);
+    let tip_warm = smoothstep(.52,1.0,height);
+    let ivory = mix(vec3f(.36,.275,.148),vec3f(.048,.020,.009),decay)
+              * mix(vec3f(1.),vec3f(1.18,1.10,.90),tip_warm);
+    let gum = mix(vec3f(.048,.008,.010),vec3f(.138,.024,.026),stain);
     let enamel = smoothstep(.35,.85,crown);
-    let edge = 1.-smoothstep(12.,31.,abs(p.x));
-    let recess = smoothstep(94.,128.,p.z)*edge*(1.-.68*socket*enamel);
-    let wet = saturate(.45+.54*stain-.36*fissure);
-    return UralSurface(mix(gum,ivory,enamel),recess,mix(.20,.078,enamel)*wet,
-                       mix(.13,.22,enamel)+.09*decay);
+    let edge = 1.-smoothstep(13.,32.,abs(p.x));
+    let recess = smoothstep(88.,120.,p.z)*edge*(1.-.46*socket*enamel);
+    // Glossy saliva film coats both swollen gums and wet curved enamel crowns.
+    let gumline = ural_bell((height-.26)/.18);
+    let wet = saturate(.58+.42*stain-.26*fissure+.45*gumline);
+    let gloss = mix(.48,.38+.22*gumline,enamel)*(.55+.45*wet);
+    let alpha = mix(.072,.105-.032*gumline,enamel)+.055*decay*(1.-.45*gumline);
+    return UralSurface(mix(gum,ivory,enamel),recess,gloss,alpha);
 }
 
 fn ural_lining(rest: vec3f, p: vec3f, tongue: bool) -> UralSurface {
-    let depth = smoothstep(69.,121.,p.z);
+    let depth = smoothstep(58.,118.,p.z);
     let fleck = grain3(rest*vec3f(.56,.71,.44));
-    let pigment = select(vec3f(.064,.009,.014),vec3f(.109,.021,.026),tongue);
-    let rho = mix(vec3f(.003,.0005,.001),pigment*(.69+.55*fleck),depth);
-    return UralSurface(rho,depth*mix(.34,.87,depth),.14*depth*fleck,.126);
+    let papilla = grain3(rest*vec3f(2.2,2.2,1.8));
+    let pigment = select(vec3f(.058,.009,.012),vec3f(.128,.026,.028),tongue);
+    let rho = mix(vec3f(.010,.002,.003),pigment*(.66+.48*fleck+.22*papilla),depth);
+    let access = mix(.22,.94,depth)*select(.72,1.,tongue);
+    let gloss = select(.22,.42,tongue)*(.35+.65*depth)*(.55+.45*fleck);
+    return UralSurface(rho,access,gloss,select(.12,.088,tongue));
 }
 
 // Beam response of wet mucosa and the rougher enamel. Apply visibility

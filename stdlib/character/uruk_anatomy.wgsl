@@ -39,15 +39,14 @@ fn uruk_brow(p: vec3f, x: f32, side: f32, snarl: f32, shape: UrukShape) -> vec3f
     // Suppress deformation at the fitted rim, including the back of the lid.
     let weight = smoothstep(306.8,316.8,p.y);
     let overhang = torus*weight*(1.-.14*side);
-    // Roughly 1.2 mm of medial drop for a 6 mm palpebral fissure.
-    // Raising the outer tail keeps the V even with the jaw relaxed.
-    let cant = mix(-1.61,3.15,smoothstep(17.,47.,x))*root*weight*uruk_bell((x-29.)/41.);
+    // Roughly 1.5 mm of medial drop for a compressed angry V brow even at rest.
+    let cant = mix(-2.65,3.85,smoothstep(15.,46.,x))*root*weight*uruk_bell((x-29.)/41.);
     // Knit the inner shelves together before applying the globe guard.
     let compression = uruk_bell((x-13.)/16.)*uruk_bell((p.y-314.)/10.)
                     *smoothstep(307.,315.,p.y)*(.74+.26*snarl);
     return vec3f(-side*((1.1+1.2*snarl)*overhang+.97*compression),
         cant-(3.35+snarl)*overhang-1.3*compression*(.68+.32*side),
-        shape.brow_mm*overhang + weight*(frown+forehead) + 1.6*compression - shape.socket_mm*pocket);
+        shape.brow_mm*overhang + weight*(frown+forehead) + 2.35*compression - shape.socket_mm*pocket);
 }
 
 fn uruk_nose(p: vec3f, x: f32, snarl: f32, shape: UrukShape) -> vec3f {
@@ -109,7 +108,7 @@ fn uruk_skin_position(p: vec3f, lower: f32, exterior: bool, snarl: f32, shape: U
                     +uruk_cheek(p,x,side,snarl));
     let gonion = uruk_bell((x-65.)/22.)*uruk_bell((p.y-208.)/19.)*smoothstep(5.,55.,p.z);
     let jaw = uruk_bell((p.y-191.)/16.)*smoothstep(70.,105.,p.z);
-    let taper = .119*p.x*uruk_bell((p.y-211.)/49.)*smoothstep(18.,68.,x);
+    let taper = .148*p.x*uruk_bell((p.y-211.)/49.)*smoothstep(18.,68.,x);
     let plane = smoothstep(52.,81.,x)*smoothstep(23.,57.,p.z)*uruk_bell((p.y-274.)/21.);
     q += vec3f(side*(2.6*gonion+.059*x*jaw-4.4*plane)-taper,-2.1*gonion,1.6*jaw);
     let pinch = uruk_bell((x-21.)/7.)*uruk_bell((p.y-232.)/10.)
