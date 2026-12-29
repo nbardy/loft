@@ -70,11 +70,16 @@ def check_cover(source):
     scatter = source("Spindrift", "<u4")
     area = scatter.sum(dtype="i8") / 1048576
     ticks = np.arange(int(np.ceil(opening_tick)) - 36, int(np.ceil(opening_tick)) + 1)
-    load = jet[ticks, ..., 3].astype(float)
+    material = source("AirFrame").reshape(-1, 4)[17]
+    rolling = material[1] > .5
+    load = jet[ticks - int(rolling), ..., 3].astype(float)
     qualified = np.where(load >= .001, load, 0.)
     count = np.count_nonzero(qualified)
-    # Endpoint-indexed 12 Hz records supply the preceding interval.
-    dose = .17 * issue[np.ceil(ticks * .5).astype(int), 0, :, 0].sum(axis=1)
+    # In the moving cover, the fine cloud born over interval k must
+    # use the most recent charge complete at the start of that interval.
+    source_tick = (ticks - 1) // 2 if rolling else (ticks + 1) // 2
+    per_volume = float(material[0]) if rolling else .34
+    dose = .5 * per_volume * issue[source_tick, 0, :, 0].sum(axis=1)
     budget = dose * qualified.sum(axis=(1, 2)) / np.maximum(60., load.sum(axis=(1, 2)))
     # For every temporal stratum, monotonicity bounds the shader's
     # random birth time. Clipped edge samples would violate this check
@@ -126,7 +131,7 @@ def check_cover(source):
         "donor bound": speed * dt / cell <= .187501 and offset.min() >= -4.20001,
         "cover flux per cell": error < 2e-5,
         "cover plus swallowed volume": np.max(abs(deficit - uptake)) < .01,
-        "contact spray area": lower <= area <= upper and area > 0,
+        "contact spray area": lower <= area <= upper and (area > 0 or per_volume == 0),
         "ordered terrain": np.all(np.diff(gx) > 0) and np.all(np.diff(gz) > 0),
         "advancing cover": deep.any() and np.median(slide[deep]) > .015,
         "one entry per draining cell": all(order),

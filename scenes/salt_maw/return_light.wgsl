@@ -89,7 +89,7 @@ fn diffuse_return(@builtin(global_invocation_id) id:vec3u) {
     if AirFrame[11].y>0. {
         // The downward path sees a sunlit bank through the same dust.
         // Use a short diffuse return, attenuated over its vertical gap.
-        let h=max(0.,p.y-bank.x);
+        let h=select(max(0.,p.y-bank.x),gap,AirFrame[17].y>.5);
         let tr=exp(-h*(.185+AirFrame[11].x*density));
         let previous=.29*bank.y*tr*sqrt(local.x);
         bounce+=mix(previous,ground,AirFrame[11].w*(1.-smoothstep(9.,15.,gap)))*AirFrame[11].y;
@@ -107,7 +107,7 @@ fn diffuse_return(@builtin(global_invocation_id) id:vec3u) {
         // At the foot the terrain closes this band. At altitude the
         // ground opposite an open path supplies warm indirect light.
         var aperture=1.;
-        if AirFrame[11].w>0. {aperture=smoothstep(.4,7.,p.y-bank.x);}
+        if AirFrame[11].w>0. {aperture=smoothstep(.4,7.,select(p.y-bank.x,gap,AirFrame[17].y>.5));}
         let side=.5*transport*aperture;
         incident.y+=side*(horizon-local.y);
         bounce+=side*horizon*.137;

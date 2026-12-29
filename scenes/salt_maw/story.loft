@@ -98,6 +98,10 @@ fn moving_cut() -> f { select(0.0,1.0,swept_bite>0.5 && drawdown>0.0 && action>6
 param lift_depth_m: f = 0 in 0..4.2
 fn lift_depth() -> f { select(0.0,max(0.72,lift_depth_m),moving_cut()>0.0 && lift_depth_m>0.0) }
 param drawdown: f = 0 in 0..1
+# The mass fraction of 50 um fines carried off in the first rolling
+# sheet. At 56% solid volume and Qext=2, ppm gives 0.0336 m2/m3.
+param silt_ppm: f = 10.12 in 0..120
+fn contact_silt() -> v4 { [silt_ppm*0.0336,moving_cut(),lift_depth(),0] }
 param dust_scatter: f = 0 in 0..1
 fn dust_controls() -> v4 {
   [plume_roll,pearl,select(0.0,drawdown,action>6.5 && sand>0.0 && roof_depth_m>0.0),dust_scatter]
@@ -1372,10 +1376,10 @@ schedule Main {
   # The first two volumes in HazeField remain available to the surfaces.
   # During diffusion the unwritten fine volume is scratch space. Light it
   # only after reading all the sources into their own world-space grid.
-  table(AirFrame,row: Setting,capacity: 17)
+  table(AirFrame,row: Setting,capacity: 18)
   table(FineDust,row: Concentration,capacity: 3276800)
   pass align_cloud reads [FrameUniform,DustDensity,BurrowSpine,Crossing,Aperture] writes [AirFrame,HazeField] {
-    dispatch("supply.wgsl","supply",1,scarp: "scarp.wgsl",cliff: cliff,dust_controls: dust_controls,drift_amount: drift_amount,fold_wind: fold_wind,veil: veil_fraction,dust_key: dust_key,roof: roof_depth,sheets: sheet_gains,swirl: swirl_amount,helix: helix,thread_shape: thread_shape,stage: stage,flow: dispersion,plume: plume,outer: outer_box,grid: "voxel.wgsl",
+    dispatch("supply.wgsl","supply",1,contact_silt: contact_silt,scarp: "scarp.wgsl",cliff: cliff,dust_controls: dust_controls,drift_amount: drift_amount,fold_wind: fold_wind,veil: veil_fraction,dust_key: dust_key,roof: roof_depth,sheets: sheet_gains,swirl: swirl_amount,helix: helix,thread_shape: thread_shape,stage: stage,flow: dispersion,plume: plume,outer: outer_box,grid: "voxel.wgsl",
       weather: weather,clouds: fog_settings,fray: breakup,current: wind_path,noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
   }
   pass light_spray reads [FrameUniform,DustDensity,LayerLight,Pebbles,AirFrame,SunMap] writes [HazeField] {
@@ -1402,7 +1406,7 @@ schedule Main {
   pass clear_contact reads [FrameUniform] writes [Spindrift] {
     dispatch(spindrift::clear,25600)
   }
-  pass shear_at_lip reads [FrameUniform,AirFrame,Compression,AirIssue,Breach] writes [Spindrift] {
+  pass shear_at_lip reads [FrameUniform,AirFrame,Compression,AirIssue,Breach,Support] writes [Spindrift] {
     dispatch(spindrift::entrain,37)
   }
   pass gather_fines reads [FrameUniform,AirFrame,HazeField,BurrowSpine,BankRoll,AirFeed,Spindrift] writes [FineDust] {

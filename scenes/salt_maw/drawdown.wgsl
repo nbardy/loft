@@ -237,6 +237,7 @@ fn tangent_speed(a:f32,b:f32,c:f32,d:f32,back:u32,fwd:u32)->f32 {
             let depth=max(0.,THICKNESS+old.x);
             var take=min(depth,DT*forward*exposed*aperture*strength);
             var cavity=vec4f(0.);
+            var contact_y=surface;
             if swept {
                 let floor_y=height[m]-THICKNESS;
                 let h0=floor_y+strength*sand_patch_sample(p,f32(t-1u)*(.5*DT),FlightStamp[0]).x;
@@ -249,6 +250,7 @@ fn tangent_speed(a:f32,b:f32,c:f32,d:f32,back:u32,fwd:u32)->f32 {
                 let result=undercut(depth,prior,first,last,strength,lift);
                 take=result.take;
                 cavity=result.roof;
+                contact_y=h1+THICKNESS+motion.x+old.x-take+cavity.y;
                 // load.w is the temporary inner pressure weight. After
                 // its last read into load, reuse the lane for metres of
                 // free-surface removal in precisely this interval.
@@ -293,7 +295,10 @@ fn tangent_speed(a:f32,b:f32,c:f32,d:f32,back:u32,fwd:u32)->f32 {
             let facing=lateral/max(.45,length(lateral));
             let w=contact*contact*(1.-aperture)*saturate(axis.y*1.6)*saturate(depth/MOBILE);
             let rim_load=saturate(load.z/(9.81*MOBILE))*saturate(depth/MOBILE);
-            Compression[j+i]=vec4f(facing,surface,select(w,rim_load,moving_depth>0.));
+            // A compressed bank can vent above a buried mouth. Once the
+            // rim passes, a point inside the lumen no longer emits.
+            let outside=1.-aperture*(1.-smoothstep(-.2,1.2,lead));
+            Compression[j+i]=vec4f(facing,contact_y,select(w,rim_load*outside,moving_depth>0.));
             level[m]=base+cut+cavity.y+motion.x;
             Breach[j+i]=vec4f(cut,0.,0.,old.w+take);
         }
@@ -362,7 +367,9 @@ fn tangent_speed(a:f32,b:f32,c:f32,d:f32,back:u32,fwd:u32)->f32 {
         workgroupBarrier();
         for(var m=0u;m<24u;m++){
             let i=lane+128u*m;
-            Breach[j+i].x=head[i];
+            let k=j+i;
+            if swept {Compression[k].z+=head[i]-Breach[k].x;}
+            Breach[k].x=head[i];
         }
         storageBarrier();
     }

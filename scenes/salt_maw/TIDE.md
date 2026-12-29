@@ -128,3 +128,15 @@ With each face bounded by 0.1875 cell per step, the velocity increment has Lipsc
 The bound is for one continuous update. Also test the actual triangles after composition. In five views of the first fully lit take, there were zero flipped triangles. Independent integration differed by at most 0.008 mm in material position and 0.020 mm in the transported erosion signal. The corner case at a disappearing cap needs a separate check of layer identity.
 
 Use [EON rough diffuse reflection](https://jcgt.org/published/0014/01/06/paper-lowres.pdf) in Loft's existing OpenPBR library. Convert the albedo to the convention of the evaluator, use the same strata in the indirect-light mesh and filter narrow ripples along the surface footprint. Where detail disappears into the footprint, add its variance to roughness.
+
+## Dust at first contact
+
+[Royer and colleagues](https://arxiv.org/abs/1012.2399) and the [X-ray experiments by Homan and colleagues](https://arxiv.org/abs/1412.2907) informed the distinction between moving bed, detached sand and entrained gas. The sizes and loading conditions in those experiments differ from the shot. The following approximation is specific to this scene.
+
+Issue the near-field spray from the most recent *completed* release. Split the optical area over two surface steps. Weight the donors by their compression, predict the rising surface to each random birth time and deposit the grains in the same folded volume the camera and lights sample.
+
+Use a rolling parcel of air with excess velocity decaying on a carrier time τ. With age t, the cumulative drift time is b = τ (1−exp(−t/τ)). A turn rate per unit distance 1/L gives a total turn θ = b |v| / L. The displacement over that arc is the velocity rotated by half the turn and multiplied by b sinc(θ/2). The wind takes over during t−b and the fine grains settle relative to the air. This is an analytic local approximation to entrainment. It does not solve pore pressure.
+
+At packing fraction 0.56, diameter 50 μm and extinction efficiency 2, projected area per cubic metre of bulk sand is 3 × 0.56 × 2 / (2 × 50 μm) times the suspended volume fraction. Thus each ppm contributes 0.0336 m²/m³ before residence and aperture losses. Treat this as an effective fine fraction for the near-field model.
+
+In a 42 × 44 m region up to 19 m above the bank, frame 18's integrated extinction rose from 84.4 m² to 324.9 m² at 52 ppm. By frame 56 the corresponding measurements were 2,991.5 and 3,009.9 m². The stronger layer clouds the first appearance of the lip. Compare 0, 10.12, 52 and 107 ppm with the same motion. Measure the shadowed volume after a full render, since a compute-only pass omits the sun map.

@@ -500,10 +500,9 @@ fn dune_sheet(w:vec3f,bed:vec4f,f:vec4f,area:f32,pitch:f32)->f32 {
     let streak=smoothstep(-.56,.63,torn.y+.42*small.z+.32*torn.x);
     return grains+AirFrame[7].x*AirFrame[11].y*load*sheet*(.052+.32*streak*streak);
 }
-fn settling_layer(p:vec3f,box:vec4f,area:f32)->vec2f {
+fn settling_layer(w:vec3f,box:vec4f,area:f32)->vec2f {
     // Camera and sun sample the folded field. Evaluate contact at the
     // inverse-mapped world point, or a two-metre fold can lift the foot.
-    let w=warp::dust_push(p,AirFrame[12]);
     let q=clamp((w.xz-box.xz)/box.w+79.5,vec2f(0.),vec2f(158.9999));
     let j=u32(q.x)+160u*u32(q.y);
     let bed=bank_at(j,fract(q));
@@ -532,9 +531,18 @@ fn settling_layer(p:vec3f,box:vec4f,area:f32)->vec2f {
     if AirFrame[2].w<=0. {return;}
     let j=id.x;
     let u=vec3f(vec3u(j%160u,j/25600u,(j/160u)%160u))-vec3f(79.5,-.5,79.5);
-    let src=smooth_mass(AirFrame[2].xyz+AirFrame[2].w*u,AirFrame[1]);
     let amount=AirFrame[13].z;
     let free=mix(1.,emerged(),amount);
+    let box=AirFrame[2];
+    let p=box.xyz+box.w*u;
+    // Only the procedural eddies live in folded coordinates. Put
+    // the ground, throat and displaced flight area in the same world
+    // chart used to inject the particles and trace the light.
+    let moving_cover=AirFrame[17].y>.5;
+    var world=p;
+    if AirFrame[12].w>0. {world=warp::dust_push(p,AirFrame[12]);}
+    let point=select(p,world,moving_cover);
+    let src=smooth_mass(point,AirFrame[1]);
     let base=lift(u,src.x)*mix(.009,1.,free);
     var veil=airborne(j);
     if AirFrame[13].w>0. && veil>1.e-5 {
@@ -553,10 +561,8 @@ fn settling_layer(p:vec3f,box:vec4f,area:f32)->vec2f {
         FineDust[j]=base+veil;
         return;
     }
-    let box=AirFrame[2];
-    let p=box.xyz+box.w*u;
     let neck=BurrowSpine[295];
-    let delta=p-neck.origin.xyz;
+    let delta=point-neck.origin.xyz;
     let along=dot(delta,neck.axis.xyz);
     let radial=length(delta-along*neck.axis.xyz);
     // The rising collar clears a channel through the bank. Its packet
@@ -570,18 +576,22 @@ fn settling_layer(p:vec3f,box:vec4f,area:f32)->vec2f {
     let fall=mix(.48,1.,smoothstep(-3.,8.,delta.y));
     let bank=max(base,veil)+.23*min(base,veil);
     var cloud=bank*clear*mix(1.,fall,passage);
+    var column=BankRoll[j%25600u];
+    if moving_cover {
+        let q=clamp((world.xz-box.xz)/box.w+79.5,vec2f(0.),vec2f(158.9999));
+        column=bank_at(u32(q.x)+160u*u32(q.y),fract(q));
+    }
+    let h=point.y-column.x;
     if AirFrame[11].y>0. {
-        let column=BankRoll[j%25600u];
         // A falling curtain flares at the slip face. Use the same bed
         // profile as the ballistic solver. Break up the dense foot with
         // tilted shear, then transport and light it with the upper dust.
-        let h=p.y-column.x;
         let moving=AirFrame[11].w>0. && h> -6. && h<16.;
         // A sparse packet cell can still contain rising contact
         // spray. Skip the empty foot only, never the whole voxel.
         if moving || (h> -3. && (src.y>0. || (column.z>0. && h<=13.))) {
             let time=clock::frame.eye.w;
-            let drift=p.xz-AirFrame[7].zw*time;
+            let drift=point.xz-AirFrame[7].zw*time;
             let eddy=ring::collar_noise(vec3f(.19*drift,.34*h-1.27*time));
             let under=1.-smoothstep(1.,14.,h);
             let curl=ring::collar_noise(vec3f(.30*drift+.63*eddy.xy,.63*h+.74*eddy.z-1.9*time));
@@ -596,17 +606,19 @@ fn settling_layer(p:vec3f,box:vec4f,area:f32)->vec2f {
             let lift_off_bank=.19*roll*(.18+2.15*ribs*ribs);
             let border=min(80.-abs(u.x),80.-abs(u.z));
             let edge=smoothstep(0.,5.,border);
-            let low=src.y*mix(.008,1.,free);
+            // src.y is the measured area already removed from explicit
+            // grains. It can escape wherever the local bed opens, even
+            // while the lip centre is under the dune. Clip in space once.
+            let low=src.y*select(mix(.008,1.,free),smoothstep(-box.w,.18,h),moving_cover);
             var near_bed=low*broken+lift_off_bank*edge;
             if moving {
-                let driven=settling_layer(p,box,low);
+                let driven=settling_layer(world,box,low);
                 near_bed=mix(near_bed,driven.x*edge,driven.y);
             }
             cloud+=near_bed*clear;
         }
     }
     if amount>0. && clock::frame.eye.w<7.5 && u.y>1. && u.y<127. && abs(u.x)<78.5 && abs(u.z)<78.5 {
-        let h=p.y-BankRoll[j%25600u].x;
         if h> -1.1 && h<22. {
             // Tent deposited parcels, then one isotropic [1,6,1]
             // neighbourhood to soften subcell streaks. Clear only the
@@ -616,7 +628,8 @@ fn settling_layer(p:vec3f,box:vec4f,area:f32)->vec2f {
                 f32(Spindrift[j+160u])+f32(Spindrift[j-25600u])+f32(Spindrift[j+25600u]);
             let sigma=(6.*center+sides)/(12.*1048576.*box.w*box.w*box.w);
             let bore=1.-passage*(1.-smoothstep(1.85,5.23,radial));
-            let spray=amount*sigma/(1.+.38*sigma)*bore*smoothstep(-1.1,.17,h);
+            let clearance=smoothstep(select(-1.1,-.5*box.w,moving_cover),.17,h);
+            let spray=amount*sigma/(1.+.38*sigma)*bore*clearance;
             cloud+=spray/(1.+.87*cloud);
         }
     }
@@ -627,9 +640,7 @@ fn settling_layer(p:vec3f,box:vec4f,area:f32)->vec2f {
     let inlet=AirFrame[15];
     let motion=AirFrame[16];
     if cloud>0. && amount>0. && motion.y>.01 && inlet.w>.1 &&
-       distance(p,inlet.xyz)<6.*inlet.w+8. {
-        var world=p;
-        if AirFrame[12].w>0. {world=warp::dust_push(p,AirFrame[12]);}
+       distance(world,inlet.xyz)<6.*inlet.w+8. {
         let offset=(world-inlet.xyz)/inlet.w;
         let z=dot(offset,motion.xyz);
         let r=length(offset-z*motion.xyz);
@@ -641,5 +652,6 @@ fn settling_layer(p:vec3f,box:vec4f,area:f32)->vec2f {
         let drift=max(1.4,.6*length(AirFrame[7].zw));
         cloud*=mix(1.,drift/(drift+approach),amount);
     }
+    if moving_cover {cloud*=smoothstep(-box.w,.0,h);}
     FineDust[j]=cloud;
 }

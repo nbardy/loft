@@ -49,6 +49,7 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
     let area={{CLOUDS}}().y*stage.w*plume().y/1.34;
     AirFrame[11]=vec4f(stage.z,{{VEIL}}(),area,{{DRIFT_AMOUNT}}());
     AirFrame[13]={{DUST_CONTROLS}}();
+    AirFrame[17]={{CONTACT_SILT}}();
     AirFrame[14]=vec4f(0.);
     AirFrame[15]=vec4f(0.);
     AirFrame[16]=vec4f(0.);
