@@ -95,10 +95,13 @@ fn source_depth(i:u32,ij:vec2i)->f32 {
         default: {return textureLoad(GladeZ,ij,0);}
     }
 }
+fn closest_depth_at(i:u32,q:vec2f,dims_f:vec2f,dims_max:vec2i)->f32 {
+    let z=source_depth(i,clamp(vec2i(q*dims_f),vec2i(0),dims_max));
+    return .07/max(.00001,1.-z);
+}
 fn closest_depth(i:u32,q:vec2f)->f32 {
     let dims=vec2i(textureDimensions(WallZ));
-    let z=source_depth(i,clamp(vec2i(q*vec2f(dims)),vec2i(0),dims-1));
-    return .07/max(.00001,1.-z);
+    return closest_depth_at(i,q,vec2f(dims),dims-1);
 }
 fn aperture_visibility(a:Aperture,i:u32,p:vec3f,n:vec3f,quality:u32)->f32 {
     let facing=dot(n,a.origin-p);
@@ -111,13 +114,24 @@ fn aperture_visibility(a:Aperture,i:u32,p:vec3f,n:vec3f,quality:u32)->f32 {
     let fade=1.-smoothstep(.612,1.,radial);
     let cosine=max(.234,abs(facing)/max(.001,length(a.origin-p)));
     let tilt=vec2f(dot(front,a.frame[0]),-dot(front,a.frame[1]))/cosine;
+    let dims=vec2i(textureDimensions(WallZ));
+    let dims_f=vec2f(dims);
+    let dims_max=dims-1;
+    let z_slope=2.*a.slope*tilt;
     // Search the blocker and evaluate on the receiver plane. A large
     // separation blurs a frond's shadow but preserves a nearby contact.
     var sum=0.;
     var hits=.27;
+    var blocker_open=0u;
+    var blocker_shut=0u;
+    var bdir=vec2f(1.,0.);
     for(var k=0u;k<6u;k++){
-        let uv=projection+.00391*sqrt(f32(k))*polar(2.39996323*f32(k));
-        let t=closest_depth(i,uv);
+        let dq=.00391*sqrt(f32(k))*bdir;
+        bdir=ga_next(bdir);
+        let t=closest_depth_at(i,projection+dq,dims_f,dims_max);
+        let z_b=clip.w*(1.+dot(z_slope,dq))-.012;
+        blocker_open+=u32(z_b<=t);
+        blocker_shut+=u32(z_b>t);
         let hit=smoothstep(.019,.073,clip.w-t);
         sum+=hit*max(0.,clip.w-t)/max(.112,t);
         hits+=hit;
@@ -125,13 +139,27 @@ fn aperture_visibility(a:Aperture,i:u32,p:vec3f,n:vec3f,quality:u32)->f32 {
     let spread=.176*a.radius*(sum/hits)/(a.slope*clip.w);
     let radius=clamp(spread,.00147,.0213);
     let count=select(8u,24u,quality>8u);
+    let inv_count=1./f32(count);
+    // Test the 4 outer-rim spiral taps (spanning all 4 quadrants) first;
+    // skip interior taps when all 4 agree with the 6 blocker taps, and
+    // reuse them with zero extra loads inside penumbrae.
     var visible=0.;
-    for(var k=0u;k<count;k++){
-        let q=radius*sqrt((f32(k)+.5)/f32(count))*polar(f32(k)*2.39996323);
-        let z=clip.w*(1.+2.*a.slope*dot(tilt,q))-.012;
-        visible+=step(z,closest_depth(i,projection+q));
+    let edge_start=count-4u;
+    for(var k=edge_start;k<count;k++){
+        let q=radius*sqrt((f32(k)+.5)*inv_count)*polar(f32(k)*2.39996323);
+        let z=clip.w*(1.+dot(z_slope,q))-.012;
+        visible+=step(z,closest_depth_at(i,projection+q,dims_f,dims_max));
     }
-    return fade*visible/f32(count);
+    if visible==4. && blocker_open==6u && hits==.27 {return fade;}
+    if visible==0. && blocker_shut==6u {return 0.;}
+    var dir=vec2f(1.,0.);
+    for(var k=0u;k<edge_start;k++){
+        let q=radius*sqrt((f32(k)+.5)*inv_count)*dir;
+        dir=ga_next(dir);
+        let z=clip.w*(1.+dot(z_slope,q))-.012;
+        visible+=step(z,closest_depth_at(i,projection+q,dims_f,dims_max));
+    }
+    return fade*visible*inv_count;
 }
 
 fn opening_light(p:vec3f,n:vec3f,m:Tissue,v:vec3f,quality:u32)->vec3f {
@@ -139,6 +167,9 @@ fn opening_light(p:vec3f,n:vec3f,m:Tissue,v:vec3f,quality:u32)->vec3f {
     let scale=array<f32,6>(2.384,2.673,6.212,7.914,4.698,4.829);
     var sum=vec3f(0.);
     for(var i=0u;i<6u;i++){
+        let bounce=select(1.,Controls[5].y,i==3u);
+        let dl=Daylight[i].rgb;
+        if bounce<=0. || dot(dl,dl)<=0. {continue;}
         let a=light_opening(i);
         let delta=a.origin-p;
         let r=length(delta);
@@ -151,8 +182,7 @@ fn opening_light(p:vec3f,n:vec3f,m:Tissue,v:vec3f,quality:u32)->vec3f {
         let area=a.radius*a.radius;
         let projected=area/(area+r*r);
         let falloff=smoothstep(.17,1.206,r)*(1.-smoothstep(3.772,6.643,r));
-        let bounce=select(1.,Controls[5].y,i==3u);
-        let direct=Daylight[i].rgb*visibility*scale[i]*projected*falloff*bounce;
+        let direct=dl*visibility*scale[i]*projected*falloff*bounce;
         let lambert=m.body*max(0.,cosine)+m.transmission*max(0.,-cosine);
         let glossy_n=safe_unit(mix(m.normal,m.water_normal,m.film));
         let rough=mix(m.rough,m.water_rough,m.film);

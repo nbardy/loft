@@ -51,13 +51,32 @@ fn wet_shadow(p:vec3f,n:vec3f,d:vec3f,count:u32)->f32 {
     let z=h-(.0037+.004*length(deriv));
     if count==1u {return step(z,water_z(offset));}
     let r=sqrt(.000038+.000166*span*span);
+    let inv_c=1./f32(count);
+    let base_z=z+dot(offset-centre,deriv);
     var sum=0.;
-    for(var i=0u;i<count;i++) {
-        let delta=polar(f32(i)*2.39996323)*sqrt((f32(i)+.5)/f32(count))*r;
-        let depth=z+dot(offset-centre+delta,deriv);
-        sum+=wet_coverage(offset+delta,depth,deriv);
+    if count>4u {
+        let edge_start=count-4u;
+        for(var i=edge_start;i<count;i++) {
+            let delta=polar(f32(i)*2.39996323)*(sqrt((f32(i)+.5)*inv_c)*r);
+            sum+=wet_coverage(offset+delta,base_z+dot(delta,deriv),deriv);
+        }
+        if sum==4. && span<=0. {return 1.;}
+        if sum==0. && span>0. && step(base_z,water_z(offset))==0. {return 0.;}
+        var dir=vec2f(1.,0.);
+        for(var i=0u;i<edge_start;i++) {
+            let delta=dir*(sqrt((f32(i)+.5)*inv_c)*r);
+            dir=ga_next(dir);
+            sum+=wet_coverage(offset+delta,base_z+dot(delta,deriv),deriv);
+        }
+        return sum*inv_c;
     }
-    return sum/f32(count);
+    var dir=vec2f(1.,0.);
+    for(var i=0u;i<count;i++) {
+        let delta=dir*(sqrt((f32(i)+.5)*inv_c)*r);
+        dir=ga_next(dir);
+        sum+=wet_coverage(offset+delta,base_z+dot(delta,deriv),deriv);
+    }
+    return sum*inv_c;
 }
 
 // Centimetre-scale redistribution is amortised across the participating

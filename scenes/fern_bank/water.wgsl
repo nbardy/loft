@@ -80,18 +80,33 @@ fn background(p:vec3f,d:vec3f)->vec3f {
 // Near-field contact. Only sources that fit inside a local ball can
 // occlude it. A trunk a metre closer than a leaf never darkens that leaf.
 fn contact(pixel:vec2f,p:vec3f,t:f32,n:vec3f)->f32 {
-    let scale=2.*extent().x*t/f32(frame.size.x);
+    let size_f=vec2f(frame.size.xy);
+    let inv_size=1./size_f;
+    let ext=extent();
+    let scale=2.*ext.x*t*inv_size.x;
     let radius=min(56.,.087/max(.000001,scale));
+    let basis_m=basis();
+    let orig=focused_origin();
+    let shift=Controls[9].xy;
+    let pup_f=pupil()/focus_m();
+    let near_bias=max(.00061*t,.41*scale);
     var dark=0.;
+    var dir=vec2f(1.,0.);
     for(var i=0u;i<16u;i++){
         let h=(f32(i)+.55)/16.;
-        let xy=vec2f(floor(pixel+polar(f32(i)*2.39996323)*(1.15+h*h*radius)))+.5;
-        if any(xy<vec2f(0)) || any(xy>=vec2f(frame.size.xy)) {continue;}
-        let z=distance_at(vec2i(xy));
+        let xy=vec2f(floor(pixel+dir*(1.15+h*h*radius)))+.5;
+        dir=ga_next(dir);
+        if any(xy<vec2f(0)) || any(xy>=size_f) {continue;}
+        let zd=textureLoad(NearZ,vec2i(xy),0);
+        if zd>=1. {continue;}
+        let q=(xy+shift)*inv_size;
+        let ray_l=vec3f((q*vec2f(2,-2)+vec2f(-1,1))*ext-pup_f,1.);
+        let inv_dz=.006/(1.0001-zd);
+        let z=length(ray_l)*inv_dz;
         if z<.001 || abs(z-t)>.113 {continue;}
-        let delta=focused_origin()+sight(xy)*z-p;
+        let delta=orig+(basis_m*ray_l)*inv_dz-p;
         let len=length(delta);
-        let cos_n=(dot(delta,n)-max(.00061*t,.41*scale))/max(.0001,len);
+        let cos_n=(dot(delta,n)-near_bias)/max(.0001,len);
         dark+=saturate(cos_n-.077)*(1.-smoothstep(.006,.094,len));
     }
     let near=dark*(1.94/16.);
@@ -100,16 +115,24 @@ fn contact(pixel:vec2f,p:vec3f,t:f32,n:vec3f)->f32 {
     // too thin for a probe. Sample their projected horizon separately.
     // A nearby lip can hide the same sky in both estimates. Count it once.
     let outer=min(91.,.276/max(.000001,scale));
+    let mid_bias=max(.0034,.56*scale);
     var middle=0.;
+    var mdir=polar(.736);
     for(var j=0u;j<16u;j++){
         let h=sqrt((f32(j)+.5)/16.);
-        let xy=floor(pixel+polar(.736+f32(j)*2.39996323)*max(1.5,h*outer))+.5;
-        if any(xy<vec2f(0)) || any(xy>=vec2f(frame.size.xy)) {continue;}
-        let z=distance_at(vec2i(xy));
+        let xy=floor(pixel+mdir*max(1.5,h*outer))+.5;
+        mdir=ga_next(mdir);
+        if any(xy<vec2f(0)) || any(xy>=size_f) {continue;}
+        let zd=textureLoad(NearZ,vec2i(xy),0);
+        if zd>=1. {continue;}
+        let q=(xy+shift)*inv_size;
+        let ray_l=vec3f((q*vec2f(2,-2)+vec2f(-1,1))*ext-pup_f,1.);
+        let inv_dz=.006/(1.0001-zd);
+        let z=length(ray_l)*inv_dz;
         if z<.001 || abs(z-t)>.364 {continue;}
-        let delta=focused_origin()+sight(xy)*z-p;
+        let delta=orig+(basis_m*ray_l)*inv_dz-p;
         let len=length(delta);
-        let cosine=(dot(delta,n)-max(.0034,.56*scale))/max(.0001,len);
+        let cosine=(dot(delta,n)-mid_bias)/max(.0001,len);
         middle+=saturate(cosine-.071)*(1.-smoothstep(.154,.362,len));
     }
     return 1.-min(.88,max(near*1.33,middle*(2.276/16.)));
@@ -147,11 +170,11 @@ fn interface_range(e:vec3f,d:vec3f)->f32 {
     }
     return dist;
 }
-fn mirror_radiance(p:vec3f,d:vec3f,t:f32)->vec3f {
+fn mirror_radiance(p:vec3f,d:vec3f,t:f32,fresnel:f32)->vec3f {
     if wilderness() {
         let pixel=2.*t*extent().x/f32(frame.size.x);
         let leg=return_through_wave(p,d,pixel,1.);
-        return river_mirror(leg.p,leg.d,t+leg.span);
+        return river_mirror(leg.p,leg.d,t+leg.span,fresnel);
     }
     // Project the actual reflected direction through the virtual camera.
     let point_on_ray=p+d*min(4.,.72+.61*t);
@@ -198,35 +221,45 @@ fn submerged(p:vec3f,d:vec3f,t:f32,under:vec4f)->vec4f {
 fn water_color(p:vec3f,d:vec3f,t:f32,base:vec4f)->vec3f {
     let pixel=t*extent().x*2./f32(frame.size.x);
     if diving() {return inside_surface(p,d,t);}
-    let coverage=select(max(.08,-d.y),sqrt(max(.04,-d.y)),wilderness());
+    let wild=wilderness();
+    let mode=sample_mode();
+    let coverage=select(max(.08,-d.y),sqrt(max(.04,-d.y)),wild);
     var wave:vec3f;
-    if wilderness() {wave=resolved_wave(p,d,pixel);}
+    if wild {wave=resolved_wave(p,d,pixel);}
     else {wave=ripple_surface(p.xz,pixel/coverage,clock_s(),false);}
     var whitewater=vec3f(0.);
-    if wilderness() {whitewater=plunge_foam(spillway(),p.xz,spray_time(),pixel/coverage);}
+    if wild {whitewater=plunge_foam(spillway(),p.xz,spray_time(),pixel/coverage);}
     let n=normalize(horizontal(-wave.yz-Controls[8].y*whitewater.yz,1.));
+    if whitewater.x>=.999 && mode!=14u && mode!=17u {
+        return (.781+.156*n.y)*spray_sources(p,d);
+    }
     let view=saturate(-dot(d,n));
-    let sun=sun_visibility(p,UP,pixel,8u);
-    let reflection=mirror_radiance(p,reflect(d,n),t);
-    if sample_mode()==17u {return reflection;}
+    let c=1.-view;
+    let fresnel=select(.02037+.97963*c*c*c*c*c,dielectric_fresnel(view,1./WATER_IOR),wild);
+    let r_dir=reflect(d,n);
+    if mode==17u {return mirror_radiance(p,r_dir,t,1.);}
+    let glint_cos=saturate(dot(r_dir,sunlight()));
+    var sun=0.;
+    if !wild || mode==14u || glint_cos>.975 {sun=sun_visibility(p,UP,pixel,8u);}
     let refracted=refract(d,n,1./WATER_IOR);
     var bottom:vec4f;
-    if wilderness() {bottom=river_bed(p,refracted,base);}
+    if wild {bottom=river_bed(p,refracted,base);}
     else {bottom=submerged(p,refracted,t,base);}
     let dist=bottom.w;
-    let trans=exp(-dist*select(vec3f(1.98,.848,.635),EXTINCTION,wilderness()));
-    let scatter=vec3f(.015,.139,.105)*(.37*Controls[5].z+.68*sun*Controls[4].z);
-    var under=mix(scatter,bottom.rgb,trans);
-    let c=1.-view;
-    var fresnel=.02037+.97963*c*c*c*c*c;
-    if wilderness() {
+    if mode==14u {return vec3f(min(1.,dist*.4),fresnel,sun);}
+    let reflection=mirror_radiance(p,r_dir,t,fresnel);
+    var under:vec3f;
+    if wild {
         // Integrate from the actual interface down the bent ray.
         // Air receives radiance divided by n² after the water path.
         under=column_image(bottom.rgb,p,refracted,dist,0.)/(WATER_IOR*WATER_IOR);
-        fresnel=dielectric_fresnel(view,1./WATER_IOR);
+    } else {
+        let trans=exp(-dist*vec3f(1.98,.848,.635));
+        let scatter=vec3f(.015,.139,.105)*(.37*Controls[5].z+.68*sun*Controls[4].z);
+        under=mix(scatter,bottom.rgb,trans);
     }
-    if sample_mode()==14u {return vec3f(min(1.,dist*.4),fresnel,sun);}
-    let sun_glint=pow(saturate(dot(reflect(d,n),sunlight())),915.)*sun;
+    var sun_glint=0.;
+    if glint_cos>.975 {sun_glint=pow(glint_cos,915.)*sun;}
     let interface_rgb=mix(under,reflection,fresnel)+key_rgb()*sun_glint*.63;
     if whitewater.x>0. {
         let foam=(.781+.156*n.y)*spray_sources(p,d);
@@ -270,20 +303,28 @@ fn mist(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
         return be_color(select(vec3f(0.),a.rgb,occupied));
     }
     var range_m=select(100.,a.w,occupied);
-    var rgb=select(background(e,d),a.rgb,occupied);
-    if channel==6u || channel==7u || channel==15u {rgb=select(vec3f(0),a.rgb,occupied);}
-    if occupied {
-        let surf=textureLoad(Surface,vec2i(pos.xy),0);
-        let n=un_oct(vec2f(textureLoad(Plate,vec2i(pos.xy),0).w,surf.w));
-        let ao=contact(pos.xy,e+d*a.w,a.w,n);
-        rgb=max(vec3f(0.),rgb-(1.-ao)*surf.rgb);
-    }
-    if outdoors() && color {
-        let dist=interface_range(e,d);
-        if dist>.001 && dist<range_m {
-            range_m=dist;
-            rgb=water_color(e+d*dist,d,dist,a);
+    let has_water=outdoors() && color;
+    var dist=1000.;
+    if has_water {dist=interface_range(e,d);}
+    let hit_water=has_water && dist>.001 && dist<range_m;
+    var rgb=vec3f(0.);
+    if hit_water {
+        range_m=dist;
+        rgb=water_color(e+d*dist,d,dist,a);
+    } else {
+        if occupied {
+            rgb=a.rgb;
+            let surf=textureLoad(Surface,vec2i(pos.xy),0);
+            if dot(surf.rgb,surf.rgb)>0. {
+                let n=un_oct(vec2f(textureLoad(Plate,vec2i(pos.xy),0).w,surf.w));
+                let ao=contact(pos.xy,e+d*a.w,a.w,n);
+                rgb=max(vec3f(0.),rgb-(1.-ao)*surf.rgb);
+            }
+        } else if channel!=6u && channel!=7u && channel!=15u {
+            rgb=background(e,d);
         }
+    }
+    if has_water {
         if diving() {
             if !occupied && range_m>99. {rgb=vec3f(0.);}
             let depth=select(level()-e.y,d.y*range_m,dist==range_m);
