@@ -593,6 +593,10 @@ fn coupling() -> f { bite_response*dust_controls().z }
 # Minimum open depth before a loose overhang separates into particles.
 # The refined mesh knots used for ownership apply at full drawdown.
 param release_gap_m: f = 0 in 0..2
+# Fraction of the fine stream seen in depth order against the other
+# media. The remaining fraction keeps the resolved grain footprints.
+param intake_volume: f = 0 in 0..1
+fn volume_share() -> f { select(0.0,intake_volume,separation_limit()>0.0 && channel==0.0) }
 fn separation_limit() -> f {
   select(0.0,release_gap_m,lift_depth()>0.0 && coupling()>=1.0 && intake_dust>0.0)
 }
@@ -1528,11 +1532,21 @@ schedule Main {
       separation: separation,disperse: "disperse.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",knots: "../../stdlib/physics/sand_knots.wgsl",
       sample: "../../stdlib/physics/sand_sample.wgsl",noise: "../../stdlib/noise/value3.wgsl",deposit: "deposit.wgsl")
   }
+  table(IntakeLight,row: Beam,capacity: 2097152)
+  pass light_intake reads [FrameUniform,ColumnArea,SandDepth,ViewFrame,AirFrame,FineDust,LayerLight,HazeField,SunMap] writes [IntakeLight] {
+    dispatch("intake_light.wgsl","radiance",16384,volume_share: volume_share,strand_light: "strand_light.wgsl",
+      through_sand: "through_sand.wgsl",grain_space: "grain_space.wgsl",cliff: cliff,coupling: coupling,
+      depth: "beam_depth.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",fine_fold: "fold_dust.wgsl",shears: "shear_pair.wgsl",fold_wind: fold_wind,
+      upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,
+      box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
+      stops: stops,sun: "sun.wgsl",noise: "../../stdlib/noise/value3.wgsl",
+      clouds: fog_settings,plume: plume,outer: outer_box,grid: "voxel.wgsl",volume: "volume.wgsl")
+  }
   pass clear_grains reads [FrameUniform] writes [GrainLayer] {
     draw(empty_film::screen,empty_film::empty,vertices: 3,cull: none)
   }
   pass grains reads [FrameUniform,ViewFrame,AirGrains,HazeField,LayerLight,Flights,Passage,CrumbMotes,Turns,AirFrame,FineDust,SandDepth,SunMap,Z] writes [GrainLayer] {
-    draw("grains.wgsl","scatter","grain_color",release: separation_limit,strand_light: "strand_light.wgsl",through_sand: "through_sand.wgsl",grain_space: "grain_space.wgsl",cliff: cliff,coupling: coupling,veil: veil_fraction,air_mode: air_mode,vertices: 8663040,cull: none,blend: additive,sled: sled,
+    draw("grains.wgsl","scatter","grain_color",volume_share: volume_share,release: separation_limit,strand_light: "strand_light.wgsl",through_sand: "through_sand.wgsl",grain_space: "grain_space.wgsl",cliff: cliff,coupling: coupling,veil: veil_fraction,air_mode: air_mode,vertices: 8663040,cull: none,blend: additive,sled: sled,
       dust_controls: dust_controls,depth: "beam_depth.wgsl",fine_fold: "fold_dust.wgsl",shears: "shear_pair.wgsl",fold_wind: fold_wind,
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,
       capture: capture_layer,grit: focus_grit,trail: "../../stdlib/render/shutter_trail.wgsl",fragments: "fragments.wgsl",intake: intake,sheet: sheet_launch,
@@ -1542,8 +1556,8 @@ schedule Main {
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
       clouds: fog_settings,plume: plume,outer: outer_box,grid: "voxel.wgsl",volume: "volume.wgsl",noise: "../../stdlib/noise/value3.wgsl",current: current)
   }
-  pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,RimTrace,LayerLight,Pressure,ForcedGrid,Plate,Z,GrainLayer,Negative] writes [Negative] {
-    draw("air.wgsl","screen","print_plate",dust_controls: dust_controls,pearl: pearl_light,air_mode: air_mode,vertices: 3,cull: none,dust_key: dust_key,capture: capture_layer,intake: intake,mode: mode,current: current,layout: "probe.wgsl",
+  pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,RimTrace,LayerLight,Pressure,ForcedGrid,IntakeLight,Plate,Z,GrainLayer,Negative] writes [Negative] {
+    draw("air.wgsl","screen","print_plate",volume_share: volume_share,intake_sample: "intake_sample.wgsl",grain_space: "grain_space.wgsl",cliff: cliff,dust_controls: dust_controls,pearl: pearl_light,air_mode: air_mode,vertices: 3,cull: none,dust_key: dust_key,capture: capture_layer,intake: intake,mode: mode,current: current,layout: "probe.wgsl",
       fine_fold: "fold_dust.wgsl",shears: "shear_pair.wgsl",fold_wind: fold_wind,paper: "paper.wgsl",wake_sample: "wake_sample.wgsl",flow: dispersion,fray: breakup,
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,orb: orb,
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,

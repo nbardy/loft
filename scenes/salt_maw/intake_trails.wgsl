@@ -48,7 +48,10 @@ fn released_sand(site:vec2f,level:f32,seed:u32,birth:f32,t:f32,cut:vec2f)->vec4f
     let response={{COUPLING}}();
     if age<=0. || (response<=0. && rnd(seed+7u)>.53) {return loose;}
     let end=rim_distance(free,t);
-    if end.y>0. {return loose;}
+    // A swept donor is born AT the bracketed crossing. Re-solving
+    // that crossing against each exposure endpoint can flip whether
+    // it rides the lip and draw metres between unrelated trajectories.
+    if !swept && end.y>0. {return loose;}
 
     // Bracket the moving intersection between emission and the current
     // exposure. The middle of the opening has no collision response.
@@ -63,7 +66,7 @@ fn released_sand(site:vec2f,level:f32,seed:u32,birth:f32,t:f32,cut:vec2f)->vec4f
     var after=end.y;
     var hit=0.;
     var gap=start;
-    if before>0. {
+    if !swept && before>0. {
         for(var j=0u;j<5u;j++){
             hit=mix(lo,hi,clamp(before/max(1.e-6,before-after),.015,.985));
             gap=rim_distance(ballistic_grain(origin,v,hit),birth+hit);

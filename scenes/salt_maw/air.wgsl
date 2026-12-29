@@ -33,6 +33,8 @@ fn stage_settings()->vec4f{return {{STAGE}}();}
 @group(3) @binding(1) var Z:texture_depth_2d;
 @group(3) @binding(2) var GrainLayer:texture_2d<f32>;
 @group(3) @binding(3) var Negative:texture_2d<f32>;
+@group(1) @binding(8) var<storage,read> IntakeLight:array<vec2u>;
+{{INTAKE_SAMPLE}}
 {{PAPER}}
 
 @vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
@@ -416,6 +418,10 @@ fn impression(uv:vec2f,t:f32)->vec4f {
                 dust_return=mix(dust_return,sunlight*vec3f(.46,.318,.19),transport);
             }
         }
+        // The sun-aligned volume is affine along this eye ray.
+        let is_intake={{VOLUME_SHARE}}()>0. && frame.eye.w<6.625;
+        let q0=sand_cell(eye);
+        let qd=(sand_cell(eye+32.*ray)-q0)/32.;
         var integrated=vec3f(0);
         let position=select(.5+.73*grain,fract(.5+grain+.618033989*(taps.x-1.)),have_low);
         for(var j=0u;j<steps;j++){
@@ -455,7 +461,13 @@ fn impression(uv:vec2f,t:f32)->vec4f {
             }
             var fine=vec4f(0.);
             if wrap {fine=entrained(loc,box,fold);}
-            let extinction=haze.x+haze.y+suspended.x+low.x+fine.x;
+            var incoming=vec4f(0.);
+            if is_intake {
+                // Grain charges already contain st.z, whereas the
+                // atmospheric solver applies it after sampling.
+                incoming=intake_sample(q0+qd*(start+position*step_m))/st.z;
+            }
+            let extinction=haze.x+haze.y+suspended.x+low.x+fine.x+incoming.w;
             if extinction<.00001 {continue;}
             let amount=1.-exp(-extinction*step_m*st.z);
             let bright=vec3f(.94,.71,.46)+.08*sun;
@@ -478,6 +490,16 @@ fn impression(uv:vec2f,t:f32)->vec4f {
                     }
                 }
                 integrated+=tr*amount*vec3f(low.x,low.y*beam,low.x-low.y*beam)/extinction;
+            }
+            if incoming.w>0. {
+                // The low solve added ambient to the entire mixture.
+                // Replace its share on the intake by the full spectral
+                // source from the same column that shadowed the teeth.
+                if have_low {
+                    inscatter+=(incoming.xyz-albedo*ambient*incoming.w)/extinction;
+                }else{
+                    inscatter+=incoming.xyz/extinction;
+                }
             }
             // Save the integral only as far as the transparent grains.
             // Splitting the hit step avoids a visible jump on a long pan.

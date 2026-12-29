@@ -170,4 +170,11 @@ def measure(port, live):
     checks["no tooth history after exit"] = not table("ToothHits",time=11.).any()
     checks["frame independent contact"] = (np.array_equal(hits,table("ToothHits"))
         and np.array_equal(motes,table("CrumbMotes").reshape(-1,8)[:len(hits)]))
+    if moving:
+        # A moving contact used to cross onto a different trajectory
+        # between shutter endpoints around tick 61.5.
+        a = table("CrumbMotes", live | {"shutter": 46/8640}, 1.25+31.5/24).reshape(-1,8)[:len(hits)]
+        span = np.linalg.norm(a[a[:,3]>0,4:7], axis=1)
+        results["longest_opening_chord_m"] = float(span.max(initial=0.))
+        checks["same release at both shutter ends"] = len(span)>0 and span.max()<.6
     return results, checks

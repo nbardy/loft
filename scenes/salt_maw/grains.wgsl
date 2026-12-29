@@ -142,6 +142,18 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
     var area=plume().y*radius*radius;
     var pale=mote.d.w;
     let pouring=rill && pale<0.;
+    let optical_area=mote.p.w*14.6*{{CLOUDS}}().y*st.z*st.w*(plume().y/1.34);
+    if pouring && {{VOLUME_SHARE}}()>0. {
+        // Only abscissas represented in the volume leave this pass.
+        // The original area is used for the reconstruction radius.
+        var accepted=0.;
+        for(var j=0u;j<4u;j++){
+            let q=sand_cell(mote.p.xyz-(.125+.25*f32(j))*mote.d.xyz);
+            if all(q>=vec3f(0.)) && all(q<vec3f(127.)) {accepted+=.25;}
+        }
+        mote.p.w*=1.-accepted*{{VOLUME_SHARE}}();
+        if mote.p.w<=0. {return hidden();}
+    }
     if pouring {
         // Darken the carried portion in sheltered bands.
         let caught=saturate(mote.p.w/(-.24*pale));
@@ -287,7 +299,7 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
             // Peak of the normalized quartic is (15/16)^2. No packet
             // gets to look like a stone. Spread its optical area to
             // keep peak opacity below 1-exp(-.20) before exposure.
-            radius=max(radius,sqrt(.87890625*area*6.2133854/(7.*.20)));
+            radius=max(radius,sqrt(.87890625*optical_area/(7.*.20)));
         }
     }else if rill {
         // Resolve a narrow strand near the eye. Its full column
