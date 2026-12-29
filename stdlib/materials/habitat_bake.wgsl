@@ -66,7 +66,7 @@ fn hp_karst(st: vec2f) -> vec4f {
     let mica = 1.0 - smoothstep(0.18, 0.31, grain);
     let quartz = smoothstep(0.70, 0.83, grain);
     let body = 0.36 * fold + 0.22 * bed + 0.15 * ledge + 0.15 * mineral + 0.12 * chip;
-    let h = body + 0.10 * (grit - 0.5) + 0.052 * (quartz - mica) - 0.10 * joint;
+    let h = body + 0.16 * (grit - 0.5) + 0.095 * (quartz - mica) - 0.10 * joint;
     let tone = mix(body, chip, 0.28) + 0.12 * (grit - 0.5) + 0.32 * (quartz - mica) - 0.22 * joint;
     let ao = 1.0 - 0.43 * joint - 0.10 * mica;
     return hp_raw(h, tone, ao, 0.88 - 0.12 * body - 0.07 * quartz + 0.05 * joint);
@@ -95,6 +95,22 @@ fn hp_bark(st: vec2f) -> vec4f {
                   1.0 - 0.51 * torn, 0.76 + 0.11 * torn - 0.08 * rind);
 }
 
+// A rotated 80×80 page advances by (64,48) and (-48,64) lattice cells.
+// Inverse-rotate the seed addresses in fifths of a cell so those shifts
+// wrap by exactly (400,0) and (0,400), retaining all 6400 distinct sites.
+fn hp_rotated_nap(q: vec2f) -> f32 {
+    let qr = vec2f(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y);
+    let p = (qr + 0.37) * 80.0;
+    let cell = vec2i(floor(p));
+    let f = smoothstep(vec2f(0.0), vec2f(1.0), fract(p));
+    let u = vec2i(4, -3);
+    let v = vec2i(3, 4);
+    let i = cell.x * u + cell.y * v;
+    let n = vec2i(400);
+    return mix(mix(hp_hash(i, n).x, hp_hash(i + u, n).x, f.x),
+               mix(hp_hash(i + v, n).x, hp_hash(i + u + v, n).x, f.x), f.y);
+}
+
 fn hp_moss(st: vec2f) -> vec4f {
     // On the 256 mm chart, keep the 64–128 mm cushions even in the coarsest mip.
     let broad = 0.61 * hp_noise(st, vec2i(3, 2)) + 0.39 * hp_noise(st + 0.31, vec2i(4));
@@ -105,7 +121,7 @@ fn hp_moss(st: vec2f) -> vec4f {
     let bed = 0.62 * smoothstep(0.18, 0.82, broad) + 0.38 * tuft;
     // Amplify only the bent shoots. M2 and its variance both see the same relief.
     let q = st + 0.045 * warp + vec2f(0.019, -0.011) * (clumps - 0.5);
-    let nap = mix(hp_noise(q, vec2i(96, 32)), hp_noise(q.yx + 0.37, vec2i(112, 40)),
+    let nap = mix(hp_noise(q, vec2i(64, 64)), hp_rotated_nap(q),
                   smoothstep(-0.18, 0.18, warp.x)) - 0.5;
     let h = 0.12 + 0.76 * bed + 2.90 * (0.018 + 0.064 * tuft) * nap;
     let tone = 0.5 + 0.90 * (bed - 0.5) + (0.48 + 0.40 * tuft) * nap;
@@ -194,12 +210,17 @@ fn hp_delta(base: vec2i, p: vec2i, span: i32) -> vec2f {
     return vec2f(u, v);
 }
 
-fn hp_m2(g: vec2f, scale: f32) -> vec2f {
-    return 0.49 * g * inverseSqrt(0.009 * scale + dot(g, g));
+fn hp_m2(g: vec2f, scale: f32, k_damp: f32) -> vec2f {
+    return 0.49 * g * inverseSqrt(k_damp * scale + dot(g, g));
 }
 
 fn hp_reduce(kind: u32, cell: vec2i, span: i32) -> HpChannels {
     let base = vec2i(256 * i32(kind), 0);
+    // Bark texels are twice as tall as wide. Use the same metric for the
+    // filtered slope and the fine slopes that supply its unresolved variance.
+    let period = hp_period(kind);
+    let metric = vec2f(1.0, period.x / period.y);
+    let k_damp = select(0.009, 0.0035, kind == 0u);
     var sum = vec4f(0.0);
     var rgb = vec3f(0.0);
     var delta = vec2f(0.0);
@@ -212,17 +233,17 @@ fn hp_reduce(kind: u32, cell: vec2i, span: i32) -> HpChannels {
             // Average linear colour before small grains, fibres and shoots disappear.
             if kind <= 2u { rgb += hp_albedo(kind, raw); }
             // Box filtering commutes with the opposite-block difference, but not with M2.
-            delta += hp_delta(base, p, span);
+            delta += hp_delta(base, p, span) * metric;
             if span > 1 {
-                let s0 = hp_m2(hp_delta(base, p, 1), 1.0);
+                let s0 = hp_m2(hp_delta(base, p, 1) * metric, 1.0, k_damp);
                 energy += dot(s0, s0);
             }
         }
     }
     let inv = 1.0 / f32(span * span);
     let mean = sum * inv;
-    let scale = select(f32(span * span), pow(f32(span), 0.59), kind == 0u || kind == 2u);
-    let slope = hp_m2(delta * inv, scale);
+    let scale = select(f32(span * span), pow(f32(span), 0.59), kind <= 2u);
+    let slope = hp_m2(delta * inv, scale, k_damp);
     let variance = max(0.0, energy * inv - dot(slope, slope));
     let r4 = clamp(mean.w + 0.5 * variance, HP_MIN_R4, 1.0);
     let albedo = select(hp_albedo(kind, mean), rgb * inv, kind <= 2u);
