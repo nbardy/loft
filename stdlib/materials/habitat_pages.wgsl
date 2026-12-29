@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+//@import "aniso_footprint.wgsl"
 //@import "wet_habitat.wgsl"
 
 struct HpSample { albedo: vec3f, ao: f32, slope: vec2f, rough: f32, height: f32 }
@@ -79,6 +80,79 @@ fn hp_read_biplanar(pigment_tex: texture_2d<f32>, relief_tex: texture_2d<f32>, s
     return HpWorldSample(pigment.rgb, pigment.a, facing, pow(clamp(optics.x, HP_MIN_R4, 1.0), 0.25), optics.y);
 }
 
+fn hp_tap_level(pigment_tex: texture_2d<f32>, relief_tex: texture_2d<f32>, sm: sampler,
+                kind: u32, level: u32, st_raw: vec2f, delta_st: vec2f) -> HpChannels {
+    // Wrap each sample before atlas addressing. The gutter is only one texel.
+    // Collapse offsets below 0.05 texel to the centre, avoiding a phase shift.
+    let single = dot(delta_st, delta_st) <= (0.05 / 256.0) * (0.05 / 256.0);
+    let uv0 = hp_uv(kind, level, fract(select(st_raw - delta_st, st_raw, single)));
+    let p0 = textureSampleLevel(pigment_tex, sm, uv0, 0.0);
+    let r0 = textureSampleLevel(relief_tex, sm, uv0, 0.0);
+    if single { return HpChannels(p0, r0); }
+    let uv1 = hp_uv(kind, level, fract(st_raw + delta_st));
+    let p1 = textureSampleLevel(pigment_tex, sm, uv1, 0.0);
+    let r1 = textureSampleLevel(relief_tex, sm, uv1, 0.0);
+    // The atlas stores folded roughness. Add half the between-tap variance.
+    let ds = r1.xy - r0.xy;
+    var relief = 0.5 * (r0 + r1);
+    relief.z = clamp(relief.z + 0.125 * dot(ds, ds), HP_MIN_R4, 1.0);
+    return HpChannels(0.5 * (p0 + p1), relief);
+}
+
+fn hp_lookup_aniso2(pigment_tex: texture_2d<f32>, relief_tex: texture_2d<f32>, sm: sampler,
+                    kind: u32, chart_m: vec2f, tap: Aniso2Tap) -> HpChannels {
+    let st = fract(chart_m / hp_period(kind));
+    let lod = clamp(tap.lod, 0.0, 5.0);
+    let t = smoothstep(0.30, 0.70, fract(lod));
+    let level = u32(lod) + select(0u, 1u, t == 1.0);
+    var m = hp_tap_level(pigment_tex, relief_tex, sm, kind, level, st, tap.delta_st);
+    if t > 0.0 && t < 1.0 {
+        let next = hp_tap_level(pigment_tex, relief_tex, sm, kind, level + 1u, st, tap.delta_st);
+        m = HpChannels(mix(m.pigment, next.pigment, t), mix(m.relief, next.relief, t));
+    }
+    let fade = 1.0 - smoothstep(32.0, 64.0, tap.eff_tx);
+    return HpChannels(m.pigment, vec4f(m.relief.xy * fade, m.relief.zw));
+}
+
+fn hp_read_aniso2(pigment_tex: texture_2d<f32>, relief_tex: texture_2d<f32>, sm: sampler,
+                  kind: u32, chart_m: vec2f, tap: Aniso2Tap) -> HpSample {
+    let m = hp_lookup_aniso2(pigment_tex, relief_tex, sm, kind, chart_m, tap);
+    return HpSample(m.pigment.rgb, m.pigment.a, m.relief.xy, pow(clamp(m.relief.z, HP_MIN_R4, 1.0), 0.25), m.relief.w);
+}
+
+fn hp_read_biplanar_aniso2(pigment_tex: texture_2d<f32>, relief_tex: texture_2d<f32>, sm: sampler,
+                           kind: u32, p_rest: vec3f, n_geo: vec3f, v_dir: vec3f,
+                           fp: AnisoWorldFp, slope_scale: f32) -> HpWorldSample {
+    let n = wh_safe_norm(n_geo);
+    let v = wh_safe_norm(v_dir);
+    let q = (n * n) * (n * n);
+    let w = q - min(q.x, min(q.y, q.z));
+    let tie = smoothstep(0.0, 0.015, max(w.x, max(w.y, w.z)));
+    let weights = mix(vec3f(1.0 / 3.0), w / max(w.x + w.y + w.z, 1e-12), tie);
+    let scale = 256.0 / hp_period(kind);
+    var pigment = vec4f(0.0);
+    var optics = vec2f(0.0);
+    var g = vec3f(0.0);
+    for (var i = 0u; i < 3u; i++) {
+        if weights[i] == 0.0 { continue; }
+        // Project both world differentials onto the same zy, xz, xy axes as
+        // the rest position. The bark chart has twice the pitch along V.
+        let u = select(vec3f(1,0,0), vec3f(0,0,1), i == 0u);
+        let t = select(vec3f(0,1,0), vec3f(0,0,1), i == 1u);
+        let chart = vec2f(dot(p_rest, u), dot(p_rest, t));
+        let tx = scale * vec2f(dot(fp.dx_m, u), dot(fp.dx_m, t));
+        let ty = scale * vec2f(dot(fp.dy_m, u), dot(fp.dy_m, t));
+        let tap = aniso_ellipse_2tap(tx, ty, 256.0, 2.0, 5.0);
+        let m = hp_lookup_aniso2(pigment_tex, relief_tex, sm, kind, chart, tap);
+        pigment += weights[i] * m.pigment;
+        optics += weights[i] * m.relief.zw;
+        g += weights[i] * (u * m.relief.x + t * m.relief.y);
+    }
+    let tilted = wh_safe_norm(n - slope_scale * (g - n * dot(n, g)));
+    let facing = wh_safe_norm(tilted + v * max(0.0, 0.015 - dot(tilted, v)));
+    return HpWorldSample(pigment.rgb, pigment.a, facing, pow(clamp(optics.x, HP_MIN_R4, 1.0), 0.25), optics.y);
+}
+
 // Rest height above the mean water surface, independent of the instantaneous film.
 fn hp_habitat(p_rest: vec3f, n_geo: vec3f, h_mean_water: f32, opening: f32, moisture: f32, retention: f32) -> f32 {
     let m = ravine_moss_habitat(p_rest, n_geo, h_mean_water, opening, moisture).x;
@@ -108,7 +182,8 @@ fn hp_ggx(n: vec3f, v: vec3f, l: vec3f, h: vec3f, rough: f32, f0: f32) -> f32 {
 fn hp_lit(m: HpSample, n_shaded: vec3f, n_geo: vec3f, v: vec3f, l: vec3f, direct_rgb: vec3f,
           indirect_rgb: vec3f, sky_rgb: vec3f, sky_open: f32, wet_shelf: vec3f) -> vec3f {
     let h = wh_safe_norm(v + l);
-    let sun = direct_rgb * step(0.0, dot(n_geo, l));
+    // Let raised fibres catch raking light across the geometric terminator.
+    let sun = direct_rgb * smoothstep(-0.04, 0.06, dot(n_geo, l));
     let rho = m.albedo * (1.0 - 0.58 * wh_sat(wet_shelf.x));
     let f0 = mix(0.04, 0.0035, wh_sat(wet_shelf.x));
     let diffuse = rho * ((1.0 - f0) / 3.14159265);
@@ -122,4 +197,15 @@ fn hp_lit(m: HpSample, n_shaded: vec3f, n_geo: vec3f, v: vec3f, l: vec3f, direct
     let glint = hp_ggx(nc, v, l, h, clamp(wet_shelf.z, 0.06, 0.12), 0.02037);
     let coated = (1.0 - fv) * ((1.0 - fl) * base + bounce) + sun * glint + sky_rgb * (sky_open * fv);
     return mix(base + bounce, coated, c);
+}
+
+// Dry fibre sky reflection. Rougher fibres broaden the grazing lobe.
+fn hp_lit_sheen(m: HpSample, n_shaded: vec3f, n_geo: vec3f, v: vec3f, l: vec3f,
+                direct_rgb: vec3f, indirect_rgb: vec3f, sky_rgb: vec3f,
+                sky_open: f32, wet_shelf: vec3f, sheen_rgb: vec3f, sheen_rough: f32) -> vec3f {
+    let lit = hp_lit(m, n_shaded, n_geo, v, l, direct_rgb, indirect_rgb, sky_rgb, sky_open, wet_shelf);
+    let dry = (1.0 - wh_sat(wet_shelf.x)) * (1.0 - wh_sat(wet_shelf.y));
+    let grazing = pow(1.0 - wh_sat(dot(n_shaded, v)), mix(6.0, 2.0, wh_sat(sheen_rough)));
+    let weight = 0.18 * dry * grazing * smoothstep(0.45, 0.90, m.rough);
+    return lit + sky_rgb * sheen_rgb * (sky_open * m.ao * weight);
 }

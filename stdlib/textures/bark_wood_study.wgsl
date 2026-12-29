@@ -1,3 +1,12 @@
+//@import "../noise/value3.wgsl"
+//@import "../noise/grad_deriv.wgsl"
+//@import "../noise/ridged_spectra.wgsl"
+//@import "micro_filter.wgsl"
+//@import "micro_atoms.wgsl"
+//@import "../materials/dfg_lut.wgsl"
+//@import "../materials/openpbr.wgsl"
+//@import "../materials/micro_surface.wgsl"
+
 // Axial wood chart in mm. A slant through the depth carries longitudinal
 // fibres over the studio's bevel without changing the front face's pitch.
 fn wood_mm(p: vec3f) -> vec2f { return 1000.*vec2f(p.x+.58*p.z,p.y-.16*p.z); }
@@ -59,6 +68,16 @@ fn wood_slip(q: vec2f, pitch: vec2f, seed: i32) -> vec2f {
 }
 
 fn old_growth_cedar_bark_face(mm: vec2f,sc: WoodPitches,fp: f32) -> WoodFace {
+    return wood_cedar_bark(mm,sc,true);
+}
+
+// The nature page adds live moss later. Omit it from both pigment and
+// relief here, including the two offset probes that supply the slope.
+fn old_growth_cedar_bark_clean(mm: vec2f,sc: WoodPitches,fp: f32) -> WoodFace {
+    return wood_cedar_bark(mm,sc,false);
+}
+
+fn wood_cedar_bark(mm: vec2f,sc: WoodPitches,crevice_moss: bool) -> WoodFace {
     let lean=mm.x+.055*mm.y+25.*wood_noise(mm/vec2f(135,271)+2.2)
         +10.*wood_noise(mm/vec2f(56,119)-4.)+2.1*wood_noise(mm/vec2f(13,38)+1.7);
     let q=vec2f(lean,mm.y);
@@ -104,7 +123,10 @@ fn old_growth_cedar_bark_face(mm: vec2f,sc: WoodPitches,fp: f32) -> WoodFace {
     var col=mix(bast,rind,peeled)*(.93+.21*tissue+.10*strand)+.018*packet*split_tip+.038*fray;
     col=mix(col,vec3f(.135,.066,.033)+.022*strand,chip*(.035+.15*crown));
     col+=vec3f(.029,.026,.021)*chip_wall*(.4+.6*crown);
-    let moss=trough*smoothstep(.17,.71,wood_noise(q/vec2f(24,44)+9.8)+.27*strand);
+    var moss=0.;
+    if crevice_moss {
+        moss=trough*smoothstep(.17,.71,wood_noise(q/vec2f(24,44)+9.8)+.27*strand);
+    }
     col*=.90+.18*crown;
     col=mix(col,vec3f(.077,.092,.040)+.013*strand,.46*moss*(.5+.5*smoothstep(-.45,.34,tissue)));
     return WoodFace(col,h+.46*moss,.76-.12*trough,
@@ -230,6 +252,7 @@ fn wood_face(id: u32,mm: vec2f,sc: WoodPitches,fp: f32) -> WoodFace {
         case 0u: { return old_growth_cedar_bark_face(mm,sc,fp); }
         case 1u: { return knotted_burl_heartwood_face(mm,sc,fp); }
         case 2u: { return burnished_ash_staff_face(mm,sc,fp); }
+        case 4u: { return old_growth_cedar_bark_clean(mm,sc,fp); }
         default: { return weathered_split_timber_face(mm,sc,fp); }
     }
 }
@@ -243,6 +266,37 @@ fn wood_charts(id: u32,mm: vec2f,fp: f32) -> array<vec2f,7> {
     return array(q/vec2f(1.68,13.)+2.6,q/vec2f(.67,3.8)-5.4,q/vec2f(.27,1.7)+4.1,
         f.detail_charts[0],f.detail_charts[1],f.detail_charts[2],f.detail_charts[3]);
 }
+
+// Physical observation shared by the wood study and multi-material pages.
+// Keep this independent of the study's bank layout and native callbacks.
+struct WoodObs {
+    color: vec3f, slope: vec2f, height_m: f32, r4: f32, phase: vec2f,
+}
+
+fn wood_observe(uv_m: vec2f, fp_m: f32, finish: u32) -> WoodObs {
+    let mm = uv_m*1000.;
+    let pitch = max(fp_m*1000.,.001);
+    let step = max(.065,.18*pitch);
+    // The three physical probes give the same seven transformed filter
+    // pitches used by the legacy screen adapter, including ribbon bends,
+    // knot-compressed annual rings and the rotated chip bands.
+    let charts = wood_charts(finish,mm,fp_m);
+    let x_charts = wood_charts(finish,mm+vec2f(step,0),fp_m);
+    let y_charts = wood_charts(finish,mm+vec2f(0,step),fp_m);
+    var bands: WoodPitches;
+    for (var i=0u; i<7u; i++) {
+        bands[i] = max(length(x_charts[i]-charts[i]),length(y_charts[i]-charts[i]))*pitch/step;
+    }
+    let f = wood_face(finish,mm,bands,fp_m);
+    let x = wood_face(finish,mm+vec2f(step,0),bands,fp_m);
+    let y = wood_face(finish,mm+vec2f(0,step),bands,fp_m);
+    let jet = mc_microrelief_differentials(f.fibre,f.micro_mm,pitch/step,
+        x.fibre-f.fibre,y.fibre-f.fibre,vec3f(step,0,0),vec3f(0,step,0),vec2f(0));
+    let slope = (vec2f(x.height,y.height)-f.height+jet.yz)/step;
+    return WoodObs(max(vec3f(.003),f.color),slope,.001*(f.height+jet.x),
+        pow(f.rough,4.)+jet.w,vec2f(0));
+}
+
 fn wood_raster_face(id: u32,mm: vec2f,scale: f32,fp: f32) -> WoodFace {
     let charts=wood_charts(id,mm,fp);
     var pitches: WoodPitches;

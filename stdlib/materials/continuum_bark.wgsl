@@ -5,7 +5,9 @@ struct BarkSurface { albedo: vec3f, normal: vec3f, roughness: f32, height_m: f32
 struct BarkCut { height: f32, slope: vec2f, opening: f32, shoulder: f32, damp: f32 }
 
 fn continuum_bark_cylinder(p: vec3f, radius_m: f32) -> BarkChart {
-    let n = normalize(vec3f(p.x,0,p.z));
+    // Select before normalizing. A cap pole has no azimuth, so anchor its
+    // frame at angle zero (+Z radial, +X tangent), even on eager backends.
+    let n = normalize(select(vec3f(0,0,1),vec3f(p.x,0,p.z),dot(p.xz,p.xz)>=1e-12));
     let angle = 6.28318530718*fract(atan2(n.x,n.z)/6.28318530718);
     return BarkChart(vec2f(angle*radius_m,p.y),6.28318530718*radius_m,
         mat3x3f(vec3f(n.z,0,-n.x),vec3f(0,1,0),n),1.);
@@ -38,11 +40,32 @@ fn bark_taper(x: f32, inner: f32, outer: f32) -> vec2f {
     return vec2f(1.-f*f*(3.-2.*f),-6.*f*(1.-f)*sign(x)/(outer-inner));
 }
 fn bark_furrows(uv: vec2f, period: f32, fp: f32, seed: u32, depth: f32, cedar: bool) -> BarkCut {
+    return bark_furrow_grid(uv,vec2f(period,0),fp,seed,depth,cedar);
+}
+
+fn bark_furrows_periodic(uv_m: vec2f, span_m: vec2f, fp_m: f32, seed: u32, depth: f32) -> BarkCut {
+    // Reduce to one turn so opposite endpoints also agree in f32.
+    let uv = uv_m-floor(uv_m/span_m)*span_m;
+    return bark_furrow_grid(uv,span_m,fp_m,seed,depth,true);
+}
+
+fn bark_furrow_grid(uv: vec2f, span: vec2f, fp: f32, seed: u32, depth: f32, cedar: bool) -> BarkCut {
     // An old cedar sheds several short, overlapping scales per growth lane.
     let spacing = select(.29,.108,cedar);
-    let rise = select(.73,.214,cedar);
-    let count = bark_columns(period,spacing);
-    let pitch = bark_pitch(period,count,spacing);
+    let nominal = select(.73,.214,cedar);
+    let count = bark_columns(span.x,spacing);
+    let rows = bark_columns(span.y,nominal);
+    let pitch = bark_pitch(span.x,count,spacing);
+    let rise = bark_pitch(span.y,rows,nominal);
+    // Match both drift and its derivative across the axial seam. Open
+    // sheets and cylinders retain the original frequencies and speeds.
+    var rate = vec2f(5.8,14.1);
+    var speed = vec2f(.0928,.1269);
+    if rows > 0 {
+        let turn = 6.2831853 / select(1.,span.y,rows > 0);
+        rate = turn*max(vec2f(1),round(rate/turn));
+        speed = vec2f(.016,.009)*rate;
+    }
     let col = i32(floor(uv.x/pitch+.5));
     var cut = BarkCut(0.,vec2f(0),0.,0.,0.);
     for (var x = -1; x <= 1; x++) {
@@ -51,19 +74,22 @@ fn bark_furrows(uv: vec2f, period: f32, fp: f32, seed: u32, depth: f32, cedar: b
         // neighborhood, including on small wrapped billets.
         let skirt = select(vec2f(1,0),bark_taper(uv.x/pitch-f32(lane),1.,1.47),cedar);
         let bias = f32(bark_event(vec2i(lane,0),count,seed) & 65535u)/65536.;
-        let sway = 5.8*uv.y+6.2831853*bias;
-        let fray = 14.1*uv.y-3.1*bias;
+        let sway = rate.x*uv.y+6.2831853*bias;
+        let fray = rate.y*uv.y-3.1*bias;
         let drift = .016*sin(sway)+.009*sin(fray);
-        let drift_v = .0928*cos(sway)+.1269*cos(fray);
+        let drift_v = speed.x*cos(sway)+speed.y*cos(fray);
         let z = uv.y/rise+bias;
         let row = i32(floor(z));
         for (var y = -1; y <= 1; y++) {
-            let key = vec2i(lane,row+y);
+            // Wrap the identity alone. An event crossing an edge still
+            // needs the nearby image of its centre for distances and jets.
+            let key = vec2i(lane,bark_wrap(row+y,rows));
             let h = bark_event(key,count,seed ^ 0x9d087edeu);
             let r = unpack4x8unorm(h);
             let s = unpack4x8unorm(continuum_hash(h ^ 0x2afa70efu));
-            let center = rise*(f32(key.y)-bias+.5+.46*(r.x-.5));
-            let half_len = select(mix(.10,.60,r.y),mix(.076,.186,r.y),cedar);
+            let center = rise*(f32(row+y)-bias+.5+.46*(r.x-.5));
+            // The first omitted row is at least (1.5 - .23) pitches away.
+            let half_len = min(1.25*rise,select(mix(.10,.60,r.y),mix(.076,.186,r.y),cedar));
             let t = (uv.y-center)/half_len;
             if abs(t) >= 1. { continue; }
             let tip = bark_taper(t,select(.55,.33,cedar),1.);
@@ -149,19 +175,51 @@ fn bark_wound(uv: vec2f, period: f32, fp: f32, seed: u32, density: f32) -> BarkC
 // Tracked in the same wrapped chart as the plates. The smooth jet shifts a
 // group of neighbouring scales together as the cambium changes direction.
 fn bark_field(uv: vec2f, period: f32, spacing: vec2f, seed: u32) -> vec3f {
-    let count = bark_columns(period,spacing.x);
-    let pitch = vec2f(bark_pitch(period,count,spacing.x),spacing.y);
-    let q = uv/pitch;
+    return bark_field_periodic(uv,vec2f(period,0),spacing,seed);
+}
+
+// Value and two physical derivatives. Each zero span leaves that axis open.
+fn bark_field_periodic(uv_m: vec2f, span_m: vec2f, spacing: vec2f, seed: u32) -> vec3f {
+    let count = bark_columns(span_m.x,spacing.x);
+    let rows = bark_columns(span_m.y,spacing.y);
+    let pitch = vec2f(bark_pitch(span_m.x,count,spacing.x),bark_pitch(span_m.y,rows,spacing.y));
+    // Reduce whole turns before division so the endpoints agree in f32.
+    // The open trunk keeps its unwrapped coordinates on both axes.
+    let tile = count > 0 && rows > 0;
+    let turns = floor(uv_m/select(vec2f(1),span_m,tile));
+    let q = select(uv_m,uv_m-turns*span_m,tile)/pitch;
     let cell = vec2i(floor(q));
     let f = fract(q);
     let w = f*f*(3.-2.*f);
     let dw = 6.*f*(1.-f)/pitch;
-    let a = f32(bark_event(cell,count,seed) & 65535u)/65535.;
-    let b = f32(bark_event(cell+vec2i(1,0),count,seed) & 65535u)/65535.;
-    let c = f32(bark_event(cell+vec2i(0,1),count,seed) & 65535u)/65535.;
-    let d = f32(bark_event(cell+vec2i(1,1),count,seed) & 65535u)/65535.;
+    let lo = vec2i(cell.x,bark_wrap(cell.y,rows));
+    let hi = vec2i(cell.x,bark_wrap(cell.y+1,rows));
+    let a = f32(bark_event(lo,count,seed) & 65535u)/65535.;
+    let b = f32(bark_event(lo+vec2i(1,0),count,seed) & 65535u)/65535.;
+    let c = f32(bark_event(hi,count,seed) & 65535u)/65535.;
+    let d = f32(bark_event(hi+vec2i(1,0),count,seed) & 65535u)/65535.;
     return vec3f(mix(mix(a,b,w.x),mix(c,d,w.x),w.y),
         mix(b-a,d-c,w.y)*dw.x,mix(c-a,d-b,w.x)*dw.y);
+}
+
+// Linear RGB and exposed silver rind fraction. The donor modulates the
+// cinnamon palette by intensity, avoiding a blue cast on sheltered bast.
+fn bark_cedar_compose_calibrated(fiber: vec3f, f: BarkCut, weather: f32, flakes: vec3f,
+                                growth_moss: f32) -> vec4f {
+    let opening = saturate(f.opening);
+    let shoulder = saturate(f.shoulder*(1.-.72*opening));
+    let exposed = smoothstep(.10,.62,shoulder*(.55+.72*weather+.21*flakes.x));
+    let recess = smoothstep(.10,.78,opening);
+    let donor = max(vec3f(.01),fiber);
+    let bast = mix(vec3f(.135,.052,.022),vec3f(.245,.098,.041),
+        saturate(dot(donor,vec3f(2.4,1.4,.6))*mix(.75,1.15,weather)));
+    let rind = mix(vec3f(.165,.162,.156),vec3f(.265,.262,.254),
+        saturate(.42+.45*weather+.28*donor.r));
+    let split = mix(vec3f(.018,.008,.005),vec3f(.044,.015,.009),weather);
+    let fray = smoothstep(.35,.65,exposed)*(1.-smoothstep(.65,.90,exposed));
+    let layers = mix(bast,rind,exposed)*(1.+.18*(flakes.x-.5))+vec3f(.045,.030,.016)*fray;
+    let moss = saturate(growth_moss)*smoothstep(.16,.56,opening+.37*f.damp);
+    return vec4f(mix(mix(layers,split,recess),vec3f(.051,.069,.035),moss),exposed);
 }
 
 fn bark_cut_surface(chart: BarkChart, fp: MaterialFootprint,
