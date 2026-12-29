@@ -76,6 +76,17 @@ fn rs_limb(a:RsBranchEnd,b:RsBranchEnd,face:u32,corner:vec2f) -> RsPoint {
     let k=face+u32(corner.x); let n=rs_hand(k/2u)*select(seam,cross(seam,axis),(k&1u)!=0u);
     return RsPoint(end.center+end.radius*n,n,vec2f(.25*f32(k),end.arc/32.));
 }
+// Use six faces for primary boughs. Face zero supplies the same transported
+// seam as rs_limb, including when only the starting station has a stored seam.
+fn rs_limb_n(a:RsBranchEnd,b:RsBranchEnd,face:u32,sides:u32,corner:vec2f) -> RsPoint {
+    if sides==4u { return rs_limb(a,b,face,corner); }
+    let seam=rs_limb(a,b,0u,vec2f(0,corner.y));
+    var station=a;
+    if corner.y>.5 { station=b; }
+    let u=(f32(face)+corner.x)/f32(max(3u,sides));
+    let n=rs_turn(seam.n,cross(seam.n,rs_unit(station.axis)),RS_TAU*fract(u));
+    return RsPoint(station.center+station.radius*n,n,vec2f(u,seam.uv.y));
+}
 
 // Rectangular grids keep a finite end section. Local rib foot is exactly the sampled support.
 fn rs_litter_section(len:f32,seed:u32,x:f32,s:f32) -> vec2f {
@@ -110,7 +121,7 @@ fn rs_grid_pos(b:RsBlade,organ:u32,shape:vec2f,seed:u32,uv:vec2f) -> vec3f {
     return b.root+spine+(w*(x*across+camber)-foot)+select((.11*w*x*x+b.width*notch)*rs_unit(d),vec3f(0),salal);
 }
 fn rs_grid(b:RsBlade,organ:u32,shape:vec2f,seed:u32,uv:vec2f,rows:f32) -> RsPoint {
-    // Local differences keep the cupped margin from averaging across the entire wing.
+    // A half-blade chord averages away the local midrib camber. Keep taro's own spacing.
     let u=clamp(uv,vec2f(0),vec2f(1)); let dx=vec2f(select(.04,.25,organ==3u),0); let dy=vec2f(0,1./rows);
     let along=rs_grid_pos(b,organ,shape,seed,min(u+dy,vec2f(1)))-rs_grid_pos(b,organ,shape,seed,max(u-dy,vec2f(0)));
     let across=rs_grid_pos(b,organ,shape,seed,min(u+dx,vec2f(1)))-rs_grid_pos(b,organ,shape,seed,max(u-dx,vec2f(0)));
