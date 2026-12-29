@@ -50,9 +50,11 @@ This is a proposed next budget. The work completed in this review is recorded be
 
 ## Run the Ravine challenge
 
-The [Ravine Buddies file](../../../tools/loft-verify/visual_expedition/ravine.workflow.ts) runs the strategic review, competing builds and blind comparison in one launch on the checked-out Loft commit. It writes one verdict for the round. It uses [Fern Bank](../../../scenes/fern_bank/README.md) because that scene won the initial approach comparison, runs on the local Metal path and already supports a second view. [Ravine](../../ravine/figures/approach.webp) is a 960 × 540 capture of the external WebGPU application. Loft's own ravine_loft scene cannot stand in for it.
+The [Ravine Buddies workflow](../../../tools/loft-verify/visual_expedition/ravine.workflow.ts) asks whether one change can beat both [the external WebGPU opening](../../ravine/figures/approach.webp) and unchanged [Fern Bank](../../../scenes/fern_bank/README.md) without making the second Loft view worse. Fern Bank won the earlier approach comparison and already has a waterline camera. The plan runs once per launch. Its timers, feedback loops and shared ledger live inside that one workflow.
 
-Run from the primary Loft checkout. The installed Buddies CLI resolves a live plan against its current Git directory. The preview snapshots the plan and summarizes the first step. It does not dispatch agents or render.
+### Preview and launch
+
+Run from the primary Loft checkout. Preview snapshots the plan and reports the first step without rendering or dispatching models.
 
 ```sh
 cd "$HOME/git/loft"
@@ -61,7 +63,9 @@ plan="$PWD/tools/loft-verify/visual_expedition/ravine.workflow.ts"
 node "$runner" check "$plan" --repo "$PWD" --out "$PWD/out/studies/beat-ravine/preview"
 ```
 
-A live run uses the installed Codex models. The round shares a two-hour, $14 reservation budget. Up to six review calls reserve $1 each. Two builders reserve $4 each. An early pivot uses two or three reviews and skips both builds. Buddies checks reservations before calls. Provider billing can differ from those estimates. No cloud GPU is provisioned. The live command takes a fresh snapshot and pins HEAD at launch.
+**Budget.** The live file interprets 40k as Buddies' USD reservation ceiling of $40,000. Verify the unit before dispatch. The two-hour window limits new work. Admitted calls can finish later. The current attempt limits give at most 79 model calls and $115 of declared reservations in one uninterrupted run. That includes three opening reviews, twelve trials at up to $8 each, four theory calls, eight challenges and four director decisions. A builder reserves $4 and each other call reserves $1. Pauses and relaunches can add calls. Buddies has no price entries for the configured Codex models in the inspected version. Reservations cannot guarantee a provider billing limit.
+
+The live command pins HEAD and uses local GPU capture. It requires the committed [capture helper](../../../tools/loft-verify/visual_expedition/capture.mjs), Git with Cambium, an existing primary `target/lab/loft`, the shared Mac agent-build gate, tar, cwebp and dwebp. Keep board messaging disabled so the reviews stay separate. No cloud GPU is provisioned.
 
 ```sh
 id="ravine-$(date +%Y%m%d-%H%M%S)"
@@ -69,15 +73,40 @@ node "$runner" run "$plan" --id "$id" --detach
 node "$runner" status "$id"
 ```
 
-Use `node "$runner" stop "$id" --why "End visual study"` to stop the run. A held run waits for intervention. Check the step reason before starting a fresh round. Keep board messaging off to separate the reviews. The [capture helper](../../../tools/loft-verify/visual_expedition/capture.mjs) must be committed at the launch revision. It expects Git with Cambium, an existing primary `target/lab/loft`, the shared Mac agent-build gate, tar, cwebp and dwebp. No photographs, ignored prior images, portrait inputs or shader patches need to be staged.
+To stop an active run, use `node "$runner" stop "$id" --why "End visual study"`.
 
-### How to interpret the result
+### What runs together
 
-1. The local control renders before the first model call. Two reviewers see the real reference and unchanged Loft independently. One diagnoses the pictures. The other reads the prior evidence and challenges whether the two builds are worth doing. A disagreement gets a third read. A decision to pivot records the alternative and ends the round before any builder starts. Missing evidence holds the run.
-2. If the test goes ahead, each isolated builder gets its visual diagnosis, the strongest objection and a measurable stopping condition. Each makes one scene-local commit. They cannot change the camera schedule, image postprocess, compiler or capture script. One changes form and the other light or surface response. The host reads their WGSL from Git. No builder executes a render.
-3. The host repeats the opening and checks the lossless image and binary hashes. It renders two views per fork with the same nine eye samples, seed, resolution and exposure controls. Loft images go through q95 WebP and back to PNG. The captured WebP is decoded once. The saved source views have different histories. No GPU speed comparison follows from this test.
-4. New judges receive no diagnoses, strategy reviews, or builder reports. Two independent image-only calls rank four openings and three separately shuffled waterline frames. The latter protect against a camera-specific trick. There is no matched external waterline. Only a unique first-place challenger on the opening that at least ties unchanged Loft at water level earns a vote. When the first two support different choices, a third judge sees the frames in another order. Two abstentions end the vote. Each judge gets a detached evidence commit with masked PNGs, separate from the candidate commits. Masking hides names and version history. Familiar scenes may still be recognizable.
-5. Read `out/studies/beat-ravine/round-*/verdict.json` in the primary checkout for the vote details, keys, competing explanation, candidate hashes and next step. The run also keeps raw inputs, captures and manifests. Check the stage field to distinguish a direction change before building from a rejected comparison. Two supporting votes earn **HUMAN_REVIEW**. Otherwise the result is **PIVOT**. In both cases Buddies can report `met`, meaning the experiment finished. Missing pixels, malformed ranks, out-of-scope edits, identical openings or a changed control put the run on hold. Nothing automatically merges or pushes. Motion, actual human preference and performance still need their own evidence.
+The control render comes first. If it fails, no model call starts. A visual diagnosis and a challenge to the strategy then run independently. Disagreement gets a third opinion. An early **PIVOT** stops before any build. Missing evidence holds the run.
+
+After that decision, each visual lane researches, builds, renders, receives a blind critique and can start another experiment as soon as its own result arrives. Six Codex slots serve the whole plan. One local capture slot serializes GPU batches. A slow geometry build leaves the other lanes free to advance. There is no recurring job outside the expedition.
+
+| Chain | Work | When it repeats |
+| --- | --- | --- |
+| Geometry | Banks, cliffs and growth | Each visual lane gets up to two attempts. |
+| Lighting | Openings, shaft, spray and light transport | A failed comparison informs a different mechanism. |
+| Materials | Surface response and pool | Researchers can inspect their prior opening, patch and feedback. |
+| Composition | Fringe, riparian plants and valley staging | A win ends that lane. The director can authorize a third attempt after a loss. |
+| Theory | Derive a quantitative prediction, then independently check it | At launch of the lanes and again after an hour if work remains. Rejected claims are marked. |
+| Red team | Challenge the weakest causal claim and name a cheaper test | First result or 15 minutes, then every two results or 15 minutes. Eight visits maximum. |
+| Director | Continue, redirect, retire or grant an extra experiment in one lane | First result or 30 minutes, then every three results or 30 minutes. Four visits maximum. |
+
+Observer timers run while visual work remains. A visit waits for its own predecessor. Decisions apply to future attempts and leave active work alone. The scheduler stops when work runs out, even if time remains.
+
+### What counts as a win
+
+Each builder makes one isolated shader commit on the frozen base. The host checks its parent and file scope, repeats the opening losslessly and checks control and executable hashes. It renders two 960 × 540 views with nine eye samples per pixel. Loft frames pass through q95 WebP before PNG review. The external reference is a saved WebP with a different capture history.
+
+Two fresh judges see three shuffled openings and two independently shuffled waterline frames. They receive no intervention, ledger or label key. A vote requires a credible opening that uniquely beats both controls and at least ties unchanged Loft at the waterline. There is no matched external waterline. Split votes go to a third judge. Two votes shortlist a candidate. The comparison establishes neither motion quality nor speed.
+
+### Reading and recovering a run
+
+In the primary checkout, inspect `out/studies/beat-ravine/round-*/`.
+
+- `ledger.json` records dispatched inputs, completion order, findings and steering. A paused evaluation can replay pending work with the original prompts. Completed entries retain their decisions.
+- `capture-*/manifest.json` records each batch, hashes, image labels and candidate revision. Raw frames stay in that capture's `raw/` folder.
+- `verdict.json` records the stopping stage, votes, shortlist and next step. **HUMAN_REVIEW** leaves multiple winners unranked. A sole winner gets a recommended commit. **PIVOT** can be a completed experiment, so Buddies status `met` alone says nothing about visual quality. No candidate merges or pushes automatically.
+- An incomplete lane leaves siblings running and blocks a full verdict with **NEED_EVIDENCE**. Check Buddies status first if capture or initial review failed before a ledger or verdict existed. Correct the cause and launch a fresh round for cached failures.
 
 ## Historical evidence
 
