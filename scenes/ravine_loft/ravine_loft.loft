@@ -1,85 +1,181 @@
-use wgsl "../../stdlib/materials/habitat_bake.wgsl" as pg
-use wgsl "../../stdlib/lighting/canopy_bake.wgsl" as gi
-use wgsl "ravine_gi.wgsl" as rav_gi
-use wgsl "ravine_loft.wgsl" as s
-
+# SPDX-License-Identifier: Apache-2.0
 param anim: f = 0 in 0..1
 param cam: f = 0 in 0..2
 param dolly: f = 0 in -0.15..0.15
+param mat_tier: u = 1 in 0..2
+
+use wgsl "../../stdlib/materials/continuum_nature_bake.wgsl" as pages override {
+  MAT_TIER: mat_tier, CN_SLOTS: 2
+}
+use wgsl "../../stdlib/materials/karst_solid_bake.wgsl" as ks
+use wgsl "../../stdlib/lighting/canopy_bake.wgsl" as gi override {
+  CG_SUN0_X: 0.38, CG_SUN0_Y: 0.82, CG_SUN0_Z: 0.43,
+  CG_SUN1_X: -0.18, CG_SUN1_Y: 0.90, CG_SUN1_Z: -0.39,
+  CG_SUN0_WEIGHT: 0.78, CG_BACKLIT_TRANS: 0.35
+}
+use wgsl "ravine_loft.wgsl" as s
+use wgsl "ravine_gi.wgsl" as donors override { MAT_TIER: mat_tier }
+use wgsl "ravine_gorge.wgsl" as terrain override { MAT_TIER: mat_tier }
+use wgsl "ravine_proc_botany.wgsl" as pb
+use wgsl "ravine_falls.wgsl" as falls
+use wgsl "ravine_water_and_post.wgsl" as water
+
+struct ContinuumRow { w0: u, w1: u, w2: u, w3: u, w4: u }
+struct KarstVoxel { w0: u, w1: u }
 struct FloraRow { a: v4, b: v4 }
 struct PlantInst { pos_scale: v4, fwd_wind: v4, up_offset: v4 }
+struct BryoSite { pos_size: v4, n_tone: v4 }
 
-target Raw: rgba16f 1280x256
-target Pigment: rgba16f 2000x272
-target Relief: rgba16f 2000x272
 target Rest: rgba32f 512x340
 target Vox: rgba16f 384x480
 target Coarse: rgba16f 192x120
 target Exitant: rgba16f 384x480
 target Bounce: rgba16f 384x480
 target Opening: rgba16f 384x480
-target Wave: rgba16f 256x512
+target Wave: rgba16f 322x642
 target SunShadow: depth32f 1664x1664
+target ContactZ: depth32f view
+target Mirror: rgba16f view * 0.5
+target MirrorZ: depth32f view * 0.5
 target WaterLayer: rgba16f view
 target FlowZ: depth32f view
-target Air: rgba16f 640x360
+target Air: rgba16f view * 0.5
 
 schedule Main {
   sampler(Linear, address: clamp)
-  table(Flora, row: FloraRow, capacity: 73768)
-  table(Instances, row: PlantInst, capacity: 4912)
-  pass seed_pages on load writes [Raw as RawOut] {
-    dispatch(pg::hp_seed, Raw)
+  # Exactly two complete mip chains. The reader detects compact packing by row count.
+  table(Nature, row: ContinuumRow, capacity: if mat_tier == 0 { 174762 } else if mat_tier == 1 { 699050 } else { 2796202 })
+  table(KarstSolid, row: KarstVoxel, capacity: 299593)
+  table(Flora, row: FloraRow, capacity: 71400)
+  table(Instances, row: PlantInst, capacity: 2296)
+  table(BryoSites, row: BryoSite, capacity: 4352)
+  table(ProcSites, row: BryoSite, capacity: 42)
+
+  # Deposit uses 8x8 tiles. The reductions use 64 consecutive cells per group.
+  # Both materials run in Z. Levels past the last texel return immediately.
+  pass nature_deposit on load writes [Nature as NatureOut] {
+    dispatch(pages::cn_deposit, if mat_tier == 0 { v3(32,32,2) } else if mat_tier == 1 { v3(64,64,2) } else { v3(128,128,2) })
   }
-  pass filter_pages on load reads [Raw] writes [Pigment as PigmentOut, Relief as ReliefOut] {
-    dispatch(pg::hp_filter, Pigment)
+  pass nature_m1 on load writes [Nature as NatureOut] {
+    dispatch(pages::cn_reduce_1, v3(if mat_tier == 0 { 256.0 } else if mat_tier == 1 { 1024.0 } else { 4096.0 },1,2))
   }
+  pass nature_m2 on load writes [Nature as NatureOut] {
+    dispatch(pages::cn_reduce_2, v3(if mat_tier == 0 { 64.0 } else if mat_tier == 1 { 256.0 } else { 1024.0 },1,2))
+  }
+  pass nature_m3 on load writes [Nature as NatureOut] {
+    dispatch(pages::cn_reduce_3, v3(if mat_tier == 0 { 16.0 } else if mat_tier == 1 { 64.0 } else { 256.0 },1,2))
+  }
+  pass nature_m4 on load writes [Nature as NatureOut] {
+    dispatch(pages::cn_reduce_4, v3(if mat_tier == 0 { 4.0 } else if mat_tier == 1 { 16.0 } else { 64.0 },1,2))
+  }
+  pass nature_m5 on load writes [Nature as NatureOut] {
+    dispatch(pages::cn_reduce_5, v3(if mat_tier == 0 { 1.0 } else if mat_tier == 1 { 4.0 } else { 16.0 },1,2))
+  }
+  pass nature_m6 on load writes [Nature as NatureOut] {
+    dispatch(pages::cn_reduce_6, v3(if mat_tier == 2 { 4.0 } else { 1.0 },1,2))
+  }
+  pass nature_m7 on load writes [Nature as NatureOut] {
+    dispatch(pages::cn_reduce_7, v3(1,1,2))
+  }
+  pass nature_m8 on load writes [Nature as NatureOut] {
+    dispatch(pages::cn_reduce_8, v3(1,1,2))
+  }
+  pass nature_m9 on load writes [Nature as NatureOut] {
+    dispatch(pages::cn_reduce_9, v3(1,1,2))
+  }
+  pass nature_m10 on load writes [Nature as NatureOut] {
+    dispatch(pages::cn_reduce_10, v3(1,1,2))
+  }
+
+  pass karst_l0 on load writes [KarstSolid as KarstSolidOut] { dispatch(ks::ks_bake_l0, v3(16,16,16)) }
+  pass karst_m1 on load writes [KarstSolid as KarstSolidOut] { dispatch(ks::ks_reduce_m1, 512) }
+  pass karst_m2 on load writes [KarstSolid as KarstSolidOut] { dispatch(ks::ks_reduce_m2, 64) }
+  pass karst_m3 on load writes [KarstSolid as KarstSolidOut] { dispatch(ks::ks_reduce_m3, 8) }
+  pass karst_m4 on load writes [KarstSolid as KarstSolidOut] { dispatch(ks::ks_reduce_m4, 1) }
+  pass karst_m5 on load writes [KarstSolid as KarstSolidOut] { dispatch(ks::ks_reduce_m5, 1) }
+  pass karst_m6 on load writes [KarstSolid as KarstSolidOut] { dispatch(ks::ks_reduce_m6, 1) }
+
   pass rest_sites on load writes [Rest as RestOut] {
     dispatch(s::rest_cs, Rest)
   }
   pass grow_flora on load reads [Rest] writes [Flora as FloraWrite, Instances as InstWrite] {
-    dispatch(s::grow_flora, 289)
+    dispatch(s::grow_flora, 279)
   }
-  pass inject on load reads [Rest, Pigment, Relief, Linear] writes [Vox as VoxOut] {
-    dispatch(s::inject_cs, Vox)
+  pass bake_bryo on load reads [Rest] writes [BryoSites as BryoOut, ProcSites as ProcOut] {
+    dispatch(pb::bryo_bake_cs, 68)
+  }
+  pass inject on load reads [Rest, Nature] writes [Vox as VoxOut] {
+    dispatch(donors::inject_cs, Vox)
   }
   pass reduce on load reads [Vox] writes [Coarse as CoarseOut] {
     dispatch(gi::cg_reduce, Coarse)
   }
   pass return_light on load reads [Vox, Coarse] writes [Exitant as ExitantOut] {
-    dispatch(rav_gi::rav_return_cs, Exitant)
+    dispatch(gi::cg_return, Exitant)
   }
   pass gather on load reads [Exitant] writes [Bounce as BounceOut, Opening as OpeningOut] {
     dispatch(gi::cg_gather, Bounce)
   }
+
   pass waves writes [Wave as WaveOut] {
-    dispatch(s::wave_cs, Wave)
+    dispatch(water::wave_cs, Wave)
   }
   pass shadow_terrain reads [Rest] writes [SunShadow] {
-    draw(s::solid_shadow_vs, s::depth_fs, vertices: 509952, cull: none, blend: opaque)
+    draw(terrain::solid_shadow_vs, terrain::depth_fs, vertices: 509952, cull: none, blend: opaque)
   }
   pass shadow_botany reads [Flora as FloraRead, Instances as InstRead] writes [SunShadow] {
-    draw(s::leaf_shadow_vs, s::depth_fs, vertices: 1278168, cull: none, blend: opaque)
+    draw(s::leaf_shadow_vs, s::leaf_shadow_fs, vertices: 1248048, cull: none, blend: opaque)
+  }
+  pass shadow_proc reads [ProcSites as ProcRead] writes [SunShadow] {
+    draw(pb::proc_shadow_vs, pb::depth_fs, vertices: 433152, cull: none, blend: opaque)
+  }
+
+  # Reflection reverses winding. The depth buffer stays in ordinary forward Z.
+  pass mirror_sky reads [FrameUniform] writes [Mirror] {
+    draw(water::screen_vs, water::mirror_sky_fs, vertices: 3, cull: none, blend: opaque)
+  }
+  pass mirror_terrain reads [FrameUniform, Rest, Nature, KarstSolid, SunShadow, Bounce, Opening, Wave, Linear] writes [Mirror, MirrorZ] {
+    draw(terrain::mirror_solid_vs, terrain::mirror_solid_fs, vertices: 509952, cull: none, blend: opaque)
+  }
+  pass mirror_botany reads [FrameUniform, Flora as FloraRead, Instances as InstRead, SunShadow, Bounce, Opening, Linear] writes [Mirror, MirrorZ] {
+    draw(s::mirror_leaf_vs, s::mirror_leaf_fs, vertices: 1248048, cull: none, blend: opaque)
+  }
+  pass mirror_proc reads [FrameUniform, ProcSites as ProcRead, SunShadow, Bounce, Opening, Linear] writes [Mirror, MirrorZ] {
+    draw(pb::mirror_proc_vs, pb::mirror_proc_fs, vertices: 433152, cull: none, blend: opaque)
+  }
+  pass mirror_fall reads [FrameUniform, SunShadow] writes [Mirror, MirrorZ] {
+    draw(falls::mirror_fall_vs, falls::mirror_fall_fs, vertices: 6, cull: none, blend: alpha)
+  }
+
+  pass contact_depth reads [FrameUniform, Rest] writes [ContactZ] {
+    draw(terrain::contact_vs, terrain::depth_fs, vertices: 509952, cull: none, blend: opaque)
   }
   pass sky reads [FrameUniform] writes [ColorHdr] {
-    draw(s::screen_vs, s::sky_fs, vertices: 3, cull: none, blend: opaque)
+    draw(water::screen_vs, water::sky_fs, vertices: 3, cull: none, blend: opaque)
+  }
+  pass gorge_pass reads [FrameUniform, Rest, Nature, KarstSolid, ContactZ, SunShadow, Bounce, Opening, Wave, Linear] writes [ColorHdr, DepthBuf] {
+    draw(terrain::solid_vs, terrain::solid_fs, vertices: 509952, cull: none, blend: opaque)
   }
   pass botany_pass reads [FrameUniform, Flora as FloraRead, Instances as InstRead, SunShadow, Bounce, Opening, Linear] writes [ColorHdr, DepthBuf] {
-    draw(s::leaf_vs, s::leaf_fs, vertices: 2301144, cull: none, blend: opaque)
+    draw(s::leaf_vs, s::leaf_fs, vertices: 1681584, cull: none, blend: opaque)
   }
-  pass gorge_pass reads [FrameUniform, Rest, SunShadow, Pigment, Relief, Bounce, Opening, Wave, Linear] writes [ColorHdr, DepthBuf] {
-    draw(s::solid_vs, s::solid_fs, vertices: 509952, cull: none, blend: opaque)
+  pass proc_botany_pass reads [FrameUniform, ProcSites as ProcRead, SunShadow, Bounce, Opening, Linear] writes [ColorHdr, DepthBuf] {
+    draw(pb::proc_vs, pb::proc_fs, vertices: 433152, cull: none, blend: opaque)
   }
-  pass water_pass reads [FrameUniform, Rest, ColorHdr as Opaque, SunShadow, Wave, Bounce, Opening, Linear] writes [WaterLayer, FlowZ] {
-    draw(s::water_vs, s::water_fs, vertices: 194310, cull: none, blend: opaque)
+  # 1536 stars, 1024 shoots, 1792 fibre sites. Millimetre detail is beauty-only.
+  pass bryophyte_pass reads [FrameUniform, BryoSites as BryoRead, SunShadow, Bounce, Opening, Linear] writes [ColorHdr, DepthBuf] {
+    draw(pb::bryo_vs, pb::bryo_fs, vertices: 585216, cull: none, blend: opaque)
   }
-  pass waterfall_pass reads [FrameUniform, Rest, ColorHdr as Opaque, SunShadow, Wave] writes [WaterLayer, FlowZ] {
-    draw(s::fall_vs, s::fall_fs, vertices: 12288, cull: none, blend: alpha)
+  pass water_pass reads [FrameUniform, Rest, ColorHdr as Opaque, Mirror, MirrorZ, SunShadow, Wave, Bounce, Opening, Linear] writes [WaterLayer, FlowZ] {
+    draw(water::water_vs, water::water_fs, vertices: 307200, cull: none, blend: opaque)
   }
-  pass mist_pass reads [FrameUniform, ColorHdr as Opaque, WaterLayer, FlowZ] writes [Air] {
-    draw(s::screen_vs, s::mist_fs, vertices: 3, cull: none, blend: opaque)
+  pass waterfall_pass reads [FrameUniform, ColorHdr as Opaque, SunShadow, Wave] writes [WaterLayer, FlowZ] {
+    draw(falls::plunge_box_vs, falls::plunge_box_fs, vertices: 6, cull: none, blend: alpha)
+  }
+  pass mist_pass reads [FrameUniform, ColorHdr as Opaque, WaterLayer, FlowZ, SunShadow] writes [Air] {
+    draw(water::screen_vs, water::mist_fs, vertices: 3, cull: none, blend: opaque)
   }
   pass finish_pass reads [FrameUniform, ColorHdr as Opaque, WaterLayer, FlowZ, Air] writes [Swapchain] {
-    draw(s::screen_vs, s::finish_fs, vertices: 3, cull: none, blend: opaque)
+    draw(water::screen_vs, water::finish_fs, vertices: 3, cull: none, blend: opaque)
   }
 }

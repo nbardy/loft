@@ -4,14 +4,10 @@
 //@import "../../stdlib/botany/gorge_flora.wgsl"
 //@import "../../stdlib/lighting/canopy_grid.wgsl"
 //@import "../../stdlib/materials/habitat_pages.wgsl"
-//@import "../../stdlib/render/shore_resolve.wgsl"
+//@import "../../stdlib/render/planar_mirror.wgsl"
+//@import "../../stdlib/domains/plunge.wgsl"
 
 @group(0) @binding(2) var<storage, read> loft_params: array<vec4f>;
-struct PlantInst { pos_scale:vec4f, fwd_wind:vec4f, up_offset:vec4f }
-@group(1) @binding(1) var<storage, read> InstRead: array<PlantInst>;
-@group(2) @binding(1) var<storage, read_write> InstWrite: array<PlantInst>;
-@group(1) @binding(0) var<storage, read> FloraRead: array<FloraVertex>;
-@group(2) @binding(0) var<storage, read_write> FloraWrite: array<FloraVertex>;
 @group(3) @binding(0) var RestOut: texture_storage_2d<rgba32float, write>;
 @group(3) @binding(1) var Rest: texture_2d<f32>;
 @group(3) @binding(2) var VoxOut: texture_storage_2d<rgba16float, write>;
@@ -19,8 +15,8 @@ struct PlantInst { pos_scale:vec4f, fwd_wind:vec4f, up_offset:vec4f }
 @group(3) @binding(5) var WaveOut: texture_storage_2d<rgba16float, write>;
 @group(3) @binding(6) var Wave: texture_2d<f32>;
 @group(3) @binding(7) var SunShadow: texture_depth_2d;
-@group(3) @binding(8) var Pigment: texture_2d<f32>;
-@group(3) @binding(9) var Relief: texture_2d<f32>;
+@group(3) @binding(8) var Mirror: texture_2d<f32>;
+@group(3) @binding(9) var MirrorZ: texture_depth_2d;
 @group(3) @binding(10) var Bounce: texture_2d<f32>;
 @group(3) @binding(11) var Opening: texture_2d<f32>;
 @group(3) @binding(12) var Linear: sampler;
@@ -29,35 +25,34 @@ struct PlantInst { pos_scale:vec4f, fwd_wind:vec4f, up_offset:vec4f }
 @group(3) @binding(15) var FlowZ: texture_depth_2d;
 
 const UP = vec3f(0,1,0);
-const SUN = vec3f(.2994018,.7584845,-.5788435); // normalize(vec3f(.30,.76,-.58))
-const SOLAR = vec3f(5.90,5.42,4.35);
+const SUN = vec3f(.37967741,.81930389,.42963497); // normalize(vec3f(.38,.82,.43))
+const SOLAR = vec3f(6.60,5.90,4.55);
 const SKY = vec3f(.60,.78,.94);
+// Per metre along a submerged ray, in either direction through the surface.
+const POOL_EXTINCTION = vec3f(1.43,.814,1.61);
 const LIP = vec3f(-.42,3.14,-17.4);
 const WIDTH = .95;
-const SPRAY_WIDTH = 1.52*WIDTH;
-fn fall_radius(tau:f32) -> f32 { return .50+.022*tau-.24*wh_sq(saturate(1.-tau/.39)); }
+const RAV_PLUNGE = Plunge(LIP,WIDTH,1.25,0.);
 fn gorge_light(g:CgLight,n:vec3f) -> vec3f {
     // Keep the gather's recirculated light in shadow and roll off bright donors.
-    let fill = vec3f(.052,.054,.036)/.18 * (.86+.24*(1.-n.y)) * (.58+.42*g.opening);
+    let fill = vec3f(.024,.028,.025)/.18 * (.82+.18*max(n.y,0.)) * (.32+.42*g.opening);
     let b_max = max(g.bounce.r,max(g.bounce.g,g.bounce.b));
-    let bounce = g.bounce/(1.05+.45*b_max);
-    return fill+bounce+.85*SKY*cg_sky(g,n);
+    let bounce = g.bounce/(1.65+.75*b_max);
+    return fill+bounce+.68*SKY*cg_sky(g,n);
 }
 fn sandbar_bounce(p:vec3f,n:vec3f) -> vec3f {
     let d = vec3f(2.90,.35,-13.65)-p;
     let dist2 = dot(d,d)+2.20;
     let l = d*inverseSqrt(dist2);
     let facing = smoothstep(-.15,.85,dot(n,l))*smoothstep(-.30,.60,p.y-.35);
-    return vec3f(.42,.33,.18)*(facing*3.80/dist2)*smoothstep(0.,2.20,p.x);
+    return vec3f(.42,.33,.18)*(facing*2.20/dist2)*smoothstep(.60,2.20,p.x);
 }
 const ORIGIN = vec2f(-6.4,-19);
-const STEP = .05;
-fn fall_vel() -> vec3f { return vec3f(0,-.21,1.25/ri_fall_tau(LIP.y,.21)); }
-fn plunge() -> vec3f { return ri_fall_pos(LIP,fall_vel(),ri_fall_tau(LIP.y,.21)); }
+const STEP = .04;
+fn plunge() -> vec3f { return vec3f(LIP.x,RAV_PLUNGE.level,LIP.z+RAV_PLUNGE.reach); }
 fn rav_time() -> f32 { return 6.*loft_params[3].x; }
 fn unit(v:vec3f) -> vec3f { return rs_unit(v); }
 fn bell(x:f32) -> f32 { return exp(-x*x); }
-fn moss_tint(t:f32) -> vec3f { return mix(vec3f(.72,.78,.44),vec3f(1.26,.94,.52),smoothstep(.28,.82,t)); }
 fn heading(a:f32) -> vec3f { return vec3f(cos(a),0,sin(a)); }
 fn quad_uv(i:u32) -> vec2f {
     return array(vec2f(0,0),vec2f(1,0),vec2f(1,1),vec2f(0,0),vec2f(1,1),vec2f(0,1))[i%6u];
@@ -75,11 +70,15 @@ fn wall(side:f32, y:f32, z:f32) -> f32 {
     let ridge = .41*abs(sin(1.52*z+side+.36*y+sin(2.3*y+.56*z)))-.21;
     let spur = ledge+ridge+.31*sin(1.21*z+side)*cos(.88*y+.46*z);
     let x = mix(creek(z),-.22,brow)+side*(mix(width,2.05,brow)+spur*(1.-.50*brow));
-    // An east-bank ray advances 0.395 m in X per metre of rise. Open above the ledges.
+    // A sun ray advances 0.463 m east per metre of rise. Open above the ledges.
     let flare = smoothstep(-16.,-9.4,z)*smoothstep(1.25,4.35,y)*step(0.,side);
-    return mix(x,max(x,2.88+.405*y+.42*spur),flare);
+    return mix(x,max(x,2.88+.49*y+.42*spur),flare);
 }
-fn brink(x:f32) -> f32 { return LIP.y+.018-.12*wh_sq(x-LIP.x+.045); }
+fn brink(x:f32) -> f32 {
+    // Rock teeth line up with the two starved tongues in pl_curtain.
+    let u = (x-LIP.x)/(.5*WIDTH);
+    return LIP.y-.018-.037*wh_sq(u+.11)+.087*bell((u+.27)/.18)+.054*bell((u-.53)/.14);
+}
 fn back(x:f32, y:f32) -> f32 {
     let rim = abs(x-LIP.x+.048*sin(6.1*y));
     let cut = 1.-smoothstep(.34,.88,rim);
@@ -105,7 +104,7 @@ fn canopy_aperture(p:vec3f) -> f32 {
 fn part_gap_tip(p:vec3f) -> vec3f {
     let gap = bell((p.z+11.4)/3.4);
     let side = select(-1.,1.,p.x>=.35);
-    let clear_x = .35+side*max(abs(p.x-.35),1.55*gap);
+    let clear_x = .35+side*max(abs(p.x-.35),.62*gap);
     return vec3f(mix(p.x,clear_x,gap),p.y+.55*gap,p.z);
 }
 
@@ -136,6 +135,10 @@ fn rav_project(c:SrCam,p:vec3f) -> vec4f {
     let z = dot(d,c.fwd);
     let xy = vec2f(dot(d,c.right)/c.aspect,dot(d,c.up))/c.tan_half_fov;
     return vec4f(xy,(z-c.near_z)*c.far_z/(c.far_z-c.near_z),z);
+}
+fn rav_mirror() -> PmView {
+    // Overscan keeps the reflected banks available as the wave normal tilts.
+    return pm_view(rav_camera(),pm_plane_horiz(0.),vec2f(1.12,1.12));
 }
 fn rav_ray(c:SrCam,uv:vec2f) -> vec3f {
     let xy = (2.*uv-1.)*c.tan_half_fov;
