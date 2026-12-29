@@ -2,7 +2,7 @@
 
 The first thing to move is a line in the sunlit face. A shelf of sand runs out of support, drops, and breaks into a heavy amber curtain. One side catches the light as the high lip lifts it. Across the gap the deep red interior stays legible. Grains roll off the low lip into darkness while the shoulder drives the pale dust into the sky.
 
-[Control film](../../out/sandworm_atlas/ingestion/Ingestion.html) · [Direction](NORTH_STAR.md) · [Previous solver](DRAWDOWN.md)
+[Watch Tide](../../out/sandworm_atlas/tide/Tide.html) · [Control film](../../out/sandworm_atlas/ingestion/Ingestion.html) · [Direction](NORTH_STAR.md) · [Previous solver](DRAWDOWN.md)
 
 ## What would change the shot
 
@@ -133,7 +133,7 @@ Use [EON rough diffuse reflection](https://jcgt.org/published/0014/01/06/paper-l
 
 [Royer and colleagues](https://arxiv.org/abs/1012.2399) and the [X-ray experiments by Homan and colleagues](https://arxiv.org/abs/1412.2907) informed the distinction between moving bed, detached sand and entrained gas. The sizes and loading conditions in those experiments differ from the shot. The following approximation is specific to this scene.
 
-Issue the near-field spray from the most recent *completed* release. Split the optical area over two surface steps. Weight the donors by their compression, predict the rising surface to each random birth time and deposit the grains in the same folded volume the camera and lights sample.
+In the first plume study, issue the near-field spray from the most recent *completed* release. Split the optical area over two surface steps. Weight the donors by their compression, predict the rising surface to each random birth time and deposit the grains in the same folded volume the camera and lights sample.
 
 Use a rolling parcel of air with excess velocity decaying on a carrier time τ. With age t, the cumulative drift time is b = τ (1−exp(−t/τ)). A turn rate per unit distance 1/L gives a total turn θ = b |v| / L. The displacement over that arc is the velocity rotated by half the turn and multiplied by b sinc(θ/2). The wind takes over during t−b and the fine grains settle relative to the air. This is an analytic local approximation to entrainment. It does not solve pore pressure.
 
@@ -163,7 +163,7 @@ Instead, separate the unsupported layer as the free span opens. Preserve the col
 
 There are two different clocks. The void in a rendered terrain triangle varies linearly between the two recorded surfaces. The unsupported slab itself falls on a parabola. Using the parabola twice put the floor 2.13 mm too low halfway through an ordinary 24 Hz fall. A gap can also close and reopen between two positive endpoint heights. Solve the time of the first collision with the moving floor before deciding whether the new release has happened. A ramp that starts at the beginning of the tick showed the opening up to 10.85 ms early.
 
-A column of upper thickness h loses a fraction q of its support as the gap opens. Lower its drawn surface by q times the sum of h and the *interpolated* air gap. Distribute qh × 0.72² cubic metres among the suspended samples. The samples use the same tent basis in the ground plane as the bed, with an independent depth stratum. Evaluate the top at the free-flight time. The sample can scatter over only the part of the shutter for which it exists. It still owns all of its mass.
+A column of upper thickness h loses a fraction q of its support as the gap opens. Lower its drawn surface by q times the sum of h and the *interpolated* air gap. Distribute qh × 0.72² cubic metres among the suspended samples. The first pass used the bed’s tent basis in the ground plane, with an independent depth stratum. The final cut uses a quadratic spline for both removal and release. Evaluate the top at the free-flight time. The sample can scatter over only the part of the shutter for which it exists. It still owns all of its mass.
 
 The initial contour erased the surface even where the remaining sand should have hidden the sky. Keep a recessed floor and cut the opening only inside both the aperture and the swept lining near the thin edge. Inset it by half a column diagonal. The same signed clearance reaches the camera, shadow map and ray intersections. Check the diagnostic colour IDs on lossless PNGs. Chroma subsampling near blue tooth edges produced false misses in the WebP previews.
 
@@ -173,7 +173,7 @@ A compact bundle with optical depth z intercepts a fraction 1 − exp(−z) of i
 
 The exponential bridge also appears in [Sundqvist and colleagues' treatment of clumped media](https://astro.swarthmore.edu/~cohen/papers/sundqvist_accepted.pdf#page=3). The distinction between freely spreading and clustered granular streams comes from [Waitukaitis and colleagues](https://arxiv.org/abs/1006.1371). Neither paper calibrates the fabric of this dune.
 
-Each 25 cm voxel receives projected area. Its extinction is stored once at full precision for both light paths. In the sun direction, integrate a direct beam and two diffuse fluxes through the finite column. Evaluate decaying modes from opposite ends so a thick cell never needs a growing exponential. The green mode nearly coincides with the direct beam. A series expansion for their divided difference avoids a subtraction of near-equals. The camera reads the same extinction and a packed RGB source. Integrate the source over each viewing interval in transmittance order with the other dust. The 128³ source and extinction array occupies 16 MiB. The two diffuse fluxes approximate multiple scattering and do not transport light sideways between columns.
+Each 25 cm voxel receives projected area. Its extinction is stored once at full precision for both light paths. In the sun direction, integrate a direct beam and two diffuse fluxes through the finite column. Evaluate decaying modes from opposite ends so a thick cell never needs a growing exponential. The green mode nearly coincides with the direct beam. A series expansion for their divided difference avoids a subtraction of near-equals. The first camera pass read the same extinction and a packed RGB source. Integrate the source over each viewing interval in transmittance order with the other dust. The 128³ source and extinction array occupies 16 MiB. The two diffuse fluxes approximate multiple scattering and do not transport light sideways between columns.
 
 ### The crest
 
@@ -184,6 +184,50 @@ Read the filtered impulse J after four discharge ticks, or at the present instan
     0.75 (J₀ − J)/(J₀ + J) × h²/(h + 2R/k)
 
 Here R = 8.1 m and k = 0.59 is the expansion slope. A sector widening with height entrains an extra mass proportional to h. Its integrated delay therefore begins quadratically. The denominator limits the derivative of the correction to ±0.75 at fixed impulse, so the front travels monotonically up that ray. Both the advancing curl and its feed read this clock. This bounded delay is our approximation for the shape of the upper cloud. It leaves the donor accounting and the second bank alone.
+
+## Contact in the final cut
+
+The first full render hid three problems in a bright ring. On the left a steep sheet looked like a sliver of wood. On the right the lower lip seemed to float. Across the falling sand, narrow diagonal stripes moved with the light. Keep the backlit crest. Follow each defect to its own source.
+
+### A face that can crumble
+
+A released column contributes its physical volume times a separable quadratic B-spline. The basis samples in each dimension are ¾ − r² for |r| below ½ and ½(1½ − |r|)² up to 1½ cell widths. Use the same weights to lower the surface and the inverse of their cumulative distribution to place the grains. A second row of samples represents packed sand exposed on the steep side of a cut. It carries no free-flight velocity. Where a neighbour loses more support, expose up to half the step exceeding the friction slope, limited by the extra drop and the solid material still present. Take the maximum over the eight neighbours so a corner pays once. This is a change in how the existing bank is drawn. The mass of the packed row stays in the bank.
+
+An early implementation got every vertex right and the volume wrong. Changing the mesh pitch from 36 to 72 cm inside a spline footprint gave the two adjacent columns 31/32 and 33/32 of their intended integrated weights. The existing 257 × 193 mesh has enough knots for a 36 cm pitch over the entire 64 × 48 contact patch and its support. The outer knots spread into the distance. Anchor the packed samples to the actual deformed triangles with the same diagonal and signed cut used in the camera. A second estimate of that height buried grains in the solid or left them floating at a crest.
+
+### One supply of spray
+
+The broad shoulder pressure falls before the lip clears the sand. A test at solver tick 55 found 27 closing contacts on the leading edge. The previous pressure gate excluded 24, including a site with over 4 m of material. Lowering the pressure threshold would still miss those with no broad pressure.
+
+Each of the 80 moving crown points now projects onto at most 16 nearby bed cells. Take the positive closing velocity c along a site’s separation vector d. Soften the direction over half a cell and taper by max(0, 1 − |d|²/1.44²) with distances in metres. The largest contribution at each site wins. Use the larger of c²/2 and broad pressure per unit density. These estimate the same load. Compare with the weight per unit density of 2.35 m of loose sand. An empty column and a site within the exposed bore cannot launch a sheet.
+
+Divide the previous completed release into 64 sectors. Distribute a cell’s demand over its eight nearest sectors with a cubic B-spline. Use these same links in reverse to return each sector’s share. For normalized occupancy x capped at 2, the available fraction is x(1 − x/4). Pressure redistributes that fraction. An unspent share stays behind. At each site, surface rise, erosion and the edge sweeping over a cell set the chance of a grain escaping. With settling speed 0.198 m/s, interval Δt = 1/24 s and spacing Δx = 0.72 m, use
+
+    1 − exp(−(rise + erosion)/(0.198 Δt) − c Δt/Δx)
+
+For the direct component, match the crown’s local normal velocity and limit frictional pickup along the tangent to 0.62 times that speed. Blend with the bulk jet by the ratio of the local ram pressure to the sum of the two pressure estimates. Carry the spray through the fraction of the interval between measurement and emission. Without this displacement fast grains begin behind the lip. The final near-field setting is 72 ppm. That number is an artistic choice for this lighting.
+
+The air on the outside clears the measured 80-ray outline of the three lobes. The cylindrical approximation resumes behind the head. At the skin, sample the contact history of the material point on the lip. A grain which has slipped by d = g t²/2 metres since contact retains a fraction max(0, 1 − d/1.44)². Only the stronger of this surface coverage and the deposited dry load changes the reflection. This is a coating model and creates no extra physical release.
+
+### The stripes came from sunlight
+
+The principle of integrating optical response over a segment appears in [Engel, Kraus and Ertl](https://cgl.ethz.ch/teaching/scivis_common/Literature/Engel2001.pdf#page=2). Here the incoming light depends on the depth of a second ray through moving sand. Four times as many eye samples left the stripes intact. Removing the direct solar contribution removed them. The projected solar lattice predicted a 6.80 pixel period and −34.7° tangent. The measured period was 6.76 pixels at −33.69°.
+
+Store the direct and sky visibility in two bytes, the solar prefix in a 16-bit positive float with a rebased exponent, and extinction as a full float. A clear cell still has an upstream shadow. Across a solar step of length h, linearly interpolate cumulative depth and add ½ h u (1 − u)(σ₀ − σ₁) at fractional distance u, the exact correction for a linearly varying extinction. Apply a quadratic filter on the projected vertical axis. Evaluate the two diffuse fluxes at this reconstructed depth. Apply the full extinction when tracing the sun and the chosen volume fraction when tracing the eye.
+
+For frame 20 at 768 × 384, fit a quadratic background plus sine and cosine in four 55 × 55 windows. Use an 8 pixel Gaussian weight on the residuals. Centres (285,215), (290,210), (299,201), (306,192) use respective periods 6.89, 6.80, 6.70, 6.67 pixels at −34.7°. The mean fitted amplitude and the standard deviation over the wider patch are in 8-bit luma codes from the lossless images.
+
+| Solar reconstruction | Stripe amplitude | Wider contrast |
+| --- | ---: | ---: |
+| Interpolate shaded cells | 3.64 | 25.50 |
+| Shade after interpolation | 2.01 | 25.60 |
+| Also reconstruct vertical density quadratically | 0.68 | 25.49 |
+
+For the final moving lip, refine the mineral response over four equal subintervals of each occupied camera step. A variable subdivision count derived from the first jittered density introduced bias. Against a 16-subinterval replay, it raised error in the illuminated sheet. On frames 19, 20 and 21, fixed four reduced the RMS differences from 1.06, 1.04, 0.89 to 0.22, 0.21, 0.20 luma codes respectively. Each comparison uses the union of pixels changed by either estimate relative to this reference. All three share the same initial occupancy test, so they cannot measure a missed thin feature between steps.
+
+### Scope of the checks
+
+The body path is authored. Its measured motion loads the cover and the returning load changes the mouth opening. The bank evolves on a grid. The free grains use ballistic arcs, contact and a rolling approximation for airborne dust. The optical model has no lateral multiple scattering between solar columns. This is a shot-specific approximation. Neither the drive nor the dust solves a complete coupled three-dimensional continuum problem.
 
 ## Reproduce the shot
 
@@ -196,3 +240,5 @@ bash tools/loft-verify/salt_maw/drawdown.sh out/sandworm_atlas/tide-master --tid
 The 348 frames use 24 fps and a shared simulation origin of 1.25 s. The travelling opening lasts 31 frames, the portrait 41, then the profile 276. Shoot five, four and two linear-light samples per frame respectively. Grade once with Oasis. The outer contour is three lobes, the interior uses oblique branching folds, and the wet lip loses its clear reflection where exposed grit dries it. Leave rigid clods disabled.
 
 The first full-length negative used scene revision `809a21f2`. The graph passed 110 checks with the Tide plan. In five sampled frames (17, 19, 21, 22 and 28), 530 active donors showed no premature release. Peak age error was 0.364 µs. The largest discrepancy across all 49,601 bed vertices was 5.90 µm against an unparted replay. Peak relative suspended-volume error was 3.25 × 10⁻⁸. All 107,530 nonempty sampled voxels matched between the camera and the sun. Those checks catch disagreement between representations. They cannot validate an optical model against real footage.
+
+The final negative uses revision `4d05ab0c`. Its 117 scene checks cover an intake of 281.318 m³. Over frames 17, 19, 21, 22, 24, 26 and 28 the verifier found 858 active falling donors and no premature openings. The peak sampled falling and packed volumes were 105.16 and 37.94 m³ respectively. It found no buried packed samples within a 50 µm tolerance. Maximum vertex error was 4.11 µm. Integrating the actual triangles gave a maximum geometric volume error of 2.82 × 10⁻⁵ m³ including the air gap, and a mineral debit discrepancy of 8.01 × 10⁻⁶ m³ against the particle buffer. These compare the rendered surfaces before clipping. All 208,320 occupied voxel comparisons agreed. A separate replay on frames 18, 23 and 28 checked 26,751 lip vertices against their contact histories.

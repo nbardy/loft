@@ -1,5 +1,7 @@
 # Salt Maw
 
+[Tide · watch the breach](../../out/sandworm_atlas/tide/Tide.html) · [Contact, granular collapse and lighting](TIDE.md) · [Shot settings](tide.json)
+
 [Drawdown · first contact](../../out/sandworm_atlas/drawdown-master.html) · [The moving dune and cloud](DRAWDOWN.md) · [Shot settings](drawdown.json)
 
 [Cataract · review and concept plates](../../out/sandworm_atlas/cataract.html) · [Solid sand, curled plumes and growth](CATARACT.md) · [Shot settings](cataract.json)
