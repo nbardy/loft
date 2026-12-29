@@ -34,6 +34,10 @@ fn gland_field(uv:vec2f,cells:vec2u,k:u32,amplitude:f32,cups:f32)->vec4f {
 }
 fn continuum_mucosa(under:Tissue,chart:vec2f,foot:f32,n:vec3f,along:vec3f,inv:mat2x2f,
                     inside:f32,lip:f32,controls:vec4f,seed:u32)->Mucosa {
+    return continuum_mucosa_filtered(under,chart,foot,n,along,inv,inside,lip,controls,seed,0.);
+}
+fn continuum_mucosa_filtered(under:Tissue,chart:vec2f,foot:f32,n:vec3f,along:vec3f,inv:mat2x2f,
+                    inside:f32,lip:f32,controls:vec4f,seed:u32,keep_mean:f32)->Mucosa {
     let k=continuum_hash(seed+2703u);
     let layer=saturate(inside+.88*lip);
     let living=saturate(inside*(1.-.68*lip)+.18*lip);
@@ -76,8 +80,14 @@ fn continuum_mucosa(under:Tissue,chart:vec2f,foot:f32,n:vec3f,along:vec3f,inv:ma
     let groove=exp(-289.*line.z*line.z);
     let ridge=ridges*coarse*groove;
     let line_slopes=.0041*578.*line.z*ridge*line.xy*vec2f(339,73)/49.152;
-    let cap=relief*(pad*large.z+.34*fine*small.z);
-    let pore=relief*pad*large.w;
+    // A subpixel gland loses its direction, not its mean coverage.
+    // Integrate (1-r²)^3 (1+2r²) on the unit disk times E[span.x *
+    // span.y * scale], reducing the large cap by .286 exp(-34r²).
+    // The bent slot above has unit Jacobian. Keep these terms out of
+    // the slope channel, whose missing power is handled separately.
+    let cap_mean=.22883*(1.-pad)+.34*.23427*(1.-fine);
+    let cap=relief*(pad*large.z+.34*fine*small.z+keep_mean*cap_mean);
+    let pore=relief*(pad*large.w+keep_mean*.006372*(1.-pad));
     let p=vec3f(.84,.42,.36)*under_colour+.38*ridge+vec3f(.52,.37,.34)*pore;
     let tint=vec3f(.066,.021,.014)*cap+red*coarse*vec3f(.036,.002,.009)*b.z;
     let colour=max(vec3f(.003),under.base*(1.-min(vec3f(.86),p))+tint);

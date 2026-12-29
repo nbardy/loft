@@ -78,7 +78,7 @@ fn swatch(p:vec3f,n:vec3f,v:vec3f,fp:f32)->Tissue {
     }
     let treatment={{LINING}}()*settings.w;
     if (id==1u || id==2u) && any(treatment>vec4f(0.)) {
-        let membrane=continuum_mucosa(skin,chart,fp,n,tangent,unit,f32(id==1u),f32(id==2u),treatment,seed);
+        let membrane=continuum_mucosa_filtered(skin,chart,fp,n,tangent,unit,f32(id==1u),f32(id==2u),treatment,seed,saturate(surface.y));
         skin=membrane.finish;
     }
     if surface.y>0. && id!=3u {

@@ -89,7 +89,8 @@ fn dress_mantle(base:Tissue,map:SkinMap,n:vec3f,axis:vec3f,view:vec3f,
     let pool=saturate(.52+.64*buckle.z-.45*ga*bundle.z+.73*incision+.37*stock.z-.51*polish);
     let water=saturate((.19*rim+.91*inside)*(.21+.79*pool)+.51*rim*pool*pool);
     let detail=1.-.26*water;
-    let g0=prior*(1.-min(1.,amount)*.35)+amount*detail*(cut+pull*intact.xy);
+    let retain=1.-min(1.,amount)*.35;
+    let g0=prior*retain+amount*detail*(cut+pull*intact.xy);
     let g=g0*inverseSqrt(1.+.41*dot(g0,g0));
     var normal=normalize(n-g.x*t-g.y*cross_axis);
     // Do not let a bent shading normal turn the viewer into an
@@ -98,7 +99,11 @@ fn dress_mantle(base:Tissue,map:SkinMap,n:vec3f,axis:vec3f,view:vec3f,
     let variance=(26./175.)*(.024*(1.-hf*hf)+.017*(1.-hg*hg)+.018*(1.-gc*gc));
     let dry_rough=.67-.212*polish+.067*stock.z-.11*growth.x;
     let wet_rough=.53-.298*water+.058*incision-.092*polish;
-    let rough=mix(base.rough,mix(wet_rough,dry_rough,outside),min(1.,amount));
+    // Carry the same fraction of the substrate slope variance as of
+    // the resolved slopes. Replacing roughness wholesale loses the
+    // filtered glands precisely when they slip under the footprint.
+    let local=max(.18,mix(wet_rough,dry_rough,outside));
+    let rough=sqrt(sqrt(mix(pow(local,4.),pow(base.rough,4.),retain*retain)));
     let spread=continuum_fold_residual_variance(max(.18,rough),amount*amount*detail*detail*(lost+variance));
     // A light, frayed mineral margin sits on the polished dark horn.
     // Silt adhering to a split must still be illuminated by the scene.

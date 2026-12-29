@@ -889,7 +889,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     var glands=vec3f(0.);
     var liquid=vec3f(0.);
     if tooth==0. && inner+lip>0. && any(treatment>vec4f(0.)) {
-        let membrane=continuum_mucosa(skin,chart,foot,n,f.tangent,inv,inner,lip,treatment,seed);
+        let membrane=continuum_mucosa_filtered(skin,chart,foot,n,f.tangent,inv,inner,lip,treatment,seed,saturate({{SHELL_WEAR}}().z));
         skin=membrane.finish;
         glands=membrane.lobes;
         liquid=membrane.film;
