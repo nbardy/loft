@@ -1,7 +1,7 @@
 use wgsl "contact.wgsl" as contact
 struct HitPair { value: v4 }
 schedule Main {
-  table(Contacts,row: HitPair,capacity: 2)
+  table(Contacts,row: HitPair,capacity: 4)
   pass intercept reads [FrameUniform] writes [Contacts] {
     dispatch(contact::crossings,1)
   }

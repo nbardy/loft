@@ -55,8 +55,8 @@ def check_cover(source):
         predicted[i, ..., 3] = prior[..., 3] + .16570 * (predicted[i, ..., 0] - prior[..., 3])
     residual = np.max(np.abs(feed - predicted))
     per_tick = issue[..., 0].sum(axis=(1, 2)) * 4096
-    active = np.flatnonzero(np.diff(uptake) > 1e-5)
-    if not len(active):
+    active_ticks = np.flatnonzero(np.diff(uptake) > 1e-5)
+    if not len(active_ticks):
         raise ValueError("The lip took no sand")
     # The projected near-field spray is neither a new mass source nor
     # arbitrary opacity. Each 24 Hz bin can spend at most its fraction
@@ -99,8 +99,24 @@ def check_cover(source):
     # Spending the same donor twice can produce a bright false streak
     # while leaving the bed mass test intact. Verify every interval.
     indices = source("IntakeIndex", "<u4").reshape(144, 3073)
-    order = [np.array_equal(row[1:1+int(row[0])], np.flatnonzero(change))
-             for row, change in zip(indices, loss, strict=True)]
+    order, quota = [], []
+    swept = source("FlightStamp").reshape(-1, 4)[45, 2] > .5
+    for row, change in zip(indices, loss, strict=True):
+        n = int(row[0])
+        active = np.flatnonzero(change)
+        keys = row[1:1+n]
+        order.append(np.array_equal(keys & 4095, active))
+        if n == 0:
+            continue
+        if not swept:
+            quota.append(not (keys >> 12).any())
+            continue
+        # A one-bit change in a prefix can skip a whole band of
+        # donor samples. Reconstruct budgets from the unencoded depths.
+        w = np.clip(np.floor(change.ravel()[active]*32+.5), 1, 128).astype('i8')
+        base = min(24, 7680//n)
+        expected = (np.arange(n)+1)*base + w.cumsum()*(7680-n*base)//w.sum()
+        quota.append(np.array_equal(keys >> 12, expected))
     checks = {
         "closed boundary": not (east[:, :, -1].any() or south[:, -1].any()),
         "donor bound": speed * dt / cell <= .187501 and offset.min() >= -4.20001,
@@ -110,6 +126,7 @@ def check_cover(source):
         "ordered terrain": np.all(np.diff(gx) > 0) and np.all(np.diff(gz) > 0),
         "advancing cover": deep.any() and np.median(slide[deep]) > .015,
         "one entry per draining cell": all(order),
+        "strand allocation from withdrawn depth": all(quota),
         "closed strand budget": np.all(trails >= 0) and trails.sum() <= uptake[49],
         "one-way intake": loss.min() >= 0 and uptake[-1] > 0,
         "traced inner rim": np.all(lip[:, 0, 3] > 0) and np.allclose(
@@ -123,8 +140,8 @@ def check_cover(source):
     result = dict(projected_area_m2=area, projected_min_m2=lower, projected_max_m2=upper,
                   cover_slide_m=np.median(slide[deep]) if deep.any() else 0.,
                   active_trails=np.count_nonzero(trails), strand_volume_m3=trails.sum(dtype=float),
-                  intake_m3=uptake[-1], first_intake_s=dt*active[0],
-                  end_intake_s=dt*(active[-1]+1), max_cover_error_m3=np.max(abs(deficit-uptake)),
+                  intake_m3=uptake[-1], first_intake_s=dt*active_ticks[0],
+                  end_intake_s=dt*(active_ticks[-1]+1), max_cover_error_m3=np.max(abs(deficit-uptake)),
                   peak_intake_m3_s=np.diff(uptake).max()/dt,
                   cover_cell_error_m=error, cover_min_m=offset.min(), cover_max_m=offset.max(),
                   fastest_edge_mps=speed, feed_residual=residual,

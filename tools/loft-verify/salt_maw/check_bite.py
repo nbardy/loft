@@ -12,7 +12,14 @@ def shallow_crossings(folder):
     # onto its outer normal to predict the side contact independently.
     t,h = hits[4:6]
     normal = np.sqrt(1.-(.1*t)**2)
+    # Solve gravity against the translating tip independently. The
+    # earlier of two roots matters for a moving obstacle.
+    sag = 9.81/(8*144)
+    entry = .5*(1-np.sqrt(1-.007/sag))
+    returning = 12*(.1+np.sqrt(.1**2+2*9.81*.00002))/9.81
     return (np.allclose(hits[:4], 1./30, atol=.0001) and hits[6]>1
+            and hits[8]>1 and abs(hits[10]-entry)<.0001 and hits[11]>.9999
+            and abs(hits[12]-returning)<.0001 and abs(hits[13]-.5)<.0001 and hits[14]>1
             and 0 < t < 1 and abs(.2*(1-t)*normal-.05*(1+t))<.00006
             and abs(h-.5-.1*t*.2*(1-t)/normal)<.0001)
 

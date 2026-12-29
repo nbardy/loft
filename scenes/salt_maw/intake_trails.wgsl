@@ -142,6 +142,130 @@ fn released_sand(site:vec2f,level:f32,seed:u32,birth:f32,t:f32,cut:vec2f)->vec4f
     return vec4f(mix(free,fall,touch),caught);
 }
 
+// Prefixes of 2, 4, ... 128 samples cover equal-area dyadic rectangles.
+// The shift is tied to the bed cell, not its position in the compact list.
+fn patch_site(rank:u32,cell:u32,seed:u32,tap:f32)->vec2f {
+    let salt=hash_u(0x2a6e9dd5u+cell);
+    let x=(reverseBits(rank)>>25u)^(salt&127u);
+    var y=(salt>>7u)&127u;
+    var direction=64u;
+    for(var i=0u;i<7u;i++){
+        if (rank&(1u<<i))!=0u {y^=direction;}
+        direction^=direction>>1u;
+    }
+    let jitter=fract(vec2f(rnd(seed),rnd(seed+1u))+tap*vec2f(.754877666,.569840296));
+    return (vec2f(f32(x),f32(y))+jitter)/128.-.5;
+}
+
+// Remove the old void, lay a single interval of solid in the compressed
+// coordinate, then put the void back. Its length and first moment fix
+// where this interval starts, even when the centroid is inside the void.
+fn solid_sample(centre:f32,loss:f32,low:f32,gap:f32,u:f32)->f32 {
+    let below=saturate((low+.5*loss+gap-centre)/(loss+gap));
+    return centre+(u-.5)*loss+gap*(below-select(1.,0.,u>=below));
+}
+
+// An area-weighted debit does not imply every point in the patch
+// crossed the edge. Require a bracket at the actual subcell, refine it
+// once, and test radial contact at that time. x<0 means no crossing.
+fn patch_crossing(site:vec2f,t0:f32,t1:f32,y0:f32,y1:f32)->vec3f {
+    let level=face_level(site,{{CLIFF}}().x,sand_base(site));
+    let bed0=sand_patch_sample(site,.5*t0,{{DOMAIN}}()).x*{{MIXING}}();
+    let bed1=sand_patch_sample(site,.5*t1,{{DOMAIN}}()).x*{{MIXING}}();
+    let p=vec3f(site.x,level+bed0+y0,site.y);
+    let q=vec3f(site.x,level+bed1+y1,site.y);
+    let before=rim_distance(p,t0).y;
+    let after=rim_distance(q,t1).y;
+    if before<=0. || after>0. {return vec3f(-1.);}
+    let u=before/(before-after);
+    let lead=rim_distance(mix(p,q,u),mix(t0,t1,u)).y;
+    var tau=u;
+    if lead>0. {tau=u+(1.-u)*lead/(lead-after);}
+    if lead<0. {tau=u*before/(before-lead);}
+    if rim_distance(mix(p,q,tau),mix(t0,t1,tau)).x>0. {return vec3f(-1.);}
+    return vec3f(tau,level,bed1-bed0);
+}
+
+fn pour(i:u32,row:u32,first:u32,count:u32,t:f32){
+    let slot=i%7680u;
+    var lo=0u;
+    var hi=count;
+    while lo<hi {
+        let k=(lo+hi)/2u;
+        let stop=IntakeIndex[first+1u+k]>>12u;
+        if stop<=slot {lo=k+1u;}else{hi=k;}
+    }
+    if lo==count {return;}
+    let packed=IntakeIndex[first+1u+lo];
+    let start=IntakeIndex[first+lo]>>12u;
+    let lanes=min(128u,(packed>>12u)-start);
+    let rank=slot-start;
+    if rank>=lanes {return;}
+    let cell=packed&4095u;
+    let j=3072u*row+cell;
+    let loss=Breach[j+3072u].w-Breach[j].w;
+    if loss<=0. {return;}
+    let seed=hash_u(128u*cell+rank);
+    let tap={{INTEGRATION}}().x-1.;
+    let offset=patch_site(rank,cell,seed,tap);
+    let base=vec2f(-27.,0.)+.72*(vec2f(f32(cell%64u),f32(cell/64u))-vec2f(31.5,23.5));
+    let a=Roof[j];
+    let b=Roof[j+3072u];
+    // The new void includes the new cut. Remove that cut to recover
+    // the air that remained after this tick's gravitational closure.
+    let gap=max(0.,b.y-loss);
+    let q=(f32(rank)+fract(rnd(seed+3u)+.41421356*tap))/f32(lanes);
+    let h=solid_sample(b.w,loss,a.x,gap,q);
+    let ceiling=a.y>0. && h>=a.x+gap;
+    let shift=select(0.,a.y-gap,ceiling);
+    let t0=f32(row)/24.;
+    let t1=f32(row+1u)/24.;
+    let floor0=Support[j].x;
+    let floor1=Support[j+3072u].x;
+    let start_y=h-4.2+floor0+shift;
+    let end_y=h-4.2+floor1;
+    // Retry without moving any grain into a different donor. What the
+    // footprint filter charged but no sample sees stays unresolved.
+    var candidate=.72*offset;
+    var site=base+candidate;
+    var cut=patch_crossing(site,t0,t1,start_y,end_y);
+    for(var k=0u;k<3u;k++){
+        if cut.x>=0. {break;}
+        candidate=select(-candidate,vec2f(candidate.y,-candidate.x),k==1u);
+        site=base+candidate;
+        cut=patch_crossing(site,t0,t1,start_y,end_y);
+    }
+    if cut.x<0. {return;}
+    let tau=cut.x;
+    let level=cut.y;
+    let birth=mix(t0,t1,tau);
+    let age=t-birth;
+    if age<=0. || age>=.625 {return;}
+    let floor_speed=24.*(floor1-floor0+cut.z);
+    let still_falling=ceiling && a.y>tau*((a.z+floor_speed)/24.+4.905*tau/576.);
+    let down=select(-floor_speed,a.z+9.81*tau/24.,still_falling);
+    let source=vec2f(mix(start_y,end_y,tau),down);
+    // Both ends of a camera streak belong to the SAME moving grain.
+    // Joining two different births could connect a ricochet to a miss.
+    let span={{CURRENT}}().z;
+    let last=released_sand(site,level,seed,birth,t,source);
+    var first_point=last.xyz;
+    if span>0. {first_point=released_sand(site,level,seed,birth,max(birth,t-span),source).xyz;}
+    let chord=last.xyz-first_point;
+    let centre=.5*(first_point+last.xyz);
+    let through=lip_visibility(centre,t);
+    let crossing=smoothstep(-1.25,1.75,-rim_distance(centre,t).y);
+    let ripple=grain3(vec3f(site*1.63,3.9*birth));
+    let braid=.18+.82*smoothstep(.31,.69,ripple);
+    let resolved=mix(.004+.022*crossing,.24,saturate(last.w))*braid;
+    let duty=select(1.,saturate(age/max(span,1.e-7)),span>0.);
+    let parcel=.72*.72*loss/f32(lanes);
+    let volume=parcel*duty*through*resolved*(1.-smoothstep(11.,15.,age*24.))*{{CURRENT}}().w;
+    // Negative d.w identifies a volumetric sample. Keep its true
+    // footprint independent of visibility, pigment and shutter duty.
+    CrumbMotes[i]=Mote(vec4f(last.xyz,volume),vec4f(chord,-parcel));
+}
+
 fn intake_trail(i:u32,t:f32){
     // Sixteen intervals of 7680 slots. Use 8 x 8 strata where possible.
     // Even a cut spanning all 3072 cells gets one strand per donor.
@@ -152,6 +276,7 @@ fn intake_trail(i:u32,t:f32){
     if row>=144u {return;}
     let first_index=3073u*row;
     let count=IntakeIndex[first_index];
+    if {{MOVING_CUT}}()>.5 {pour(i,row,first_index,count,t);return;}
     let side=select(8u,select(4u,select(2u,1u,count>1920u),count>480u),count>120u);
     let area=side*side;
     let donor=(i%7680u)/area;
@@ -175,31 +300,11 @@ fn intake_trail(i:u32,t:f32){
     let offset=(quadrant+address)/f32(side)-.5;
     let site=vec2f(-27.,0.)+.72*(vec2f(f32(cell%64u),f32(cell/64u))-vec2f(31.5,23.5)+offset);
     let level=face_level(site,{{CLIFF}}().x,sand_base(site))+.04;
-    let swept={{MOVING_CUT}}()>.5;
-    let roof=Roof[j+3072u];
-    // Reconstruct a short column about its measured first moment.
-    // A release from beneath a shelf must begin below the surface.
-    let bottom=roof.w-4.2-.5*loss;
-    let start_support=Support[j];
-    let end_support=Support[j+3072u];
-    let a=vec2f(bottom+start_support.x,select(-start_support.y,Roof[j].z,Roof[j].y>0.));
-    let c=vec2f(bottom+loss+end_support.x,select(-end_support.y,roof.z,roof.y>0.));
-    let b=mix(a,c,fraction);
-    var first=released_sand(site,level,seed,born/24.,t,a);
-    var last=released_sand(site,level,seed,(born+fraction)/24.,t,b);
-    if swept && distance(first.xyz,last.xyz)>.8 {
-        // Split a discontinuity instead of erasing the donor. Alternate
-        // the chosen half across neighbouring strata. A residual jump
-        // represents two branches, never a wire spanning the throat.
-        let middle=released_sand(site,level,seed,(born+.5*fraction)/24.,t,.5*(a+b));
-        if rnd(seed+25u)<.5 {last=middle;}else{first=middle;}
-        if distance(first.xyz,last.xyz)>1.5 {
-            if rnd(seed+26u)<.5 {last=first;}else{first=last;}
-        }
-    }
+    let first=released_sand(site,level,seed,born/24.,t,vec2f(0.));
+    let last=released_sand(site,level,seed,(born+fraction)/24.,t,vec2f(0.));
     let held=.5*(first.w+last.w);
     let chord=last.xyz-first.xyz;
-    let unbroken=select(1.-smoothstep(.8,1.5,length(chord)),1.,swept);
+    let unbroken=1.-smoothstep(.8,1.5,length(chord));
     let through=lip_visibility(.5*(first.xyz+last.xyz),t);
     let free_share=.021*(1.-smoothstep(5.,9.,age));
     let on_lip=.29*(1.-smoothstep(11.,15.,age));

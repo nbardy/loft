@@ -64,3 +64,28 @@ In two dimensions div(r Q) = K. Hence an oriented edge from a to b contributes i
 The two terms integrate solid angle and the additional dipole term. A direct 48 × 48 Gauss area integral over a rectangle agreed to 2.2e-12 in double precision. On nine captured inner outlines, two Gauss points per edge and all 80 edges gave at most 0.00040 absolute difference at depth 0.72 m. Taking every other vertex instead moved a shallow edge by up to 0.031 in fractional response. Keep all 80.
 
 Integrate the vertical impulse of the loaded annulus on a moving layer. In a fixed historical pose sequence, a layer loading depth of 4.2 m predicts 0.25 m peak heave. The 2.35 m mobile layer predicts 2.44 m. A fully coupled run will have a different jaw. Look for a broad lifting shelf, an inward fall, a visible contact line and no recoil off the floor. Reject a brighter frame if the crest still looks punctured or floating.
+
+## Following one parcel through a camera exposure
+
+The original strand joined two releases 41.67 ms apart. The moving lip can deflect one and miss the other. Connecting the two endpoints draws a wire through empty space. Collapsing this secant to a point with its original area makes a bright speck. Neither is the path of a grain. Trace a single release twice, at the two times bounding its shutter. In the 46° shot with five taps this spans 1.065 ms per tap.
+
+The progressive allocation uses a 7-bit spatial Sobol prefix in each solid column. A scrambler belongs to its cell, so adding a neighbouring donor does not move existing sites. Reserve up to 24 samples per active column. Distribute the rest of 7,680 slots proportionally to withdrawal in increments of 1/32 m, limited to 128 units of weight and 128 samples per cell. Empty excess slots stay dark. Each live sample represents the exact cell debit divided by the live count. Quantization changes only how many samples see the flow.
+
+On the first measured sweep 707 cells contributed across 12 intervals. Peak sample size fell from 134.47 to 16.98 L. The 95th percentile fell from 34.32 to 10.81 L. This costs 52,796 sites instead of 32,144. The previous uniform grid jumped from 64 samples per cell to 16 when the count crossed 120. A uniform progressive prefix removed the cliff but still peaked at 38.17 L.
+
+For a debit of thickness D with centroid m, the naive interval m ± D/2 overlapped 1.869 m³ of empty space in the first take. Here is the compact alternative. The remaining void begins at l and has height g after gravitational closure and before the current debit. Squeeze the void to zero thickness and fit a contiguous interval of length D in that chart. The fraction below the void and the physical height for a uniform quantile u are
+
+    f = clamp((l + D/2 + g − m)/(D + g), 0, 1)
+    h(u) = m + (u − 1/2)D + g(f − 1[u < f]).
+
+The last term integrates to zero and h never samples the open void. This also handles a column spanning two solid layers. It cannot represent two separated cuts in a continuous solid. Applied to all 707 recorded donor cells the recovered mean agreed to 3×10⁻¹⁰ m in double precision. The largest endpoint overshoot was 1.24 µm.
+
+The aperture weights refer to a finite patch. A sample from a partly covered cell may not have crossed the rolled edge during the charged time. In a CPU replay with 16 samples per donor, a single site found a valid crossing for 210.1 of the 273.8 m³. Retrying the opposite site, then both orthogonal rotations, brought coverage to 266.5 m³. A secant correction cut the 99th-percentile axial error on the first attempt from 48.7 to 4.6 mm. Keep the unresolvable remainder in the intake budget. It supplies no separate visible particle.
+
+For the moving teeth the chord of a free trajectory sags below the trajectory by 8.52 mm over 1/12 s. The collision broad phase has only 6 mm of spare clearance. A translating tip initially 43 mm above the grain, of radius 2 mm, with 34 mm grain tolerance, sweeps 1 m horizontally. A matched 12 m/s grain with upward velocity 0.40875 m/s remains below the swept box on a chord. On its parabola it first touches after 24.088 ms at 0.17244 m/s closing speed. For each endpoint of the moving taper solve the separating-plane quadratic over the remaining knot. Advance to the earlier root. This still approximates enamel by four tapered segments per tooth and bounds the iteration count.
+
+### Measured on the coupled shot
+
+The mobile layer peaks at 1.744 m of lift and 4.771 m/s upward. The first dark puncture vanishes in the matched view. The bank gives up 272.957 m³. Muting the second impact leaves exactly 44,910 identical early flight records. These are observations with the pressure plate and the first single-void reconstruction.
+
+At frame 28 in the first parcel trial 50,910 samples contribute, 847 register a tooth contact and 840 change trajectory under the tooth control. All 21 contacted fangs follow their five measured sections within 2 μm. The longest chord across this frame's 5.324 ms exposure is 0.173 m. The early slide and jaw response are weak. At frame 18 the median in-plane travel among cells depleted by at least 25 cm is 0.51 mm. The peak increase in reach is 20 mm. Both fail the existing motion checks. Keep those checks.

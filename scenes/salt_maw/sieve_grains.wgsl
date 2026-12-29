@@ -20,7 +20,11 @@ fn first_fang(p:vec3f,v:vec3f,birth:f32,age:f32)->EnamelHit {
         let x=ballistic_grain(p,v,a);
         let y=ballistic_grain(p,v,b);
         let lo=min(x,y);
-        let hi=max(x,y);
+        // The chord can pass 8.52 mm below a ballistic crest over
+        // 1/12 s, more than the extra 6 mm in the broad phase.
+        let swept={{MOVING_CUT}}()>.5;
+        let sag=vec3f(0.,select(0.,1.22625*(b-a)*(b-a),swept),0.);
+        let hi=max(x,y)+sag;
         let box=tick*324u;
         for(var group=0u;group<18u;group++){
             if !overlaps(box+group*2u,lo,hi){continue;}
@@ -35,18 +39,19 @@ fn first_fang(p:vec3f,v:vec3f,birth:f32,age:f32)->EnamelHit {
                     let pad=vec4f(0.,0.,0.,.034);
                     let u=mix(root,next,frac)+pad;
                     let w=mix(tip,after,frac)+pad;
-                    let test=sweep_taper(x,y,u,w,next+pad,after+pad);
+                    let test=sweep_taper_arc(x,y,u,w,next+pad,after+pad,sag);
                     let when=mix(a,b,test.x);
                     if test.x<=1. && when<=age && when<hit.age {
                         let s=test.y;
                         let from_pt=mix(root,next,mix(frac,1.,test.x));
                         let to_pt=mix(tip,after,mix(frac,1.,test.x));
                         let shaft=mix(from_pt,to_pt,s);
-                        let off=mix(x,y,test.x)-shaft.xyz;
+                        let off=mix(x,y,test.x)+(4.*test.x*(1.-test.x))*sag-shaft.xyz;
                         let n=off*inverseSqrt(max(1.e-10,dot(off,off)));
                         // Hold material coordinate fixed. Differencing
                         // closest points would erase tangential slip.
-                        let tool=12.*mix(next.xyz-root.xyz,after.xyz-tip.xyz,s);
+                        let delta=mix(next-root,after-tip,s);
+                        let tool=12.*(delta.xyz+select(0.,delta.w,swept)*n);
                         let rel=v-vec3f(0.,9.81*when,0.)-tool;
                         if dot(rel,n)<-.001 && dot(n,n)>.99 {
                             hit=EnamelHit(when,j,shaft.xyz+n*(shaft.w+.035),n,tool);

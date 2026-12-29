@@ -139,6 +139,12 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
     var radius=.64*mote.p.w*mix(1.,.77,weight)*st.w;
     var area=plume().y*radius*radius;
     var pale=mote.d.w;
+    let pouring=rill && pale<0.;
+    if pouring {
+        // Darken the carried portion in sheltered bands.
+        let caught=saturate(mote.p.w/(-.24*pale));
+        pale=mix(.86,.72,caught);
+    }
     if flake {
         if debug==12. || debug==14. {return hidden();}
         radius=.013+.005*pale;
@@ -266,7 +272,13 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
     let pixel=.45*depth/(c.focal*f32(frame.size.y));
     // A parcel covers many grains. Broaden its kernel before computing
     // peak opacity so its integrated projected area stays unchanged.
-    if rill {
+    if pouring {
+        // The second moment of a uniform ball is R²/5 along each
+        // axis. Project the parcel before converting area to optical
+        // depth. Subdivision changes its footprint, never its colour.
+        let r=pow(-.2387324146*mote.d.w,1./3.);
+        radius=sqrt(radius*radius+2.55*pixel*pixel+.00019+.2*r*r);
+    }else if rill {
         // Resolve a narrow strand near the eye. Its full column
         // integral is fixed even where the plume shrinks below a pixel.
         // The narrowest donor stratum is 0.72/8 metres across. Its
