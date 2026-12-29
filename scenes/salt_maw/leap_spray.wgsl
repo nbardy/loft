@@ -15,6 +15,8 @@ struct Push { units:u32,east:u32,south:u32,lift:u32 }
 @group(1) @binding(9) var<storage,read> SkinTrace:array<vec4f>;
 @group(1) @binding(10) var<storage,read_write> Sling:array<vec4f>;
 @group(1) @binding(11) var<storage,read_write> ClodMass:array<atomic<u32>>;
+@group(1) @binding(12) var<storage,read> Parcels:array<u32>;
+@group(1) @binding(13) var<storage,read> Released:array<u32>;
 {{POCKET}}
 {{NOISE}}
 {{DEPOSIT}}
@@ -42,6 +44,42 @@ fn depart(slot:u32)->vec2u {
         if Chambers[mid]>target_in_slice {hi=mid;}else{lo=mid+1u;}
     }
     return vec2u(t,hi);
+}
+// Which (tick, donor, volume) owns slot i? The two searches use the
+// same lower-open, upper-closed integer intervals as the mass scan.
+fn parcel(i:u32)->vec3u {
+    var lo=1u;
+    var hi=312u;
+    for(var j=0u;j<9u;j++){
+        let mid=(lo+hi)/2u;
+        if Released[mid]>i {hi=mid;}else{lo=mid+1u;}
+    }
+    let t=hi;
+    let first=Released[t-1u];
+    let count=Released[t]-first;
+    let rank=i-first;
+    let offset=t*3072u;
+    if count<Parcels[offset+3071u] {
+        // Exhausted spatial budget. Resample this tick alone, keeping
+        // the integer charge exact even when donors outnumber slots.
+        let charge=Chambers[offset+3071u];
+        let extra=charge%count;
+        let n=charge/count;
+        let share=n+select(0u,1u,rank<extra);
+        let at=Issued[t-1u]+rank*n+min(extra,rank)+share/2u;
+        return vec3u(depart(at),share);
+    }
+    lo=offset;
+    hi=offset+3071u;
+    for(var j=0u;j<12u;j++){
+        let mid=(lo+hi)/2u;
+        if Parcels[mid]>rank {hi=mid;}else{lo=mid+1u;}
+    }
+    let start=hi==offset;
+    let before=select(Parcels[hi-1u],0u,start);
+    let n=Parcels[hi]-before;
+    let charge=Chambers[hi]-select(Chambers[hi-1u],0u,start);
+    return vec3u(t,hi,charge/n+select(0u,1u,rank-before<charge%n));
 }
 // Count whole packets to the left. A packet whose midpoint lies in
 // this cell may straddle a cell or time boundary. Keep those loose,
@@ -79,12 +117,23 @@ fn crush(site:vec2f,t:u32,share:u32) {
     if FlightStamp[9].x<.5 || FlightStamp[3].w<4.5 {return;}
     let i=id.x;
     Sling[i]=vec4f(0.);
-    let volume=Issued[312];
-    let units=volume/147456u;
-    let extra=volume%147456u;
-    var share=units+select(0u,1u,i<extra);
-    if share==0u {Flights[i]=Ejection();return;}
-    let address=depart(i*units+min(i,extra)+share/2u);
+    var units=0u;
+    var extra=0u;
+    var share=0u;
+    var address=vec2u(0u);
+    if FlightStamp[45].y>0. {
+        if i>=Released[312] {Flights[i]=Ejection();return;}
+        let src=parcel(i);
+        address=src.xy;
+        share=src.z;
+    }else{
+        let volume=Issued[312];
+        units=volume/147456u;
+        extra=volume%147456u;
+        share=units+select(0u,1u,i<extra);
+        if share==0u {Flights[i]=Ejection();return;}
+        address=depart(i*units+min(i,extra)+share/2u);
+    }
     let cell=address.y;
     var radius=0.;
     let cohesion=FlightStamp[44].y;

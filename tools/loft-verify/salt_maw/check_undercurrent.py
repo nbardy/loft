@@ -97,6 +97,11 @@ def audit(folder, plan_file):
             extra, verified=check_bite(port,plan["live"])
             result.update(extra)
             checks.update(verified)
+        if plan["live"].get("parcel_l", 0) > 0 and not plan["live"].get("clod_share", 0):
+            from check_tide import measure as verify_tide
+            extra, verified = verify_tide(port, plan["live"])
+            result.update(extra)
+            checks.update(verified)
         checks={k:bool(v) for k,v in checks.items()}
         report=dict(results=result,checks=checks)
         (folder/"verification.json").write_text(json.dumps(report,indent=2,allow_nan=False)+"\n")

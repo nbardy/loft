@@ -43,7 +43,9 @@ fn ring_settings()->vec2f{return {{BANDS}}();}
 @group(1) @binding(6) var<storage,read> LateBed:array<vec2f>;
 {{AFTER}}
 @group(1) @binding(7) var<storage,read> Breach:array<vec4f>;
+@group(1) @binding(8) var<storage,read> Roof:array<vec4f>;
 {{COVER_SAMPLE}}
+{{COVER_TOP}}
 {{SCARP}}
 {{PLANT}}
 {{FANGS}}
@@ -215,8 +217,8 @@ fn cover_origin(ground:vec2f,sec:f32)->vec2f {
                         // The loose layer and SandPatch both move the same
                         // triangles seen by the camera and the shadow pass.
                         // Only the old bank used the capped display height.
-                        let here=cover_sample(ground,event_time()).x;
-                        let past=cover_sample(ground,event_time()-1./12.).x;
+                        let here=cover_sample(ground,event_time()).x+roof_height(ground,event_time());
+                        let past=cover_sample(ground,event_time()-1./12.).x+roof_height(ground,event_time()-1./12.);
                         origin=cover_origin(ground,event_time());
                         plane=mix(plane,datum,cover);
                         change=vec2f(mix(legacy,change.x,cover)+here,change.y+here-past);

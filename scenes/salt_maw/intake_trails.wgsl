@@ -13,9 +13,10 @@ fn lip_visibility(p:vec3f,t:f32)->f32 {
 
 // Adjacent intervals evaluate exactly the same endpoint. xyz is its
 // current position. w is the share exposed on the inner face of the lip.
-fn released_sand(site:vec2f,level:f32,seed:u32,birth:f32,t:f32)->vec4f {
+fn released_sand(site:vec2f,level:f32,seed:u32,birth:f32,t:f32,cut:vec2f)->vec4f {
     let layer=cover_sample(site,birth);
-    let y=level+sand_patch_sample(site,.5*birth,{{DOMAIN}}()).x*{{MIXING}}()+layer.x;
+    let swept={{MOVING_CUT}}()>.5;
+    let y=level+sand_patch_sample(site,.5*birth,{{DOMAIN}}()).x*{{MIXING}}()+select(layer.x,cut.x,swept);
     let origin=vec3f(site.x,y,site.y);
     let east=cover_sample(site-vec2f(.36,0.),birth).y;
     let south=cover_sample(site-vec2f(0.,.36),birth).z;
@@ -26,7 +27,12 @@ fn released_sand(site:vec2f,level:f32,seed:u32,birth:f32,t:f32)->vec4f {
     let drift=vec2f(grain3(band),grain3(band+vec3f(9.6,5.3,12.1)))-.5;
     let slip=(.18+.14*flow)*(1.52*drift+.54*(vec2f(rnd(seed+5u),rnd(seed+6u))-.5));
     var v=vec3f(east+slip.x,-.27-.37*rnd(seed+2u)-.21*flow,south+slip.y);
-    if {{COUPLING}}()>0. {
+    if swept {
+        // The moving edge sets the volume rate. Giving the grains
+        // that same speed again would double the relative approach.
+        let stir=.22*min(1.6,length(vec3f(east,cut.y,south)))*drift;
+        v=vec3f(east+stir.x,-cut.y,south+stir.y);
+    }else if {{COUPLING}}()>0. {
         // Unsupported sand accelerates towards the low-pressure core.
         // Limit the acquired speed to free fall over the local head.
         let d=rim_distance(origin,birth);
@@ -169,13 +175,28 @@ fn intake_trail(i:u32,t:f32){
     let offset=(quadrant+address)/f32(side)-.5;
     let site=vec2f(-27.,0.)+.72*(vec2f(f32(cell%64u),f32(cell/64u))-vec2f(31.5,23.5)+offset);
     let level=face_level(site,{{CLIFF}}().x,sand_base(site))+.04;
-    let first=released_sand(site,level,seed,born/24.,t);
-    let last=released_sand(site,level,seed,(born+fraction)/24.,t);
+    let swept={{MOVING_CUT}}()>.5;
+    let roof=Roof[j+3072u];
+    // Reconstruct a short column about its measured first moment.
+    // A release from beneath a shelf must begin below the surface.
+    let bottom=roof.w-4.2-.5*loss;
+    let a=vec2f(bottom,Roof[j].z);
+    let b=mix(a,vec2f(bottom+loss,roof.z),fraction);
+    var first=released_sand(site,level,seed,born/24.,t,a);
+    var last=released_sand(site,level,seed,(born+fraction)/24.,t,b);
+    if swept && distance(first.xyz,last.xyz)>.8 {
+        // Split a discontinuity instead of erasing the donor. Alternate
+        // the chosen half across neighbouring strata. A residual jump
+        // represents two branches, never a wire spanning the throat.
+        let middle=released_sand(site,level,seed,(born+.5*fraction)/24.,t,.5*(a+b));
+        if rnd(seed+25u)<.5 {last=middle;}else{first=middle;}
+        if distance(first.xyz,last.xyz)>1.5 {
+            if rnd(seed+26u)<.5 {last=first;}else{first=last;}
+        }
+    }
     let held=.5*(first.w+last.w);
     let chord=last.xyz-first.xyz;
-    // Never draw a chord across the opening between a free endpoint
-    // and an intercepted one. Unresolved material stays in the sink.
-    let unbroken=1.-smoothstep(.8,1.5,length(chord));
+    let unbroken=select(1.-smoothstep(.8,1.5,length(chord)),1.,swept);
     let through=lip_visibility(.5*(first.xyz+last.xyz),t);
     let free_share=.021*(1.-smoothstep(5.,9.,age));
     let on_lip=.29*(1.-smoothstep(11.,15.,age));

@@ -6,6 +6,8 @@
 @group(1) @binding(2) var<storage,read> SandPatch:array<vec2f>;
 @group(1) @binding(3) var<storage,read> Aperture:array<vec4f>;
 @group(1) @binding(4) var<storage,read_write> Compression:array<vec4f>;
+@group(1) @binding(5) var<storage,read_write> Roof:array<vec4f>;
+{{SWEEP}}
 {{PATCH}}
 {{COVER}}
 
@@ -20,6 +22,7 @@ const MOBILE=2.35;
 var<workgroup> head:array<f32,3072>;
 var<workgroup> spoke:array<vec4f,80>;
 var<workgroup> enabled:u32;
+var<workgroup> extent:f32;
 
 fn edge_transfer(a:vec4f,b:vec4f,v:f32)->f32 {
     return depth_flux(clamp(THICKNESS+a.x,0.,MOBILE),clamp(THICKNESS+b.x,0.,MOBILE),v,DT/WIDTH);
@@ -32,6 +35,84 @@ fn lip_at(section:vec2f)->vec4f {
     return mix(spoke[k],spoke[(k+1u)%80u],fract(sector));
 }
 
+// A moving cross section at both ends of a time interval. Only grains
+// which crossed its front count. As the jaws flare, sand beside the
+// mouth can become radially enclosed after it passed the lip.
+struct Exposure { origin:vec3f,axis:vec3f }
+var<workgroup> apertures:array<vec4f,80>;
+fn distances(d:vec3f,axis:vec3f,second:bool)->vec2f {
+    let q=vec2f(dot(d.xy,vec2f(-axis.y,axis.x)),d.z);
+    var angle=0.;
+    if any(q!=vec2f(0.)) {angle=80.+atan2(q.y,q.x)*(80./6.28318530718);}
+    let k=u32(angle)%80u;
+    let pair=mix(apertures[k],apertures[(k+1u)%80u],fract(angle));
+    let edge=select(pair.xy,pair.zw,second);
+    let r=length(q);
+    return vec2f(dot(d,axis)-edge.y*smoothstep(0.,max(.1,edge.x),r),r-edge.x);
+}
+fn slab_ends(h:f32,first:Exposure,last:Exposure,ceiling:f32,drop:f32)->vec4f {
+    let a=distances(first.origin+vec3f(0.,h+select(0.,drop,h>=ceiling),0.),first.axis,false);
+    let b=distances(last.origin+vec3f(0.,h,0.),last.axis,true);
+    return vec4f(a.x,b.x,a.y,b.y);
+}
+struct Receipt { roof:vec4f, take:f32 }
+fn undercut(depth:f32,previous:vec4f,first:Exposure,last:Exposure,strength:f32)->Receipt {
+    // Low slab, empty depth, downward velocity, release height above
+    // substrate. Contact closes a void inelastically. The substrate is
+    // a moving support, so the tests use positions relative to each end.
+    let shift=min(previous.y,DT*(previous.z+4.905*DT));
+    let gap=max(0.,previous.y-shift);
+    let low=min(depth,previous.x);
+    let height=gap+depth;
+    let hole=vec2f(low,low+gap);
+    let before=dot(first.origin,first.axis);
+    let after=dot(last.origin,last.axis);
+    var debit=vec3f(0.);
+    // The support of a meridian is bounded by its largest axial offset,
+    // measured in the same workgroup before any corner is classified.
+    if before+max(0.,first.axis.y*(height+shift))>=-extent &&
+       after+min(0.,last.axis.y*height)<=extent && depth>0. {
+        let width=height*.125;
+        var a=slab_ends(0.,first,last,hole.y,shift);
+        for(var s=0u;s<8u;s++){
+            let b=slab_ends(f32(s+1u)*width,first,last,hole.y,shift);
+            debit+=swept_slice(a,b,f32(s)*width,width,hole,WIDTH*1.1666667);
+            a=b;
+        }
+        debit*=strength;
+    }
+    let take=min(depth,debit.x);
+    let total=gap+take;
+    if total<=1.e-6 {return Receipt(vec4f(0.),take);}
+    // Equivalent single gap, preserving volume and the vertical first
+    // moment. The next cut must also pass the axial time test. A static
+    // blade cannot debit a disjoint pocket a second time after merging.
+    let moment=gap*(low+.5*gap)+debit.y;
+    let lower=clamp(moment/total-.5*total,0.,max(0.,depth-take));
+    let release=select(0.,debit.y/max(1.e-7,debit.x),take>0.);
+    // Start the falling clock inside the interval where support failed.
+    var down=previous.z+9.81*DT;
+    var space=total;
+    if gap<=0. {
+        let dt=DT*(1.-saturate(debit.z/max(1.e-7,debit.x)));
+        down=9.81*dt;
+        space=max(0.,total-4.905*dt*dt);
+    }
+    if space<=0. {down=0.;}
+    return Receipt(vec4f(lower,space,down,release),take);
+}
+
+// Tangent at a staggered face. Boundary differences stay one-sided.
+fn tangent_drop(i:u32,next:u32,back:u32,fwd:u32)->f32 {
+    let ratio=select(.25,.5,back==0u || fwd==0u);
+    return ratio*(head[i-back]+head[next-back]-head[i+fwd]-head[next+fwd]);
+}
+fn tangent_speed(a:f32,b:f32,c:f32,d:f32,back:u32,fwd:u32)->f32 {
+    if back==0u {return .5*(c+d);}
+    if fwd==0u {return .5*(a+b);}
+    return .25*(a+b+c+d);
+}
+
 @compute @workgroup_size(128) fn collapse(@builtin(local_invocation_index) lane:u32){
     if lane==0u {enabled=select(0u,1u,FlightStamp[9].x>.5 && FlightStamp[45].x>0.);}
     if workgroupUniformLoad(&enabled)==0u {return;}
@@ -39,6 +120,8 @@ fn lip_at(section:vec2f)->vec4f {
     var friction:array<f32,24>;
     var position:array<vec2f,24>;
     var level:array<f32,24>;
+    var cross_dp:array<vec2f,24>;
+    let swept=FlightStamp[45].z>.5;
     for(var m=0u;m<24u;m++){
         let i=lane+128u*m;
         let p=vec2f(-27.,0.)+WIDTH*(vec2f(f32(i%64u),f32(i/64u))-vec2f(31.5,23.5));
@@ -47,6 +130,7 @@ fn lip_at(section:vec2f)->vec4f {
         friction[m]=.676+.105*grain3(vec3f(p*.43,2.61));
         Breach[i]=vec4f(0.);
         Compression[i]=vec4f(0.);
+        Roof[i]=vec4f(0.);
     }
     storageBarrier();
     for(var t=1u;t<=144u;t++){
@@ -58,9 +142,26 @@ fn lip_at(section:vec2f)->vec4f {
         let lip=mix(Aperture[a],Aperture[a+2u],u);
         let movement=mix(Aperture[a+1u],Aperture[a+3u],u);
         let axis=normalize(movement.xyz);
+        let start=u-.25;
+        let finish=u+.25;
+        let first_lip=mix(Aperture[a].xyz,Aperture[a+2u].xyz,start);
+        let last_lip=mix(Aperture[a].xyz,Aperture[a+2u].xyz,finish);
+        let first_dir=normalize(mix(Aperture[a+1u].xyz,Aperture[a+3u].xyz,start));
+        let last_dir=normalize(mix(Aperture[a+1u].xyz,Aperture[a+3u].xyz,finish));
         if lane<80u {
             let k=626u+80u*tick+lane;
             spoke[lane]=mix(Aperture[k],Aperture[k+80u],u);
+            apertures[lane]=vec4f(mix(Aperture[k].xy,Aperture[k+80u].xy,start),
+                                  mix(Aperture[k].xy,Aperture[k+80u].xy,finish));
+        }
+        workgroupBarrier();
+        if lane==0u && swept {
+            var reach=0.;
+            for(var l=0u;l<80u;l++){
+                let h=abs(apertures[l].yw);
+                reach=max(reach,max(h.x,h.y));
+            }
+            extent=reach+.001;
         }
         workgroupBarrier();
         let strength=FlightStamp[45].x;
@@ -78,7 +179,8 @@ fn lip_at(section:vec2f)->vec4f {
             let old=Breach[j-3072u+i];
             let p=position[m];
             let base=height[m]+strength*sand_patch_sample(p,(f32(t)-.5)*(.5*DT),FlightStamp[0]).x;
-            let surface=base+old.x;
+            let prior=Roof[j-3072u+i];
+            let surface=base+old.x+prior.y;
             let diff=vec3f(p.x,surface,p.y)-lip.xyz;
             let ahead=dot(diff,axis);
             let section=vec2f(dot(diff.xy,transverse),diff.z);
@@ -91,7 +193,19 @@ fn lip_at(section:vec2f)->vec4f {
             let aperture=(1.-smoothstep(-.56,.56,r-edge.x))*smoothstep(.14,1.23,min(lip.w,edge.x));
             let forward=min(movement.w,sqrt(19.62*max(0.,lead+.32)));
             let depth=max(0.,THICKNESS+old.x);
-            let take=min(depth,DT*forward*exposed*aperture*strength);
+            var take=min(depth,DT*forward*exposed*aperture*strength);
+            var cavity=vec4f(0.);
+            if swept {
+                let floor_y=height[m]-THICKNESS;
+                let h0=floor_y+strength*sand_patch_sample(p,f32(t-1u)*(.5*DT),FlightStamp[0]).x;
+                let h1=floor_y+strength*sand_patch_sample(p,f32(t)*(.5*DT),FlightStamp[0]).x;
+                let first=Exposure(vec3f(p.x,h0,p.y)-first_lip,first_dir);
+                let last=Exposure(vec3f(p.x,h1,p.y)-last_lip,last_dir);
+                let result=undercut(depth,prior,first,last,strength);
+                take=result.take;
+                cavity=result.roof;
+            }
+            Roof[j+i]=cavity;
             let cut=old.x-take;
             let span=smoothstep(0.,max(.1,edge.z),r);
             let rim=(r-mix(lip.w,edge.z,span)-.9)/2.1;
@@ -109,7 +223,12 @@ fn lip_at(section:vec2f)->vec4f {
             // the opening. Unload between them with zero endpoint slopes.
             let u0=saturate((clearance-MOBILE)/(cover-MOBILE));
             let failure=4.*u0*(1.-u0);
-            let width=MOBILE*friction[m];
+            // A loss of support beneath the loose layer transmits over
+            // a widening wedge. It can redistribute grains before a
+            // single one of them has crossed the lip.
+            let mu=friction[m];
+            let wedge=sqrt(1.+mu*mu)-mu;
+            let width=select(MOBILE*mu,.5*WIDTH+wedge*clamp(clearance,0.,THICKNESS),swept);
             let radial=distance_m-mix(lip.w,support.x,fraction);
             let inside=1.-smoothstep(-width,width,radial);
             let contact=exp(-rim*rim-.069*gap*gap);
@@ -120,7 +239,7 @@ fn lip_at(section:vec2f)->vec4f {
             let facing=lateral/max(.45,length(lateral));
             let w=contact*contact*(1.-aperture)*saturate(axis.y*1.6)*saturate(depth/MOBILE);
             Compression[j+i]=vec4f(facing,surface,w);
-            level[m]=base+cut;
+            level[m]=base+cut+cavity.y;
             Breach[j+i]=vec4f(cut,0.,0.,old.w+take);
         }
         // Reuse the same workgroup plane for pressure and bed height.
@@ -130,6 +249,13 @@ fn lip_at(section:vec2f)->vec4f {
             let i=lane+128u*m;
             if i%64u<63u {Breach[j+i].y=head[i]-head[i+1u];}
             if i<3008u {Breach[j+i].z=head[i]-head[i+64u];}
+            if swept {
+                let l=select(0u,1u,i%64u>0u);
+                let r=select(0u,1u,i%64u<63u);
+                let b=select(0u,64u,i>=64u);
+                let f=select(0u,64u,i<3008u);
+                cross_dp[m]=vec2f(tangent_drop(i,i+r,b,f),tangent_drop(i,i+f,l,r));
+            }
         }
         workgroupBarrier();
         for(var m=0u;m<24u;m++){head[lane+128u*m]=level[m];}
@@ -140,8 +266,26 @@ fn lip_at(section:vec2f)->vec4f {
             let k=j+i;
             var q=Breach[k];
             let old=Breach[k-3072u];
-            if i%64u<63u {q.y=face_speed(old.y,h-head[i+1u],q.y,WIDTH,DT,friction[m]);}
-            if i<3008u {q.z=face_speed(old.z,h-head[i+64u],q.z,WIDTH,DT,friction[m]);}
+            if swept {
+                let l=select(0u,1u,i%64u>0u);
+                let r=select(0u,1u,i%64u<63u);
+                let b=select(0u,64u,i>=64u);
+                let f=select(0u,64u,i<3008u);
+                let v=k-3072u;
+                if r>0u {
+                    let side=tangent_speed(Breach[v-b].z,Breach[v-b+1u].z,old.z,Breach[v+1u].z,b,f);
+                    let slope=vec2f(h-head[i+1u],tangent_drop(i,i+1u,b,f));
+                    q.y=sheet_speed(vec2f(old.y,side),slope,vec2f(q.y,cross_dp[m].x),WIDTH,DT,friction[m]);
+                }
+                if f>0u {
+                    let side=tangent_speed(Breach[v-l].y,Breach[v-l+64u].y,old.y,Breach[v+64u].y,l,r);
+                    let slope=vec2f(h-head[i+64u],tangent_drop(i,i+64u,l,r));
+                    q.z=sheet_speed(vec2f(old.z,side),slope,vec2f(q.z,cross_dp[m].y),WIDTH,DT,friction[m]);
+                }
+            }else{
+                if i%64u<63u {q.y=face_speed(old.y,h-head[i+1u],q.y,WIDTH,DT,friction[m]);}
+                if i<3008u {q.z=face_speed(old.z,h-head[i+64u],q.z,WIDTH,DT,friction[m]);}
+            }
             Breach[k]=q;
         }
         storageBarrier();
@@ -164,6 +308,9 @@ fn lip_at(section:vec2f)->vec4f {
         for(var m=0u;m<24u;m++){
             let i=lane+128u*m;
             Breach[j+i].x=head[i];
+            // Horizontal flux first exchanges the upper material. A
+            // completely drained site cannot retain a negative cap.
+            Roof[j+i].x=min(Roof[j+i].x,max(0.,THICKNESS+head[i]));
         }
         storageBarrier();
     }

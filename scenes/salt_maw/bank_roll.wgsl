@@ -13,7 +13,9 @@ fn stop_settings()->vec4f {return {{STOPS}}();}
 {{BED}}
 {{NOISE}}
 @group(1) @binding(5) var<storage,read> Breach:array<vec4f>;
+@group(1) @binding(6) var<storage,read> Roof:array<vec4f>;
 {{COVER_SAMPLE}}
+{{COVER_TOP}}
 
 // Pull back the coarse flow to the finer optical columns. Interpolate
 // momentum, not velocity, so an empty neighbour cannot steer a front.
@@ -84,7 +86,9 @@ fn toe(xz:vec2f,ground:f32,vent:vec4f)->vec2f {
             let t=frame.eye.w;
             let now=cover_sample(xz,t);
             let earlier=cover_sample(xz,t-1./12.);
-            let rate=12.*(now.x-earlier.x);
+            // Losing material underneath an intact cap does not stir
+            // the air until the visible surface actually falls.
+            let rate=12.*(now.x-earlier.x+roof_height(xz,t)-roof_height(xz,t-1./12.));
             let motion=length(now.yz);
             let falling=smoothstep(.09,3.6,-rate+.61*motion);
             // Saltation follows the sliding layer, then the fast ejecta

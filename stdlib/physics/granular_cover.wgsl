@@ -21,3 +21,16 @@ fn face_speed(v:f32,drop:f32,pressure_drop:f32,dx:f32,dt:f32,friction:f32)->f32 
 fn depth_flux(a:f32,b:f32,v:f32,dt_over_dx:f32)->f32 {
     return select(a,b,v<0.)*v*dt_over_dx;
 }
+
+// Staggered face, with tangent reconstructed at the same physical site.
+// Project on the Coulomb disk once in the horizontal plane. A slope of
+// 45 degrees to the mesh has the same static threshold as an axial one.
+fn sheet_speed(v:vec2f,drop:vec2f,pressure:vec2f,dx:f32,dt:f32,mu:f32)->f32 {
+    let slope=drop/dx;
+    let gravity=9.81*dt/(1.+dot(slope,slope));
+    let drive=v+gravity*slope+(dt/dx)*pressure;
+    let resistance=mu*(1.-.27*smoothstep(.04,.93,length(v)));
+    let speed=length(drive);
+    let slip=max(0.,speed-gravity*resistance)/(1.+.44*dt);
+    return drive.x/max(1e-7,speed)*min(.1875*dx/dt,slip);
+}
