@@ -141,6 +141,49 @@ fn cover_origin(ground:vec2f,sec:f32)->vec2f {
     return p;
 }
 
+// Quadratic along a face velocity, linear across it. Differentiating
+// the quadratic gives the difference of two linear weights, so div(v)
+// agrees exactly with the bilinear field of grid divergences. One 3x3
+// neighbourhood also carries the actual exposed thickness at centres.
+fn surface_flux(p:vec2f,tick:u32)->vec3f {
+    let q=(p-vec2f(-27.,0.))/.72+vec2f(31.5,23.5);
+    let base=vec2i(floor(q));
+    let a=fract(q);
+    let b=1.-a;
+    let edge=array<vec2f,3>(.5*b*b,.5+a*b,.5*a*a);
+    let cell=array<vec2f,3>(vec2f(0.),b,a);
+    var sum=vec3f(0.);
+    for(var j=1u;j<9u;j++){
+        let x=j%3u;
+        let z=j/3u;
+        let k=base+vec2i(i32(x),i32(z))-1;
+        if any(k<vec2i(0)) || any(k>=vec2i(64,48)) {continue;}
+        let i=tick*3072u+u32(k.x+64*k.y);
+        let w=cell[x].x;
+        let h=cell[z].y;
+        sum+=vec3f(vec2f(edge[x].x*h,w*edge[z].y)*Breach[i].yz,w*h*Support[i].w);
+    }
+    return sum;
+}
+
+// The speeds in row k were used for the entire k-th flux, not for
+// an instantaneous sample at its end. Trace each interval backwards
+// with Heun's method. 4*0.1875 bounds dt*||Dv|| below one. Position
+// and removed thickness therefore share a non-folding continuous map.
+fn exposed_origin(ground:vec2f,sec:f32)->vec3f {
+    if any(abs(ground-vec2f(-27.,0.))>=vec2f(23.4,17.64)) {return vec3f(ground,0.);}
+    var site=vec3f(ground,0.);
+    let phase=clamp(24.*sec,0.,144.);
+    for(var k=u32(ceil(phase));k>0u;k--){
+        let u=min(1.,phase-f32(k-1u));
+        let dt=u/24.;
+        let a=surface_flux(site.xy,k);
+        let b=surface_flux(site.xy-dt*a.xy,k);
+        site-=.5*vec3f(dt,dt,u)*(a+b);
+    }
+    return site;
+}
+
 @compute @workgroup_size(64) fn sculpt(@builtin(global_invocation_id) id:vec3u) {
     let i=id.x;
     let pose=fitted_pose(0u,muscle_time());
@@ -165,6 +208,8 @@ fn cover_origin(ground:vec2f,sec:f32)->vec2f {
             ground=mix(ground,mix(knot,ground,outside),{{DUST_CONTROLS}}().z);
         }
         var origin=ground;
+        var exposed=0.;
+        var advected=false;
         var change=displacement(ground,event_time())+overburden(ground);
         var plane=sand_base(ground);
         if leaping() {
@@ -220,7 +265,12 @@ fn cover_origin(ground:vec2f,sec:f32)->vec2f {
                         // Only the old bank used the capped display height.
                         let here=cover_sample(ground,event_time()).x+roof_height(ground,event_time());
                         let past=cover_sample(ground,event_time()-1./12.).x+roof_height(ground,event_time()-1./12.);
-                        origin=cover_origin(ground,event_time());
+                        advected={{MOVING_CUT}}()>.5;
+                        if advected {
+                            let site=exposed_origin(ground,event_time());
+                            origin=site.xy;
+                            exposed=site.z;
+                        }else{origin=cover_origin(ground,event_time());}
                         plane=mix(plane,datum,cover);
                         change=vec2f(mix(legacy,change.x,cover)+here,change.y+here-past);
                     }else{change.x=legacy;}
@@ -243,7 +293,10 @@ fn cover_origin(ground:vec2f,sec:f32)->vec2f {
             }
         }
         let y=scenic_height(ground,plane,country)+change.x;
-        Shell[i]=Node(vec4f(ground.x,y,ground.y,3),vec4f(origin,change));
+        // Geometry includes heave and unsupported fall. Only an actual
+        // cut into the top exposes the darker bands of the lower beds.
+        let strata=select(change.x,exposed,advected);
+        Shell[i]=Node(vec4f(ground.x,y,ground.y,3),vec4f(origin,strata,change.y));
     } else {
         Shell[i]=intake(i-200322u);
     }

@@ -54,7 +54,7 @@ fn sheet_distance(p:Node,n:vec3f,d:vec3f,bias:f32)->f32 {
 }
 fn mean_colour(p:Node,land:bool)->vec3f {
     if p.pos.w>=5. {return skiff_pigment(p.pos.w,p.uv);}
-    if land {return mix(vec3f(.548,.265,.107),vec3f(.36,.143,.053),smoothstep(.06,2.4,-p.uv.z));}
+    if land {return {{BANK_COLOUR}}(p.uv.z);}
     let maroon=mix(vec3f(.472,.112,.057),vec3f(.219,.047,.022),smoothstep(.5,11.,p.uv.z));
     if p.pos.w< -1.5 {
         let dent={{DENTITION}}();

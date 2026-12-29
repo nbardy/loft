@@ -797,6 +797,11 @@ fn sheet_settings() -> v4 {
     let gain=select(0.0,max(blush,min(1.0,channel-30.0)),transfer().x>0.0)
     [scatter_m,0.51*scatter_m,0.27*scatter_m,gain]
 }
+# Hemispherical albedo shared by the visible bank and its bounce.
+# An intact sheet keeps its own colour while it rises or falls.
+fn bank_colour(change:f) -> rgb {
+    mix([0.546,0.273,0.111],[0.448,0.201,0.081],smoothstep(0.24,2.8,-change))
+}
 fn canopy(d:rgb) -> rgb {
     let mid = [0.275,0.171,0.117]
     let high = [0.086,0.106,0.137]
@@ -1291,7 +1296,7 @@ schedule Main {
   }
   table(BedCut,row: Concentration,capacity: 49601)
   pass bend reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,SpringLag,Tension,LateBed,Breach,Roof,Support] writes [Shell] {
-    dispatch("sculpt.wgsl","sculpt",3269,cover_top: "roof_sample.wgsl",cover_sample: "breach_sample.wgsl",dust_controls: dust_controls,bank_break: bank_fracture,fang: fang_length,throat_growth: succession,fangs: "fangs.wgsl",air_mode: air_mode,roof: roof_depth,scarp: "scarp.wgsl",cliff: cliff,after: "late_sample.wgsl",capture: capture_layer,plant: "spread_lip.wgsl",softness: spread_softness,membrane: "membrane.wgsl",settle: "settle.wgsl",sag: lip_sag,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,feeding: feeding,
+    dispatch("sculpt.wgsl","sculpt",3269,moving_cut: moving_cut,cover_top: "roof_sample.wgsl",cover_sample: "breach_sample.wgsl",dust_controls: dust_controls,bank_break: bank_fracture,fang: fang_length,throat_growth: succession,fangs: "fangs.wgsl",air_mode: air_mode,roof: roof_depth,scarp: "scarp.wgsl",cliff: cliff,after: "late_sample.wgsl",capture: capture_layer,plant: "spread_lip.wgsl",softness: spread_softness,membrane: "membrane.wgsl",settle: "settle.wgsl",sag: lip_sag,character: character,wear: erosion,form: build_form,valves: valves,stage: stage,feeding: feeding,
       landscape: "landscape.wgsl",country: country,
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",fitted: "fitted.wgsl",anatomy: "anatomy.wgsl",sector: "../../stdlib/motion/spread_sector.wgsl",span: tongue_span,bracing: bracing,hook: hook,entry: "entry.wgsl",burrow_entry: "../../stdlib/motion/burrow_entry.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,ovalize: "../../stdlib/motion/ovalize.wgsl",proportions: proportions,body: body,bands: bands,replacement: replacement,contour: contour,
       lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,shell_wear: mantle_wear,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,dentition: dentition,
@@ -1446,7 +1451,7 @@ schedule Main {
   table(Through,row: Setting,capacity: 220826)
   table(ArcExposure,row: Setting,capacity: 96400)
   pass catch_sun reads [FrameUniform,Shell,QuadBvh,HazeField,LayerLight,AirFrame,FineDust,SandDepth] writes [VertexLamps,Through,ArcExposure] {
-    dispatch("daylight.wgsl","expose_mesh",3451,through_sand: "through_sand.wgsl",grain_space: "grain_space.wgsl",cliff: cliff,coupling: coupling,depth: "beam_depth.wgsl",fine_fold: "fold_dust.wgsl",shears: "shear_pair.wgsl",fold_wind: fold_wind,dentition: dentition,transport: transfer,lighting: lighting,chart: "charts.wgsl",
+    dispatch("daylight.wgsl","expose_mesh",3451,bank_colour: bank_colour,through_sand: "through_sand.wgsl",grain_space: "grain_space.wgsl",cliff: cliff,coupling: coupling,depth: "beam_depth.wgsl",fine_fold: "fold_dust.wgsl",shears: "shear_pair.wgsl",fold_wind: fold_wind,dentition: dentition,transport: transfer,lighting: lighting,chart: "charts.wgsl",
       arc: "../../stdlib/lighting/arc_light.wgsl",arc_lamp: arc_lamp,arc_screen: arc_screen,seamlight: "seamlight.wgsl",
       sailcloth: "sailcloth.wgsl",
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,noise: "../../stdlib/noise/value3.wgsl",
@@ -1489,7 +1494,7 @@ schedule Main {
       stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,margins: margins,rings: shell_rings,bands: bands,
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
       core: "../../stdlib/materials/continuum.wgsl",tissue: "../../stdlib/materials/continuum_tissue.wgsl",
-      noise: "../../stdlib/noise/value3.wgsl",surface: "shade.wgsl",dust_controls: dust_controls,patina: hide_detail,wet_enamel: enamel_water,flank: flank,bed: "ground_height.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,shell_wear: mantle_wear,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,
+      noise: "../../stdlib/noise/value3.wgsl",surface: "shade.wgsl",bank_colour: bank_colour,dust_controls: dust_controls,patina: hide_detail,wet_enamel: enamel_water,flank: flank,bed: "ground_height.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,shell_wear: mantle_wear,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,
       clouds: fog_settings,plume: plume,outer: outer_box,grid: "voxel.wgsl",volume: "volume.wgsl",feeding: feeding,current: current,lighting: lighting)
   }
   table(ProbeHits,row: ProbeSample,capacity: 147456)

@@ -74,7 +74,7 @@ def support(cover, roof, moving=None, layer=0., base=None):
     lift = np.zeros_like(gap)
     report, tests = {}, {}
     if layer > 0:
-        height, v, pressure, extent = np.moveaxis(moving, -1, 0)
+        height, v, pressure, erosion = np.moveaxis(moving, -1, 0)
         lift = height + base
         v1 = v[:-1] + dt*(pressure[1:]/max(.72, layer)-9.81)
         step = height[:-1] + .5*dt*(v[:-1]+v1)
@@ -85,11 +85,14 @@ def support(cover, roof, moving=None, layer=0., base=None):
         tests.update({
             'stationary initial substrate': not moving[0].any(),
             'finite nonnegative height and load': np.isfinite(moving).all()
-                and min(height.min(), pressure.min(), extent.min()) >= 0 and extent.max() <= 1,
+                and min(height.min(), pressure.min()) >= 0,
+            'exposed sand charged once': erosion.min() >= 0 and erosion.max() > 0
+                and (erosion[1:] - debit).max() < 1.e-5,
             'heave balances pressure and weight': max(err_h, err_v) < 1.e-5,
             'no rebound at rest': not v[height == 0].any(),
         })
-        report.update(peak_lift_m=float(height.max()), peak_rise_mps=float(v.max()),
+        report.update(exposed_m3=float(erosion.sum()*.72**2),
+                      peak_lift_m=float(height.max()), peak_rise_mps=float(v.max()),
                       peak_pressure_per_density=float(pressure.max()),
                       heave_step_error_m=float(err_h), heave_speed_error_mps=float(err_v))
     # Measure gravity in world space. A rising substrate consumes
@@ -101,7 +104,8 @@ def support(cover, roof, moving=None, layer=0., base=None):
     # On a continuing fall only a top-connected cut can lower the
     # surface faster than gravity. It cannot exceed this tick's charge.
     vent = close - free
-    error = np.maximum(-vent, vent-debit)[continuing].max(initial=0)
+    expected = erosion[1:] if layer > 0 else np.clip(vent, 0., debit)
+    error = np.abs(vent-expected)[continuing].max(initial=0)
     acc = np.abs(np.diff(speed, axis=0) - dt*9.81)[continuing].max(initial=0)
     falling = (gap > .001) & (depth-floor > .001)
     tests.update({

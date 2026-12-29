@@ -113,3 +113,18 @@ The rasterizer uses a signed distance interpolated over the triangle. The older 
 For every partial eight-triangle leaf, store the three signed distances per triangle in the unused vertex rows of the empty tiles. There are 184,320 free rows and at most 131,072 rows of distances. Tag the count word of the leaf. At a candidate hit use unnormalized barycentric coordinates to test the interpolant before accepting, tightening the depth or returning a shadow. Equality is solid. Refit preserves the address and counts only triangles. Standard leaves retain their original layout.
 
 The test places one triangle at 1 m and a second at 2 m. Three probes at x = 0.25, 0.50 and 0.75 m should respectively find the rear, front and front triangles. Only the last two should block a 1.5 m shadow ray. All six comparisons pass on the device. The full mesh exchange must load the same version of the intersection code as the camera and the probe.
+
+## Fresh faces, carried by the bed
+
+Sort the material removed in each column into a surface-connected interval and a buried deficit. Uncovering the surface makes it recede. The buried deficit opens a cavity. Once the last grains leave the top, the lower face is exposed. No open height remains where there is no material to bridge it. A column can drop by the entire height of a previous void as that surface ceases to exist. This is a change of the visible surface. The free grains themselves still fall under gravity.
+
+Texture coordinates follow the moving sand by integrating back through the same staggered velocities that moved its volume. Use a quadratic spline along a face's velocity axis and a linear one across it. Differentiation of the quadratic gives a difference of linear splines. The resulting divergence is the bilinear interpolation of the discrete flux differences. Integrate a full step with Heun and take only the fraction of the last step elapsed at the shutter time.
+
+With each face bounded by 0.1875 cell per step, the velocity increment has Lipschitz bound k ≤ 4 × 0.1875 = 0.75. If a difference of unit length e advances in two Euler steps to u and v, then
+
+    e·v ≥ e·u − k |u| ≥ (1 + |u|² − k²)/2 − k |u| ≥ 1/2 − k²
+    e·(e + v)/2 ≥ 3/4 − k²/2 ≥ 0.46875
+
+The bound is for one continuous update. Also test the actual triangles after composition. In five views of the first fully lit take, there were zero flipped triangles. Independent integration differed by at most 0.008 mm in material position and 0.020 mm in the transported erosion signal. The corner case at a disappearing cap needs a separate check of layer identity.
+
+Use [EON rough diffuse reflection](https://jcgt.org/published/0014/01/06/paper-lowres.pdf) in Loft's existing OpenPBR library. Convert the albedo to the convention of the evaluator, use the same strata in the indirect-light mesh and filter narrow ripples along the surface footprint. Where detail disappears into the footprint, add its variance to roughness.

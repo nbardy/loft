@@ -169,36 +169,56 @@ fn sand_band(q:vec3f,frequency:f32,fp:f32)->f32 {
 // the pixel footprint through the same bend that shapes the ridges.
 fn sand_relief(q:vec2f,grad:mat2x2f,du:mat2x2f,seed:u32)->vec3f {
     let pixel=transpose(grad)*du;
-    let keep=1.-smoothstep(.23,.5,max(length(pixel[0]),length(pixel[1])));
+    let x=pixel[0];
+    let y=pixel[1];
+    let span=continuum_major_axis(dot(x,x),dot(x,y),dot(y,y));
+    let keep=1.-smoothstep(.19,.46,span);
     if keep<=0. {return vec3f(0.);}
     let a=tissue_field(q/16384.,vec2i(16384),seed);
     return keep*vec3f(grad*a.xy,a.z);
 }
-// Rest-space height and slope of one wind ripple. Filter each harmonic
-// through the full deformed pixel, including the transverse phase warp.
-// A quarter-cycle offset makes a short lee face and a longer stoss side.
-fn aeolian_height(phase:vec3f,du:mat2x2f)->vec3f {
-    let span=transpose(du)*phase.xy;
-    let w=length(span);
-    let keep=1.-smoothstep(1.35,3.12,w);
-    let sharp=.235*(1.-smoothstep(.67,1.56,w));
-    let edge=.068*(1.-smoothstep(.45,1.04,w));
-    let q=phase.z;
-    let height=keep*sin(q)+sharp*sin(2.*q+.41)+edge*sin(3.*q+.82);
-    let slope=keep*cos(q)+2.*sharp*cos(2.*q+.41)+3.*edge*cos(3.*q+.82);
-    return vec3f(slope*phase.xy,height);
-}
-// A pair of signed envelopes puts a different phase on each bank
-// of ripples. Both can cross zero, so crests fork and die out instead
-// of making one long repeated train. Include the envelope derivative.
-fn wind_patch(phase:vec3f,reach:vec3f,span:vec3f,du:mat2x2f,seed:u32)->vec3f {
+// Two quadrature envelopes terminate a train gradually. Both see the
+// same footprint. Return the removed carrier slope variance as well as
+// the two transported derivatives and height (m). The cubic noise has
+// variance (26/35)^2/12, from integrating the Hermite weights squared.
+fn wind_patch(phase:vec3f,reach:vec3f,span:vec3f,du:mat2x2f,seed:u32)->vec4f {
+    let w=length(transpose(du)*phase.xy);
+    let gains=vec3f(1.,.235,.068);
+    let keep=1.-smoothstep(vec3f(1.05),vec3f(2.38),w*vec3f(1.,2.,3.));
+    let remaining=gains*keep;
+    let power=vec3f(1.,4.,9.)*(gains*gains-remaining*remaining);
+    let loss=.0459864*dot(phase.xy,phase.xy)*(power.x+power.y+power.z);
+    if keep.x<=0. {return vec4f(0.,0.,0.,loss);}
     let q=vec2f(reach.z,span.z);
     let grad=mat2x2f(reach.xy,span.xy);
     let x=sand_relief(q,grad,du,seed);
     let y=sand_relief(q+vec2f(.38,.62),grad,du,seed+1u);
-    let a=aeolian_height(phase,du);
-    let b=aeolian_height(phase+vec3f(0.,0.,1.5707963),du);
-    return vec3f(a.xy*x.z+x.xy*a.z+b.xy*y.z+y.xy*b.z,a.z*x.z+b.z*y.z);
+    let phi=vec3f(1.,2.,3.)*phase.z+vec3f(0.,.41,.82);
+    let a=remaining*sin(phi);
+    let b=remaining*cos(phi);
+    let h=vec2f(a.x+a.y+a.z,b.x-a.y-b.z);
+    let slope=vec2f(b.x+2.*b.y+3.*b.z,-a.x-2.*b.y+3.*a.z);
+    let envelope=vec2f(x.z,y.z);
+    let dh=phase.xy*dot(envelope,slope)+mat2x2f(x.xy,y.xy)*h;
+    return vec4f(dh,dot(envelope,h),loss);
+}
+
+// OpenPBR takes single-scatter colour. Invert its mean EON albedo
+// first, so the sand sends back the same colour used by mesh exchange.
+// For uniform illumination the returned multiple-scatter term then
+// simplifies to rho * colour. All lighting inputs are irradiance / pi.
+fn dry_sand(colour:vec3f,rough:f32,n:vec3f,t:vec3f,view:vec3f,sun:f32,dome:vec3f)->vec3f {
+    let local=transpose(openpbr_frame(n,t));
+    let eye=local*view;
+    let v=normalize(vec3f(eye.xy,max(1.e-4,eye.z)));
+    let l=local*key();
+    let a=1./(1.+(.5-2./(3.*OP_PI))*rough);
+    let mean=a*(1.+(2./3.-28./(15.*OP_PI))*rough);
+    let rho=colour/(colour+(1.-colour)*mean);
+    let ef=op_eon_albedo(v.z,rough,a);
+    let sky=rho*(ef+(1.-ef)*colour);
+    let direct=eval_eon_diffuse(v,l,rho,rough)*(OP_PI*max(0.,l.z)*sun);
+    return sky*dome+vec3f(2.97,2.23,1.51)*direct;
 }
 fn slip_face_colour(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,uv:vec4f,
                     along:vec3f,dp:mat2x3f,du:mat2x2f,dome:vec4f)->vec3f {
@@ -232,7 +252,7 @@ fn slip_face_colour(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,uv:vec4f,
 
     // Only a cut reveals the buried beds. At 24 fps the face moves
     // half a 12 Hz height increment between exposures.
-    let cut=smoothstep(.035,1.12,-change.x);
+    let cut=smoothstep(.09,1.62,-change.x);
     let falling=smoothstep(.009,.136,-change.y);
     let slip=smoothstep(.006,.26,distance(home,p.xz));
     let disturbed=max(slip,smoothstep(.013,.23,abs(change.x)));
@@ -242,42 +262,41 @@ fn slip_face_colour(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,uv:vec4f,
     let span=max(fp,.5*abs(change.y));
     let bed=sand_band(vec3f(.213*p.x,1.24*layer,.13*p.z),1.76,span);
     let seam=sand_band(vec3f(.52*p.z,3.38*layer+.76*bed,.37*p.x),6.94,span);
-    let clay=vec3f(.461,.192,.075)*(.99+.46*bed+.23*seam);
-    let base=mix(vec3f(.64,.32,.13),clay,cut);
-    let loose=mix(base,vec3f(.83,.49,.221),front*(1.-.43*cut));
-    // Long rills form in a sliding layer. Wind across the undisturbed
-    // crest has much shorter corrugations and a softer glint.
-    // Two refracted wave trains meet at a small angle. Cancellation
-    // splits or terminates crests. Transport both gradients with the
-    // cover and erase them as soon as the loose layer overturns.
-    let gust=sand_relief(vec2f(.57*down.z,.44*across.z),mat2x2f(.57*x,.44*z),du,2971u);
-    let whorl=1.36*drift+.52*broad+.174*gust+.11*rill+.031*trickle;
-    let ridge_axis=down+.267*across+whorl;
-    let shorter=down+.031*across+.81*drift-.49*broad-.135*gust+.083*rill;
-    let a=wind_patch(10.26*ridge_axis,.88*ridge_axis,.39*line,du,6147u);
-    let b=wind_patch(16.41*shorter,1.24*shorter,.69*channel,du,7219u);
-    let exposure=saturate(.52+.87*broad.z-.79*drift.z);
-    let lee=(1.-smoothstep(.38,.72,abs(n.x)))*(.55+.45*smoothstep(-.26,.22,rill.z+.48*broad.z));
-    let waves=wind_detail().x*lee*(.046*(.45+exposure)*a+.028*(1.32-exposure)*b);
-    let ribs=mix(.009*rib+waves,.024*ridge+.01*curl,roll);
-    let relief=ribs+(.13+.85*roll)*(.021*rill+.011*trickle+.005*threads)+(.0022+.0018*roll)*grit;
-    let sand=loose*(.812+.133*broad.z+.107*drift.z+2.2*relief.z+(.009+.035*roll)*threads.z+(.052+.044*roll)*grit.z);
-    // Map the transported height gradient back onto the current slope.
-    // Using the undeformed gradient here makes highlights slide uphill.
+    let base={{BANK_COLOUR}}(change.x)*(1.+cut*(.26*bed+.15*seam));
+    let loose=mix(base,vec3f(.668,.371,.169),front*(1.-.43*cut));
+    // Warp across a crest more strongly than down it. Bounding the
+    // derivative of this displacement below one keeps the two banks
+    // turning with the wind without reversing a crest.
+    let u=down+.48*drift-.18*broad+.017*rill;
+    let w=across+.60*drift+.24*broad-.019*rill;
+    let a=wind_patch(9.68*u+3.51*w,.93*u,.42*w,du,6147u)*vec4f(.042,.042,.042,.042*.042);
+    let b=wind_patch(15.97*u-.82*w,1.31*u,.66*w,du,7219u)*vec4f(.025,.025,.025,.025*.025);
+    // Constant variance across a join. Include the derivative of the
+    // join itself so the highlight bends onto the neighbouring train.
+    let cue=.53+.83*broad.z-.72*drift.z;
+    let angle=1.5707963*saturate(cue);
+    let ca=cos(angle);
+    let sa=sin(angle);
+    let chain=select(0.,1.5707963,cue>0. && cue<1.);
+    let join=chain*(ca*b.z-sa*a.z)*(.83*broad.xy-.72*drift.xy);
     let pull=rest_differential(n,along,dp,du);
-    let tilt=transpose(pull)*relief.xy;
     let tangent=normalize(along-n*dot(n,along));
-    let normal=normalize(n-tangent*tilt.x-cross(tangent,n)*tilt.y);
-    let forward=pow(1.-saturate(dot(v,n)),4.);
-    let sky=vec3f(.39,.245,.16)*(.8+.2*normal.y)+vec3f(.072,.032,.01)*(.75+.4*broad.z);
-    let slope=.75+.25*dot(n,normalize(vec3f(.48,.8,.4)));
-    let direct=vec3f(2.85,2.29,1.52)*max(0.,dot(normal,key()))*light;
-    // The jaw blocks the sky over the exposed bed. Use the same
-    // hemispherical visibility and returned light as the outer wall.
-    // A fixed ambient term leaves a lit plane deep in the mouth.
-    let diffuse=sky*(.055+.945*dome.w)+dome.rgb;
-    let rim=vec3f(.263,.118,.049)*forward*(.24*dome.w+.76*light)*(.92+.28*drift.z+.23*front);
-    return sand*(diffuse+direct)*slope+rim;
+    let side=cross(tangent,n);
+    // Correct the tangent-plane determinant for the slope. Uniform
+    // motion on a steep dune is not stretching of the material.
+    let area=determinant(pull)/max(.12,n.y);
+    let intact=smoothstep(.16,.68,area)*(1.-smoothstep(1.8,3.,area));
+    let gain=wind_detail().x*intact*(1.-roll)*(1.-smoothstep(.39,.76,abs(n.x)));
+    let waves=gain*(ca*a.xyz+sa*b.xyz+vec3f(join,0.));
+    let missing=gain*gain*(ca*ca*a.w+sa*sa*b.w);
+    let ribs=mix(.008*rib,.022*ridge+.009*curl,roll)+waves;
+    let relief=ribs+(.15+.79*roll)*(.021*rill+.011*trickle+.005*threads)+(.0022+.0018*roll)*grit;
+    let sand=loose*(1.+.096*broad.z+.084*drift.z+.36*relief.z+(.011+.024*roll)*threads.z+(.043+.033*roll)*grit.z);
+    let tilt=transpose(pull)*relief.xy;
+    let normal=normalize(n-tangent*tilt.x-side*tilt.y);
+    let sky=vec3f(.456,.285,.191)*(.83+.17*normal.y);
+    let rough=clamp(.62+.105*roll+1.85*missing,.55,.88);
+    return dry_sand(clamp(sand,vec3f(.025),vec3f(.91)),rough,normal,tangent,v,light,sky*dome.w+dome.rgb);
 }
 fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,uv:vec4f,
           along:vec3f,dp:mat2x3f,du:mat2x2f,dome:vec4f)->vec3f {
@@ -544,10 +563,11 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             return in_studio(p,c,view,dp,sand,rig,channel_id());
         }
         let fraction=saturate(lit.ground.w/max(.012,lit.body.w));
-        let sun=mix(ground_shadow(p,n)*attenuation,fraction,tracing.x);
+        var sun=fraction;
+        if tracing.x<1. {sun=mix(ground_shadow(p,n)*attenuation,fraction,tracing.x);}
         let indirect=(lit.ground.rgb+lit.body.rgb)*saturate(tracing.w)
             +lit.second.rgb*saturate(tracing.w-1.);
-        let dome=mix(vec4f(0.,0.,0.,1.),vec4f(.72*indirect,saturate(lit.sky.w)),tracing.x);
+        let dome=mix(vec4f(0.,0.,0.,1.),vec4f(indirect,saturate(lit.sky.w)),tracing.x);
         let ground=desert(p,n,view,sun,fp,f.uv,f.tangent,dp,cover_dp,dome);
         // The moving material already carries its own ripple phase.
         // A second world-locked train would leave a stationary grid.

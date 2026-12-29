@@ -65,7 +65,7 @@ fn slab_ends(h:f32,first:Exposure,last:Exposure,ceiling:f32,drop:f32)->vec4f {
     let b=distances(last.origin+vec3f(0.,h,0.),last.axis,true);
     return vec4f(a.x,b.x,a.y,b.y);
 }
-struct Receipt { roof:vec4f, take:f32 }
+struct Receipt { roof:vec4f, take:f32, erosion:f32 }
 fn undercut(depth:f32,previous:vec4f,first:Exposure,last:Exposure,strength:f32,lift:f32)->Receipt {
     // Low slab, empty depth, downward velocity, release height above
     // substrate. Contact closes a void inelastically. The substrate is
@@ -113,16 +113,17 @@ fn undercut(depth:f32,previous:vec4f,first:Exposure,last:Exposure,strength:f32,l
     }
     let take=min(depth,debit.x);
     let release=select(0.,debit.y/max(1.e-7,debit.x),take>0.);
-    let open=Receipt(vec4f(0.,0.,0.,release),take);
+    let erosion=min(take,vent.x);
+    let exposed=Receipt(vec4f(0.,0.,0.,release),take,erosion);
     // Surface-connected withdrawal lowers the free surface directly.
     // Only a buried deficit can hold another slab above it. Merge the
     // surviving voids, conserving volume and vertical first moment.
     let pocket=max(vec3f(0.),debit-vent);
     let total=gap+pocket.x;
-    if total<=1.e-6 {return open;}
+    if total<=1.e-6 {return exposed;}
     let moment=gap*(low+.5*gap)+pocket.y;
     let lower=max(0.,moment/total-.5*total);
-    if depth-take-lower<=1.e-5 {return open;}
+    if depth-take-lower<=1.e-5 {return exposed;}
     // Start the falling clock inside the interval where support failed.
     var down=previous.z+9.81*DT;
     var space=total;
@@ -131,8 +132,8 @@ fn undercut(depth:f32,previous:vec4f,first:Exposure,last:Exposure,strength:f32,l
         down=9.81*dt-lift/DT;
         space=max(0.,total-4.905*dt*dt);
     }
-    if space<=0. {return open;}
-    return Receipt(vec4f(lower,space,down,release),take);
+    if space<=0. {return exposed;}
+    return Receipt(vec4f(lower,space,down,release),take,erosion);
 }
 
 // Tangent at a staggered face. Boundary differences stay one-sided.
@@ -248,6 +249,10 @@ fn tangent_speed(a:f32,b:f32,c:f32,d:f32,back:u32,fwd:u32)->f32 {
                 let result=undercut(depth,prior,first,last,strength,lift);
                 take=result.take;
                 cavity=result.roof;
+                // load.w is the temporary inner pressure weight. After
+                // its last read into load, reuse the lane for metres of
+                // free-surface removal in precisely this interval.
+                Support[j+i].w=result.erosion;
             }
             Roof[j+i]=cavity;
             let cut=old.x-take;
