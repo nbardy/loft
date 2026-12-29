@@ -264,7 +264,14 @@ fn pour(i:u32,row:u32,first:u32,count:u32,t:f32){
     let crossing=smoothstep(-1.25,1.75,-rim_distance(centre,t).y);
     let ripple=grain3(vec3f(site*1.63,3.9*birth));
     let braid=.18+.82*smoothstep(.31,.69,ripple);
-    let resolved=mix(.004+.022*crossing,.24,saturate(last.w))*braid;
+    var resolved=mix(.004+.022*crossing,.24,saturate(last.w))*braid;
+    if {{RELEASE}}()>0. {
+        // Just across the rim the grain packing is still close to
+        // that of the falling layer. The interior stream then dilates.
+        let edge=rim_distance(centre,t);
+        let near=1.-smoothstep(.0,2.1,-edge.y);
+        resolved=mix(resolved,.56*(.74+.26*braid),near);
+    }
     let duty=select(1.,saturate(age/max(span,1.e-7)),span>0.);
     let parcel=.72*.72*loss/f32(lanes);
     let volume=parcel*duty*through*resolved*(1.-smoothstep(11.,15.,age*24.))*{{CURRENT}}().w;

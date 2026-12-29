@@ -154,7 +154,10 @@ fn face_load(a:u32,b:u32,gradient:vec2f,scale:vec2f,moving:bool)->vec3f {
     let l=engaged(a);
     let r=engaged(b);
     let normal=(l*Support[a].z+r*Support[b].z)/max(l+r,.5);
-    return vec3f(gradient+normal*scale,.5*(l+r));
+    // The difference already includes its temporal quadrature.
+    // Avoid counting the duration twice on the direct component.
+    let contact=.5*(l+r);
+    return vec3f(vec2f(gradient.x/max(contact,.25),gradient.y)+normal*scale,contact);
 }
 
 // Tangent at a staggered face. Boundary differences stay one-sided.
@@ -309,7 +312,10 @@ fn tangent_speed(a:f32,b:f32,c:f32,d:f32,back:u32,fwd:u32)->f32 {
             if moving_depth>0. {
                 // Limit lateral stress by the active earth pressure.
                 // Only the signed horizontal part drives face velocity.
-                head[i]=wedge*wedge*(load.z-unload*load.w);
+                // A pressure difference must not leak the floor's ram
+                // through an open cavity to a supported neighbour.
+                let held=.5*select(0.,1.,prior.y==0.)+.5*select(0.,1.,cavity.y==0.);
+                head[i]=held*wedge*wedge*(load.z-unload*load.w);
             }
             // Only compression of the outside edge can launch a sheet
             // here. Unloading material inside the rim is being eaten.

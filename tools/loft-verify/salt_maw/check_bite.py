@@ -135,6 +135,13 @@ def measure(port, live):
     # Reproject the exposed strands independently. Integrating a
     # duplicated area buffer would also give the right prefix sum.
     active = motes[motes[:,3]>0].astype(float)
+    if live.get("release_gap_m", 0) > 0 and moving and live["bite_response"] >= 1:
+        # The supported sheet still owns this mass. Its projected light
+        # must nevertheless be included in the same column operator.
+        cap = table("AirGrains").reshape(-1,8)[147456:]
+        cap = cap[(cap[:,3]>0) & (cap[:,7]<0)].astype(float)
+        active = np.concatenate((active, cap))
+        results["overhang_particles"] = len(cap)
     sun, alt = live["sun"], live["altitude"]
     key = np.array([np.cos(sun)*np.cos(alt), np.sin(alt), -np.sin(sun)*np.cos(alt)])
     side = np.cross([0,1,0], key)

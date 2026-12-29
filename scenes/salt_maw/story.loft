@@ -590,6 +590,12 @@ fn unload() -> f { jaw_relief*dust_controls().z }
 # Fraction of the previous loose displacement felt at the folded tip.
 param bite_response: f = 0 in 0..1
 fn coupling() -> f { bite_response*dust_controls().z }
+# Minimum open depth before a loose overhang separates into particles.
+# The refined mesh knots used for ownership apply at full drawdown.
+param release_gap_m: f = 0 in 0..2
+fn separation_limit() -> f {
+  select(0.0,release_gap_m,lift_depth()>0.0 && coupling()>=1.0 && intake_dust>0.0)
+}
 param dust_light: f = 0 in 0..3
 fn roof_depth() -> f { roof_depth_m }
 fn dust_key() -> f { dust_light }
@@ -1272,7 +1278,7 @@ schedule Main {
   }
   table(CrumbMotes,row: Mote,capacity: 141312)
   pass falling_grit reads [FrameUniform,Flakes,SandHistory,Rain,Breach,SandPatch,Aperture,IntakeIndex,ToothPath,ToothBounds,Roof,Support] writes [DustDensity,Pebbles,CrumbMotes,ToothHits] {
-    dispatch("cascade.wgsl","spray",960,lift_depth: lift_depth,moving_cut: moving_cut,integration: integration,plume: plume,outer: outer_box,grid: "voxel.wgsl",clouds: fog_settings,
+    dispatch("cascade.wgsl","spray",960,release: separation_limit,lift_depth: lift_depth,moving_cut: moving_cut,integration: integration,plume: plume,outer: outer_box,grid: "voxel.wgsl",clouds: fog_settings,
       mass: "cloud_mass.wgsl",current: current,sample: "../../stdlib/physics/sand_sample.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",
       sieve: "sieve_grains.wgsl",sweep_taper: "../../stdlib/physics/swept_taper.wgsl",fang: fang_length,dentition: dentition,coupling: coupling,
       rim_sample: "rim_sample.wgsl",rills: "intake_trails.wgsl",cover_sample: "breach_sample.wgsl",patch: "../../stdlib/physics/sand_patch_sample.wgsl",
@@ -1285,13 +1291,6 @@ schedule Main {
   table(SandDepth,row: Concentration,capacity: 2097152)
   pass clear_stream reads [FrameUniform] writes [ColumnArea] {
     dispatch("clear_column.wgsl","clear_column",16384,coupling: coupling)
-  }
-  pass stream_area reads [FrameUniform,CrumbMotes] writes [ColumnArea] {
-    dispatch("curtain.wgsl","bin",960,coupling: coupling,sun: "sun.wgsl",grain_space: "grain_space.wgsl",
-      stops: stops,cliff: cliff,stage: stage,clouds: fog_settings,plume: plume)
-  }
-  pass stream_depth reads [FrameUniform,ColumnArea] writes [SandDepth] {
-    dispatch("column_light.wgsl","penetrate",128,coupling: coupling)
   }
   table(Grade,row: PrintRow,capacity: 35937)
   table(Shell,row: Node,capacity: 220826)
@@ -1326,8 +1325,23 @@ schedule Main {
   pass distend reads [FrameUniform,Girth,Correction] writes [Shell] {
     dispatch("distend.wgsl","distend",486,mode: mode)
   }
-  pass measure_cavity reads [FrameUniform,Shell,Aperture,BurrowSpine] writes [BedCut] {
-    dispatch("cavity.wgsl","intersect_cover",776,path: "../../stdlib/motion/burrow.wgsl",rim_sample: "rim_sample.wgsl",coupling: coupling)
+  table(Caps,row: Setting,capacity: 3072)
+  table(CapCells,row: PrintRow,capacity: 3073)
+  pass free_surface reads [FrameUniform,Shell,Breach,Roof,Support,SandPatch] writes [Caps,CapCells] {
+    dispatch("parting.wgsl","loosen",1,release: separation_limit,domain: contact_grid,patch: "../../stdlib/physics/sand_patch_sample.wgsl")
+  }
+  pass measure_cavity reads [FrameUniform,Shell,Aperture,BurrowSpine,Caps] writes [BedCut] {
+    dispatch("cavity.wgsl","intersect_cover",776,path: "../../stdlib/motion/burrow.wgsl",rim_sample: "rim_sample.wgsl",coupling: coupling,release: separation_limit)
+  }
+  pass falling_cap reads [FrameUniform,Caps,CapCells,BedCut,Shell,Breach,Aperture] writes [AirGrains] {
+    dispatch("ravel.wgsl","rake",576,noise: "../../stdlib/noise/value3.wgsl",rim_sample: "rim_sample.wgsl",cover_sample: "breach_sample.wgsl",current: current)
+  }
+  pass stream_area reads [FrameUniform,CrumbMotes,AirGrains] writes [ColumnArea] {
+    dispatch("curtain.wgsl","bin",1536,release: separation_limit,coupling: coupling,sun: "sun.wgsl",grain_space: "grain_space.wgsl",
+      stops: stops,cliff: cliff,stage: stage,clouds: fog_settings,plume: plume)
+  }
+  pass stream_depth reads [FrameUniform,ColumnArea] writes [SandDepth] {
+    dispatch("column_light.wgsl","penetrate",128,coupling: coupling)
   }
   table(Rigs,row: Setting,capacity: 24)
   pass runners reads [FrameUniform,Shell] writes [Rigs] {
@@ -1518,7 +1532,7 @@ schedule Main {
     draw(empty_film::screen,empty_film::empty,vertices: 3,cull: none)
   }
   pass grains reads [FrameUniform,ViewFrame,AirGrains,HazeField,LayerLight,Flights,Passage,CrumbMotes,Turns,AirFrame,FineDust,SandDepth,SunMap,Z] writes [GrainLayer] {
-    draw("grains.wgsl","scatter","grain_color",strand_light: "strand_light.wgsl",through_sand: "through_sand.wgsl",grain_space: "grain_space.wgsl",cliff: cliff,coupling: coupling,veil: veil_fraction,air_mode: air_mode,vertices: 8663040,cull: none,blend: additive,sled: sled,
+    draw("grains.wgsl","scatter","grain_color",release: separation_limit,strand_light: "strand_light.wgsl",through_sand: "through_sand.wgsl",grain_space: "grain_space.wgsl",cliff: cliff,coupling: coupling,veil: veil_fraction,air_mode: air_mode,vertices: 8663040,cull: none,blend: additive,sled: sled,
       dust_controls: dust_controls,depth: "beam_depth.wgsl",fine_fold: "fold_dust.wgsl",shears: "shear_pair.wgsl",fold_wind: fold_wind,
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,
       capture: capture_layer,grit: focus_grit,trail: "../../stdlib/render/shutter_trail.wgsl",fragments: "fragments.wgsl",intake: intake,sheet: sheet_launch,

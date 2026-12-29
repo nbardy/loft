@@ -94,7 +94,8 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
     var sub=0u;
     var segment=0u;
     let runner=particle>=1425408u;
-    let flake=(particle>=811008u && particle<933888u) || runner;
+    let cap=particle>=147456u && particle<221184u && {{RELEASE}}()>0. && frame.eye.w<6.;
+    let flake=(particle>=811008u && particle<933888u) || runner || cap;
     let rill=flake && !runner && frame.eye.w<6.625 && {{DUST_CONTROLS}}().z>0. && {{CURRENT}}().w>0.;
     if runner {
         i=344064u+particle-1425408u;
@@ -105,7 +106,7 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
         sub=lane%5u;
         segment=1u+lane/5u;
         if (sub>0u && optics.y<=0.) || Turns[i+49152u*(segment-1u)].w<=0. {return hidden();}
-    } else if flake {
+    } else if flake && !cap {
         if !rill && {{CAPTURE}}().y<=0. {return hidden();}
         // The camera addresses parent grains only. Skip the four
         // optical fragments between the two physical populations.
@@ -121,7 +122,7 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
     if debug==20. && !flake {return hidden();}
     if (debug==18. || debug==19.) && (round(optics.w)!=6. || f32(i)!=clamp(round(optics.z),0.,344063.)) {return hidden();}
     var mote:Mote;
-    if flake {mote=CrumbMotes[i-221184u];}
+    if flake && !cap {mote=CrumbMotes[i-221184u];}
     else {mote=AirGrains[i];}
     if mote.p.w<=0. || (st.w<=0. && !runner) || {{MODE}}()!=0. {return hidden();}
     let offset=array(vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(-1,1),vec2f(1,-1),vec2f(1,1))[idx%6u];
@@ -282,6 +283,12 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
         // depth. Subdivision changes its footprint, never its colour.
         let r=pow(-.2387324146*mote.d.w,1./3.);
         radius=sqrt(radius*radius+2.55*pixel*pixel+.00019+.2*r*r);
+        if {{RELEASE}}()>0. {
+            // Peak of the normalized quartic is (15/16)^2. No packet
+            // gets to look like a stone. Spread its optical area to
+            // keep peak opacity below 1-exp(-.20) before exposure.
+            radius=max(radius,sqrt(.87890625*area*6.2133854/(7.*.20)));
+        }
     }else if rill {
         // Resolve a narrow strand near the eye. Its full column
         // integral is fixed even where the plume shrinks below a pixel.

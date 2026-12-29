@@ -140,3 +140,21 @@ Use a rolling parcel of air with excess velocity decaying on a carrier time τ. 
 At packing fraction 0.56, diameter 50 μm and extinction efficiency 2, projected area per cubic metre of bulk sand is 3 × 0.56 × 2 / (2 × 50 μm) times the suspended volume fraction. Thus each ppm contributes 0.0336 m²/m³ before residence and aperture losses. Treat this as an effective fine fraction for the near-field model.
 
 In a 42 × 44 m region up to 19 m above the bank, frame 18's integrated extinction rose from 84.4 m² to 324.9 m² at 52 ppm. By frame 56 the corresponding measurements were 2,991.5 and 3,009.9 m². The stronger layer clouds the first appearance of the lip. Compare 0, 10.12, 52 and 107 ppm with the same motion. Measure the shadowed volume after a full render, since a compute-only pass omits the sun map.
+
+## What the jaw can actually feel
+
+With the vertical solver alone, the median horizontal displacement of the deeply excavated surface was less than a millimetre. The oblique mouth was lifting sand but transmitting almost no traction. Measure at the previous and current ends of the step whether each column is bearing on its floor. Average the two fractions across each face. For a lip direction **n** with positive vertical component, the impulse delivered horizontally per unit vertical impulse is
+
+    nₓ𝓏 min(1/nᵧ, μ/|nₓ𝓏|).
+
+Here μ is the skin friction already used for launching grains. Divide by exactly the moving depth that takes the vertical impulse. A detached slab keeps its horizontal velocity in flight. The grid flux bound still refers to the full interval. Gate each endpoint of the pressure difference before subtracting. Otherwise pressure underneath one floating column can still pull on its attached neighbour.
+
+For the jaw, measure the change in *supported* load. Use the folded tip of the current stroke, even if the actuator is open. Look up only the previous completed pose of the first, uncoupled solve. The local change in overburden height is the change in inventory minus the thickness of any falling cap, bounded below by minus the static depth of the probe. Average it with the same vertical stress kernel used to spread pressure from the rim. The unloaded part beyond the simulated patch contributes zero change. This is one correction of the stroke, with the resulting time series used for a second sand solve.
+
+The first oblique test gave 0.227 m of travel and 0.170 m of additional jaw reach. The independently integrated load differed by at most 0.00000016 m. Both of the outstanding motion checks passed. Separating the endpoint pressures subsequently changed the intake from 282.32 to 281.32 m³. With that correction, removing the entire landing left the same 44,803 early flights.
+
+## The triangle at frame 22
+
+Trace the pixels through the actual lens. The upper left blade was a visible piece of bed. In the original 768 × 384 view, pixel (330,224) saw about 35 cm of sand with 3.64 m of empty space underneath. Across the same remnant at (320,190) the thickness was about 1.46 m. The leading surface was still 1.85 m in front of the lip. Moving the cut a few pixels or adding motion blur could leave that entire area opaque.
+
+Instead, separate the unsupported layer as the free span opens. Preserve the column in the solver until the sand is irreversibly charged to the mouth. In a terminal interval where the last material disappears, advance the old upper surface under gravity while reducing its occupied thickness. A new floor may appear metres below that surface in a single frame. No grain has that velocity.
