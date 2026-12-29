@@ -829,12 +829,14 @@ fn margins() -> LipLight {
 fn trace_channel() -> f { select(select(channel,0.0,channel>=34.0),23.0,channel>=47.0) }
 # Broad, left and right rakes, narrow strip. Grid levels select
 # 0, 1, 2, 3, 4 or 6 visibility cells along each side of each card.
+param bounce_card: f = 0 in 0..16
+fn bounce_radiance() -> f { bounce_card }
 param cards: f = 0 in 0..4
 param lamp_turn: f = 0 in -3.2..3.2
 param lamp_power: f = 1 in 0..4
 param lamp_grid: f = 3 in 0..5
 fn softboxes() -> v4 { [floor(cards+0.5),lamp_turn,lamp_power,lamp_grid] }
-fn diffuse_transport() -> f { select(transport,1.0,reflection+exit_dye+mineral_depth+rim_gain+brow_gain+vermilion+membrane.coverage+dust_path_m+pad_stops+skiffs+flag_stops+sand_return+bank_gain+arc_gain>0.0) }
+fn diffuse_transport() -> f { select(transport,1.0,reflection+exit_dye+mineral_depth+rim_gain+brow_gain+vermilion+membrane.coverage+dust_path_m+pad_stops+skiffs+flag_stops+sand_return+bank_gain+arc_gain+bounce_card+mineral_light>0.0) }
 fn trace_options() -> v2 { [max(max(diffuse_transport(),trace_channel()-19.0),floor(cards+0.5)),select(sand,-1.0,min(channel-81.0,86.0-channel)>=0.0)] }
 fn transfer() -> v4 { [min(1.0,max(diffuse_transport(),trace_channel()-22.0)),rays,sun_disc,bounces] }
 param blush: f = 3.339 in 0..4
@@ -1577,7 +1579,8 @@ schedule Main {
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
       core: "../../stdlib/materials/continuum.wgsl",tissue: "../../stdlib/materials/continuum_tissue.wgsl",
       noise: "../../stdlib/noise/value3.wgsl",surface: "shade.wgsl",
-      facets: "../../stdlib/materials/glint_ggx.wgsl",mineral_light: sand_light,furrow: "../../stdlib/materials/continuum_furrow.wgsl",hide: "hide.wgsl",lift_depth: lift_depth,bank_colour: bank_colour,dust_controls: dust_controls,patina: hide_detail,oblique: branching,lip_wear: worn_edge,powder: powder,wet_enamel: enamel_water,flank: flank,bed: "ground_height.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,shell_wear: mantle_wear,rugae: "rugae.wgsl",horn: "horn.wgsl",helix: helix,thread_shape: thread_shape,
+      facets: "../../stdlib/materials/glint_ggx.wgsl",mineral_light: sand_light,bounce: bounce_radiance,
+      furrow: "../../stdlib/materials/continuum_furrow.wgsl",hide: "hide.wgsl",lift_depth: lift_depth,bank_colour: bank_colour,dust_controls: dust_controls,patina: hide_detail,oblique: branching,lip_wear: worn_edge,powder: powder,wet_enamel: enamel_water,flank: flank,bed: "ground_height.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,shell_wear: mantle_wear,rugae: "rugae.wgsl",horn: "horn.wgsl",helix: helix,thread_shape: thread_shape,
       clouds: fog_settings,plume: plume,outer: outer_box,grid: "voxel.wgsl",volume: "volume.wgsl",feeding: feeding,current: current,lighting: lighting)
   }
   table(ProbeHits,row: ProbeSample,capacity: 147456)

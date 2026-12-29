@@ -258,7 +258,7 @@ fn wind_patch(phase:vec3f,reach:vec3f,span:vec3f,du:mat2x2f,seed:u32)->vec4f {
 
 {{FACETS}}
 // The chart follows the cover flow, including each local stretch.
-// About one clean face per square mm. The source's half-angle is
+// About 1.5 faces per square mm. The source's half-angle is
 // halved again in half-vector space. A coherent footprint replaces
 // spatial dither as the lens moves over grazing sand.
 fn crystal_return(view:vec3f,light:vec3f,home:vec2f,du:mat2x2f,
@@ -269,7 +269,7 @@ fn crystal_return(view:vec3f,light:vec3f,home:vec2f,du:mat2x2f,
     let exit=saturate(f0*split.x+split.y);
     var sun=vec3f(0.);
     if opening>0. && light.z>0. {
-        let gloss=eval_glint_ggx(view,light,home,du[0],du[1],rough,20.,micro,vec3f(f0));
+        let gloss=eval_glint_ggx(view,light,home,du[0],du[1],rough,20.5,micro,vec3f(f0));
         sun=gloss*vec3f(2.97,2.23,1.51)*(OP_PI*light.z*opening);
     }
     return vec4f(dome*exit+sun,exit);
@@ -293,7 +293,7 @@ fn dry_sand(colour:vec3f,rough:f32,n:vec3f,t:vec3f,view:vec3f,sun:f32,dome:vec3f
     let direct=eval_eon_diffuse(v,l,rho,rough)*(OP_PI*max(0.,l.z)*sun);
     let diffuse=sky*dome+vec3f(2.97,2.23,1.51)*direct;
     if faces<=0. {return diffuse;}
-    let glint=crystal_return(v,l,home,du,clamp(rough-.085,.49,.74),sun,dome);
+    let glint=crystal_return(v,l,home,du,clamp(rough-.035,.54,.79),sun,dome);
     // Split the reflected fraction out of the EON return. Adding
     // the interface on top brightened even a uniform white furnace.
     return diffuse*(1.-faces*glint.w)+faces*glint.rgb;
@@ -403,7 +403,7 @@ fn slip_face_colour(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,uv:vec4f,
         let mica=sand_relief(vec2f(13.66*w.z,9.41*u.z),mat2x2f(13.66*w.xy,9.41*u.xy),du,7387u);
         let rock=strength*(.62+.38*intact)*(.63+.85*sorted);
         let tone=.19*grains.z+.27*mica.z+.091*grit.z;
-        mineral*=1.+rock*tone*vec3f(.84,1.,1.14);
+        mineral*=1.+.83*rock*tone*vec3f(.84,1.,1.14);
         g+=rock*(.014*grains.xy+.0068*mica.xy);
     }
     let tilt=transpose(pull)*g;
@@ -433,12 +433,12 @@ fn slip_face_colour(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,uv:vec4f,
         let ratio=incoming/max(vec3f(.0001),lightmap.sky.rgb+first);
         let tilt=normal-n*dot(n,normal);
         let shift=arrival.gradient*tilt*ratio;
-        let corrected=incoming+clamp(shift,-.69*incoming,.95*incoming);
+        let corrected=incoming+.74*clamp(shift,-.69*incoming,.95*incoming);
         // Sky RGB has already integrated the opening. The second
         // bounce has no samples in the angular derivative.
         irradiance=mix(irradiance,corrected+lightmap.second.rgb*saturate(transfer.w-1.),strength);
     }
-    let faces=strength*mix(.21,.69,sorted)*(.81+.19*intact)*(1.-.35*front);
+    let faces=strength*mix(.078,.255,sorted)*(.81+.19*intact)*(1.-.35*front);
     return dry_sand(clamp(mineral,vec3f(.025),vec3f(.91)),rough,normal,tangent,v,light,
                     irradiance,home,du,faces);
 }
@@ -1350,6 +1350,20 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             let wet=measured*(.54+.46*opening)+cavity+exposed*(.62*chamber_light+.28*salt);
             measured=mix(old,wet,{{WET_ENAMEL}}());
             throat_mask=1.-.969*smoothstep(6.8,16.8,depth);
+        }
+        let fill={{BOUNCE}}();
+        if fill>0. {
+            // The moving pad reflects the horizon at +82 and +97
+            // degrees on the two portrait marks. Keep the card fixed
+            // in world metres so the reflection travels with the fold.
+            let box=Rectangle(vec3f(-8.,46.,58.),vec3f(24.,0.,0.),vec3f(0.,2.5,0.),
+                              vec3f(0.,0.,1.),fill*vec3f(1.,.72,.43));
+            let face=cross(dp[0],dp[1]);
+            let geom=normalize(select(face,-face,dot(face,view)<0.));
+            let wet=saturate(inner+lip+tooth);
+            let f0=mix(.042,mix(.032,.021,liquid.x),wet);
+            let card=rectangular_area(box,p,geom,N,view,mat.rough,mat.base,vec3f(f0),2u);
+            measured+=attenuation*(card.diffuse+card.glossy);
         }
         beauty=mix(beauty,measured*(1.-.22*soot)*throat_mask,tracing.x);
     }
