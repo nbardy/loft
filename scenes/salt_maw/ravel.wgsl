@@ -113,9 +113,21 @@ fn stratum(i:u32,seed:u32)->vec3u {
     let split=vec3f(grain3(knot),grain3(knot+vec3f(7,19,3)),grain3(knot+vec3f(8,6,11)))-.5;
     let kick=flow.y*vec3f(1.47*fibre.x+.49*split.x,.58*split.y,1.47*fibre.y+.49*split.z);
     let v=vec3f(speed.x,-slab.z,speed.y)+kick;
-    let position=vec3f(site.x,slab.y-depth,site.y)+age*kick;
+    // The smooth cap can undershoot a sharp triangle. Separate
+    // the entire column at its source, preserving the original
+    // vertical sample spacing instead of flattening its lower half.
+    let initial=packed_base(q);
+    let top=select(slab.y,max(slab.y,initial.x+slab.x),initial.y>0.);
+    var position=vec3f(site.x,top-depth,site.y)+age*kick;
     let exposure=min(age,{{CURRENT}}().z);
-    let chord=exposure*(v+vec3f(0.,4.905*exposure,0.));
+    var chord=exposure*(v+vec3f(0.,4.905*exposure,0.));
+    // A sideways kick can end on a different face. Use a sticking
+    // endpoint there. Leave the open bore free for falling grains.
+    let foot=packed_base((position.xz+vec2f(27.,0.))/.72+vec2f(31.5,23.5));
+    if foot.y>0. && position.y<foot.x {
+        position.y=foot.x;
+        chord=vec3f(0.);
+    }
     // Use the free saltation slots only on a leap. scuff resets them
     // before every exposure. Their mass remains in the roof ledger.
     let here=rim_distance(position,t);

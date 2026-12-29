@@ -152,7 +152,7 @@ def suspension(port, live, roof, bed, offset):
     volume = live.get("intake_volume", 0) > 0 and live.get("channel", 0) == 0
     mismatch = samples = pixels = premature = 0
     max_age = max_drop = max_error = peak = packed_peak = total_peak = 0.
-    missing = overdraft = buried = 0
+    missing = overdraft = buried = below = falling_count = 0
     integral_error = solid_error = local_error = worst = returned = 0.
     for frame in (16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 28, 30):
         k = frame+30
@@ -209,6 +209,7 @@ def suspension(port, live, roof, bed, offset):
         # Verify every vertex, including transition knots and empty
         # neighbours, against an unparted replay at the same instant.
         mesh = slice(150721, 200322)
+        cut = read(port, "BedCut").reshape(193,257).astype(float)
         before = read(port, "Shell").reshape(-1, 8)[mesh]
         plain = read(port, "Shell", t=t, live=live | {"release_gap_m": 0}).reshape(-1, 8)[mesh]
         # Integrate the actual triangles on both sides of each diagonal.
@@ -227,7 +228,7 @@ def suspension(port, live, roof, bed, offset):
         # triangles. A full column-height sum misses buried parcels.
         n = min(256, 73728//max(1, len(listed)))
         at = np.repeat(listed >= 3072, n)
-        points = grains[:len(at)][at, :3].astype(float)
+        points = grains[:len(at), :3].astype(float)
         x, y, z = points.T
         i = np.searchsorted(mesh_pos[0, :, 0], x)-1
         j = np.searchsorted(mesh_pos[:, 0, 2], z)-1
@@ -236,7 +237,14 @@ def suspension(port, live, roof, bed, offset):
         a, b = mesh_pos[j, i, 1], mesh_pos[j, i+1, 1]
         c, d = mesh_pos[j+1, i, 1], mesh_pos[j+1, i+1, 1]
         ground = np.where(u+v <= 1, a+(b-a)*u+(c-a)*v, d+(c-d)*(1-u)+(b-d)*(1-v))
-        buried += int((y < ground-5e-5).sum())
+        # In the bore there is no surface for a falling parcel to hit.
+        # Interpolate the same signed clip as the raster and ray passes.
+        e, f, g, h = cut[j, i], cut[j, i+1], cut[j+1, i], cut[j+1, i+1]
+        retained = np.where(u+v <= 1, e+(f-e)*u+(g-e)*v, h+(g-h)*(1-u)+(f-h)*(1-v))
+        penetrates = y < ground-5e-5
+        buried += int((at & penetrates).sum())
+        below += int((~at & (retained > 0) & penetrates).sum())
+        falling_count += int((~at & (retained > 0)).sum())
         site = (plain[:, [0, 2]].astype(float)+[27, 0])/.72+[31.5, 23.5]
         # Replay every link on the half knots. The plain surface uses
         # linear weights. At an integer coordinate the quadratic basis
@@ -282,6 +290,7 @@ def suspension(port, live, roof, bed, offset):
                   premature_cells=premature, peak_suspended_m3=peak, peak_packed_m3=packed_peak,
                   peak_rendered_m3=total_peak, overdrawn_cells=overdraft, bad_cell_lists=missing,
                   suspension_error=max_error, buried_packed=buried,
+                  buried_falling=below, falling_above_bed=falling_count,
                   mesh_volume_error_m3=float(integral_error), mesh_debit_error_m3=float(solid_error))
     checks = {"release clock": samples > 0 and not premature and max_age < 2.e-5,
               "detached mass": peak > 0 and max_error < 1.e-6,
@@ -290,6 +299,7 @@ def suspension(port, live, roof, bed, offset):
               "retained bed": max_drop < 2.e-5,
               "retained solid and air fit local stock": local_error < 2.e-5,
               "packed grains rest on triangles": not buried,
+              "falling grains clear retained triangles": not below and falling_count > 0,
               "integrated mesh displacement": bool(integral_error < .001),
               "mineral debit equals parcel volume": bool(solid_error < .001)}
     if volume:
