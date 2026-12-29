@@ -591,7 +591,7 @@ fn settling_layer(w:vec3f,box:vec4f,area:f32)->vec2f {
     }
     // Both source estimates overlap near release. Avoid adding a second
     // opaque copy of the same structure at the point of overlap.
-    if AirFrame[10].z<.5 {
+    if AirFrame[10].z<=.5 {
         FineDust[j]=base+veil;
         return;
     }

@@ -54,7 +54,7 @@ fn through_dust(p:vec3f,dir:vec3f,scale:f32)->f32 {
 }
 fn dust_visibility(p:vec3f,dir:vec3f,base:f32)->f32 {
     let box=AirFrame[2];
-    if AirFrame[10].z<.5 || box.w<=0. {return base;}
+    if AirFrame[10].z<=.5 || box.w<=0. {return base;}
     let q=(p-box.xyz)/box.w+vec3f(80,0,80);
     return base*through_dust(q,dir,box.w*AirFrame[11].x);
 }

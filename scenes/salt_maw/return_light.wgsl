@@ -10,7 +10,9 @@
 fn encode_return(v:vec2f)->u32 {return pack2x16unorm(.25*sqrt(max(v,vec2f(0))));}
 @compute @workgroup_size(128)
 fn diffuse_return(@builtin(global_invocation_id) id:vec3u) {
-    if AirFrame[10].z<.5 || AirFrame[2].w<=0. {return;}
+    // At exactly half light_dust writes the fallback directly.
+    // Reading SunDust here would replace it with the previous frame.
+    if AirFrame[10].z<=.5 || AirFrame[2].w<=0. {return;}
     let j=id.x;
     let cut=SunDust[j];
     let i=983041u+j;

@@ -96,7 +96,9 @@ fn outer_cloud()->vec4f {return {{OUTER}}(frame.eye.w);}
         AirFrame[6]=vec4f(0.);
     }
     AirFrame[7]=vec4f(gains,weather.xy);
-    if max(gains.x,gains.y)>0. || detail.x>.5 {
+    // Suspended sand uses the vent clocks even with both art-directed
+    // cloud gains at zero. A seek must not inherit the last shot's age.
+    if max(gains.x,gains.y)>0. || detail.x>.5 || AirFrame[13].z>0. {
         let flight=Crossing[0];
         let pose=BurrowSpine[100794];
         let speed=max(.01,AirFrame[6].x);

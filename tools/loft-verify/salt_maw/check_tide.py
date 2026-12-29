@@ -267,6 +267,40 @@ def suspension(port, live, roof, bed, offset):
     return report, checks
 
 
+def seek(port, live):
+    """A disabled dust layer must have the same past as an enabled one."""
+    t = 2.4375
+    active = live | dict(subframe=1, samples=1)
+    off = active | dict(air_transport=0, bank_dust=0, shoulder_dust=0)
+    half = active | dict(air_transport=.5)
+
+    def probe(start):
+        # Write both vents and SunDust at a known time. Only the primer changes.
+        ref = read(port, "AirFrame", t=start, live=active).reshape(-1, 4)
+        target = read(port, "AirFrame", t=t, live=off).reshape(-1, 4)
+        if not (ref[10, 2] > .5 and ref[2, 3] > 0 and target[2, 3] > 0 and target[13, 2] > 0):
+            raise ValueError("Need Tide with active dust, drawdown and suspended grains")
+        toes = read(port, "BankRoll").reshape(-1, 4)[:25600, 2:]
+        # Restore the active gains at the exact 0.5 threshold. Packed density
+        # reaches the lens and is independent of the skipped raster shadow map.
+        haze = read(port, "HazeField", "<u4", t=t, live=half).reshape(-1, 2)
+        density = haze[983041:4259841, 0].astype("<u2")
+        return ref[8:10], target[8:10], toes, density
+
+    try:
+        a, x, p, m = probe(t)
+        b, y, q, n = probe(4.125)
+    finally:
+        read(port, "AirFrame", t=t, live=live)
+    return (dict(vent_age_error_s=float(abs(y[:, 2]-a[:, 2]).max()),
+                 changed_toe_columns=int(np.count_nonzero((p != q).any(axis=1))),
+                 changed_density_voxels=int(np.count_nonzero(m != n))),
+            {"distinct vent ages": not np.array_equal(a[:, 2], b[:, 2]),
+             "zero-gain vents follow target": np.array_equal(a, x) and np.array_equal(a, y),
+             "zero-gain toe follows target": np.array_equal(p, q),
+             "half transport seek": bool(m.any()) and np.array_equal(m, n)})
+
+
 def measure(port, live):
     def sample(table, columns, dtype="<f4", params=live):
         return read(port, table, dtype, t=2.4375, live=params).reshape(-1, columns)
@@ -302,6 +336,12 @@ def measure(port, live):
             if live.get("dust_coat", 1.776) > 0:
                 import check_film
                 extra, checked = check_film.measure(port, live)
+                info.update(extra)
+                tests.update(checked)
+
+            if (live.get("air_transport", 0) > .5 and live.get("dust_light", 0) > 0
+                    and max(live.get("bank_dust", 0), live.get("shoulder_dust", 0)) > 0):
+                extra, checked = seek(port, live)
                 info.update(extra)
                 tests.update(checked)
 
