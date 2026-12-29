@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
+//@import "ravine_common.wgsl"
+//@import "../../stdlib/noise/bcc_field.wgsl"
+
 // Each Rest record is (position, moss cover) followed by (normal, contact AO).
 // Spheres share two pole records. The last pair per longitude submits both cap triangles.
 struct Chart { first:u32, base:u32, size:vec2u }
 struct Record { p:vec4f, n:vec4f }
-fn rock_slot(i:u32) -> u32 { // Self-inverse for chart_id. Rock 6 gets a 40×33 chart.
-    return array(0u,1u,2u,3u,11u,6u,5u,7u,8u,9u,10u,4u,12u,13u,14u,15u,16u,17u)[i];
+fn rock_slot(i:u32) -> u32 { // Self-inverse for chart_id. Rocks 4 and 6 both get 40×33.
+    return array(0u,1u,2u,3u,4u,6u,5u,7u,8u,9u,10u,11u,12u,13u,14u,15u,16u,17u)[i];
 }
 fn chart(id:u32) -> Chart {
     if id==0u { return Chart(0,0,vec2u(176,224)); }
@@ -135,10 +138,11 @@ fn cobble(i:u32,d:vec3f) -> RsPoint {
 }
 
 fn stratum(p:vec3f,d:vec3f) -> vec3f {
-    let phase = dot(p,vec3f(.22,3.35,-.18))+.78*(wh_noise3_grad(1.12*p).x-.5);
-    let joint = max(0.,1.-4.2*abs(2.*fract(.5*phase)-1.));
-    let h = .034*sin(RS_PI*phase)-.061*joint*joint+.062*(.5-wh_ridge_sq_grad(3.55*p).x);
-    return p+d*smoothstep(.04,.32,abs(p.y))*clamp(h,-.083,.057);
+    let phase = dot(p,vec3f(.22,3.35,-.18))+.72*bcc_noise(.95*p,41u).x;
+    let seam = 1.-smoothstep(0.,.24,abs(2.*fract(.5*phase)-1.));
+    let h_raw = .032*sin(RS_PI*phase)-.058*seam*seam+.058*(.5-wh_ridge_sq_grad(3.55*p).x);
+    let h = .075*h_raw*inverseSqrt(.075*.075+h_raw*h_raw);
+    return p+d*smoothstep(.02,.36,sqrt(p.y*p.y+.002))*h;
 }
 fn spine(t:f32) -> vec3f {
     let a = mix(vec3f(1.12,-1.45,-10.66),vec3f(.93,2.58,-10.72),t);
@@ -161,15 +165,21 @@ fn radial(uv:vec2f) -> vec3f {
     if uv.y>=1. { return -UP; }
     return heading(RS_TAU*fract(uv.x))*sin(RS_PI*uv.y)+cos(RS_PI*uv.y)*UP;
 }
+// The voxel inverse chart needs the same raised shoulder as the mesh.
+fn rock_axes(i:u32) -> vec3f { return vec3f(1.16,select(.72,.84,i==6u),1.06); }
 fn boulder(i:u32,d:vec3f) -> vec3f {
     let b = rock(i);
-    let r = vec3f(1.16,.72,1.06)*b.w;
+    let r = rock_axes(i)*b.w;
     let t = heading(RS_TAU*rnd(i+16u)); let a = dot(t,d);
-    let f = abs(vec3f(a+.24*d.y,dot(cross(t,UP),d)-.16*d.y,max(0.,1.31*d.y+.18*a)));
-    // Round the shoulder's plane intersections with the fourth norm before carving strata.
-    let k = select(max(f.x,max(f.y,f.z)),sqrt(sqrt(dot(f*f,f*f))),i==6u);
-    let fractured = mix(1.,1./max(.65,k),.73)+.25*(grain3(2.85*d+b.xyz)-.5);
-    let p = b.xyz+r*d*mix(1.,fractured,select(1.,.74,i==6u)*smoothstep(.04,.32,abs(b.y+r.y*d.y)));
+    // Smooth both the positive cap and the L4 denominator to avoid plane creases.
+    let z_raw = 1.31*d.y+.18*a;
+    let z_pos = .5*(z_raw+sqrt(z_raw*z_raw+.04));
+    let f = vec3f(a+.24*d.y,dot(cross(t,UP),d)-.16*d.y,z_pos);
+    let k = sqrt(sqrt(dot(f*f,f*f)+1e-6));
+    let k_clamped = .5*(k+.65+sqrt(wh_sq(k-.65)+.008));
+    let fractured = mix(1.,1./k_clamped,.73)+.25*(grain3(2.85*d+b.xyz)-.5);
+    let y_fade = smoothstep(.02,.36,sqrt(wh_sq(b.y+r.y*d.y)+.002));
+    let p = b.xyz+r*d*mix(1.,fractured,.78*y_fade);
     return stratum(p,unit(d/r));
 }
 fn surface(id:u32,uv:vec2f) -> vec4f {
@@ -230,16 +240,6 @@ fn bake_corner(k:u32) -> Record {
     return Record(vec4f(p.xyz,cover),vec4f(n,p.w));
 }
 
-@compute @workgroup_size(8,8,1) fn rest_cs(@builtin(global_invocation_id) ij:vec3u) {
-    if ij.x>=256u || ij.y>=340u { return; }
-    let k = ij.x+ij.y*256u;
-    var r:Record;
-    if k<86185u { r=bake_corner(k); }
-    if k>=86272u && k<86668u { r=branch_segment(k-86272u); }
-    textureStore(RestOut,rest_px(k),r.p);
-    textureStore(RestOut,rest_px(k)+vec2i(1,0),r.n);
-}
-
 struct SolidV {
     @builtin(position) clip:vec4f, @location(0) p:vec4f, @location(1) n:vec4f,
     @location(2) @interpolate(flat) id:u32,
@@ -266,18 +266,37 @@ struct SolidV {
     let range_m = distance(c.eye,p);
     let fp = hp_footprint(dot(p-c.eye,c.fwd),c.tan_half_fov,f32(frame.size.y),dot(n,v));
     let bed = i.id==0u;
+    // Take derivatives before any coverage branch. This cross product is an
+    // area in m², small enough to hit unit()'s fallback on sub-mm footprints.
+    let n_geo_px = cross(dpdx(p),dpdy(p));
+    let area2 = dot(n_geo_px,n_geo_px);
+    let facing = select(-1.,1.,dot(n_geo_px,n)>=0.);
+    let n_tri = select(n,n_geo_px*(facing*inverseSqrt(max(area2,1e-24))),i.id>=4u && area2>1e-24);
     let g = cg_sample(Bounce,Opening,Linear,p,n);
     var m:HpWorldSample;
     var cover = 0.;
     if i.p.w>.012 {
-        m = hp_read_biplanar(Pigment,Relief,Linear,2u,p,n,v,fp,.69);
-        // Keep the colony boundary independent of the rock fetch, including its wetness input.
-        let colony = grain3(p*3.73);
-        cover = smoothstep(.28,.73,i.p.w+.72*(colony-.5)+.54*(m.height-.5));
+        m = hp_read_biplanar(Pigment,Relief,Linear,2u,p,n_tri,v,fp,.69);
+        // Keep the colony boundary in world space as the page mip changes.
+        let colony = .5+.5*bcc_noise(p*4.5,7u).x;
+        let tuft = .5*bcc_noise(p*36.,19u).x;
+        cover = smoothstep(.28,.73,i.p.w+.62*(colony-.5)+.28*tuft+.16*(n_tri.y-.2));
         m.albedo *= moss_tint(colony+.11*n.y);
     }
     if cover<=.97 {
-        let base = hp_read_biplanar(Pigment,Relief,Linear,select(0u,3u,bed),p,n,v,fp,select(.72,.26,i.id>=23u));
+        // Karst repeats over 512 mm. Scale the footprint with the chart.
+        let scale_p = select(2.,1.,bed);
+        var base = hp_read_biplanar(Pigment,Relief,Linear,select(0u,3u,bed),
+                                    p*scale_p,n_tri,v,fp*scale_p,select(.78,.26,i.id>=23u));
+        let micro_fade = 1.-smoothstep(.002,.009,fp);
+        if micro_fade>0. && !bed {
+            let b1 = bcc_noise(p*42.,11u);
+            let b2 = bcc_noise(p*110.,29u);
+            let grad = .042*b1.yzw+.022*b2.yzw;
+            base.n_shaded = unit(base.n_shaded-micro_fade*(grad-n*dot(n,grad)));
+            base.albedo *= 1.+micro_fade*(.20*b1.x+.12*b2.x);
+            base.rough = saturate(base.rough-micro_fade*.07*b2.x);
+        }
         let t = cover/.97;
         m = HpWorldSample(mix(base.albedo,m.albedo,t),mix(base.ao,m.ao,t),
                           unit(mix(base.n_shaded,m.n_shaded,t)),
@@ -291,9 +310,12 @@ struct SolidV {
         if i.id>=23u { m.albedo *= mix(vec3f(.40,.53,.62),vec3f(1.43,1.32,1.2),rnd(i.id)); }
     }
     var h = p.y;
-    if h<.49 { h-=ri_level(Wave,p.xz,ORIGIN,STEP,0.); }
+    if h<.49 { h-=ri_level(Wave,p.xz,ORIGIN,STEP,0.)*(1.-smoothstep(.35,.49,h)); }
     let spray = .48*bell(distance(p,plunge())/2.12)+.63*bell(distance(p,LIP)/1.08);
-    let wet = ri_wet_shelf(h,m.height,spray,1.);
+    var wet = ri_wet_shelf(h,m.height,spray,1.);
+    // Feather only the air coat at the moving waterline. Pore wetness is continuous.
+    let edge = smoothstep(0.,.025,h);
+    wet.y *= edge;
     var l = SUN;
     var entry = p;
     var flux = SOLAR;
@@ -314,8 +336,16 @@ struct SolidV {
     let vis = rav_vis(entry,bias_n);
     if h<0. && vis>0. { flux *= ri_caustic(Wave,p,n,SUN,ORIGIN,STEP,0.,0.,fp); }
     let material = HpSample(m.albedo,m.ao*i.n.w,vec2f(0),m.rough,m.height);
-    let indirect = RS_PI*gorge_light(g,n);
-    let rgb = hp_lit(material,m.n_shaded,n,v,l,vis*flux,indirect,SKY,g.opening,wet);
+    let indirect = RS_PI*(gorge_light(g,n)+sandbar_bounce(p,n));
+    var edge_match = vec3f(0);
+    if wet.y>0. {
+        let r_wet = reflect(-v,unit(mix(n,m.n_shaded,.25)));
+        let sky_up = smoothstep(-.05,.22,r_wet.y);
+        let wet_crown = mix(vec3f(.024,.042,.018),vec3f(.11,.14,.045),saturate(.35+g.opening));
+        let wet_env = (wet_crown+.30*g.bounce+SKY*(cg_sky(g,r_wet)*sky_up))*material.ao;
+        edge_match = mix(gorge_light(g,UP)*.45,wet_env,edge);
+    }
+    let rgb = hp_lit(material,m.n_shaded,n,v,l,vis*flux,indirect,edge_match,1.,wet);
     return vec4f(rgb,range_m);
 }
 
@@ -347,7 +377,8 @@ fn geology(p:vec3f) -> vec4f {
     let w = support(select(1u,2u,east),wall_uv).p;
     let rear = support(3u,vec2f((p.x+6.)/12.,(p.y+3.)/rear_height(p.x))).p;
     var donor = vec2f(select(p.x-w.x,w.x-p.x,east),w.w);
-    if p.z-rear.z<donor.x { donor=vec2f(p.z-rear.z,rear.w); }
+    let dr = d_rear(p,rear.z);
+    if dr<donor.x { donor=vec2f(dr,rear.w); }
     if abs(p.z+11.)<1.7 && p.x>0. && p.y<4.6 {
         let r = bridge_gap(p);
         if r.x<donor.x { donor=r; }
@@ -357,7 +388,7 @@ fn geology(p:vec3f) -> vec4f {
             let s = rock(i);
             let d = p-s.xyz;
             if dot(d,d)>wh_sq(1.75*s.w+.2) { continue; }
-            let v = unit(d/vec3f(1.16,.72,1.06));
+            let v = unit(d/rock_axes(i));
             let uv = vec2f(fract(atan2(v.z,v.x+1e-8)/RS_TAU),acos(clamp(v.y,-1.,1.))/RS_PI);
             let shell = support(5u+i,uv).p;
             let r = length(d)-distance(s.xyz,shell.xyz);
@@ -375,6 +406,10 @@ fn geology(p:vec3f) -> vec4f {
     let albedo = mix(mineral,mat,donor.y)*(1.-.58*wet.x);
     return vec4f(albedo,1.)*(1.-smoothstep(-.17,.17,donor.x));
 }
+fn segment(i:u32,j:u32) -> Record {
+    let k = 86272u+18u*i+j;
+    return Record(pos(k),normal_ao(k));
+}
 fn canopy_voxel(p:vec3f) -> vec4f {
     var wood = 0.;
     var trans = 1.;
@@ -388,7 +423,8 @@ fn canopy_voxel(p:vec3f) -> vec4f {
             wood = max(wood,(1.-smoothstep(-.16,.16,r))*min(1.,7.*ab.p.w));
             if j==12u || j==17u {
                 let cluster = (p-ab.n.xyz+UP*.12)/vec3f(1.04,.90,1.06);
-                trans *= 1.-select(.09,.24,i<9u)*(1.-smoothstep(.21,1.18,length(cluster)));
+                let ap = canopy_aperture(ab.n.xyz);
+                trans *= 1.-select(.09,.24,i<9u)*(1.-.90*ap)*(1.-smoothstep(.21,1.18,length(cluster)));
             }
         }
     }
@@ -405,7 +441,7 @@ fn canopy_voxel(p:vec3f) -> vec4f {
         let sheet = (1.-smoothstep(.10,.31,abs(d.z)))*(1.-smoothstep(-.14,.14,abs(d.x)/WIDTH-fall_radius(tau)));
         let foam = bell(length((p-plunge())/vec3f(.87,.35,.52)));
         let alpha = max(.48*sheet,.74*foam);
-        // cg_return treats linear RGB in excess of opacity as emitted whitewater.
+        // The return pass treats linear RGB in excess of opacity as emitted whitewater.
         vox = vec4f(alpha*vec3f(1.33,1.51,1.48),alpha)+(1.-alpha)*vox;
     }
     textureStore(VoxOut,id.xy,vox);

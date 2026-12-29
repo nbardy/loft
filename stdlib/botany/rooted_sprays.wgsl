@@ -97,7 +97,8 @@ fn rs_grid_pos(b:RsBlade,organ:u32,shape:vec2f,seed:u32,uv:vec2f) -> vec3f {
     }
     let nest=organ==2u; let salal=organ==4u;
     let ex=select(select(vec2f(.83,.81),vec2f(.85,.86),salal),vec2f(.82,.65),nest);
-    let rim=select(1.,1.+.085*sin(7.*RS_PI*s+RS_TAU*rnd(seed)),nest);
+    let rim=select(select(1.,1.+.085*sin(7.*RS_PI*s+RS_TAU*rnd(seed)),nest),
+                   1.-.31*(.5+.5*cos(25.13274*s))*abs(x),organ==1u);
     let w=max(floor_w,b.width*rim*pow(max(0.,sin(RS_PI*pow(s,ex.x))),ex.y));
     let a=shape.y*(s-.2); let across=rs_turn(b.wing,b.up,a); let crown=rs_turn(b.up,-b.wing,a);
     let ridge=select(vec2f(.26,.19),vec2f(.18,.13),salal);
@@ -105,10 +106,12 @@ fn rs_grid_pos(b:RsBlade,organ:u32,shape:vec2f,seed:u32,uv:vec2f) -> vec3f {
     var spine=d*s-b.len*shape.x*s*s*RS_Y;
     if nest { spine=d*((.22+.73*shape.x)*s)+b.len*((1.14-.32*shape.x)*s-(.28+.65*shape.x)*s*s)*RS_Y; }
     let camber=crown*(ridge.x*(1.-abs(x))-ridge.y*x*x);
-    return b.root+spine+(w*(x*across+camber)-foot)+select(.11*w*x*x*rs_unit(d),vec3f(0),salal);
+    let notch=select(0.,.14*(1.-rim),organ==1u);
+    return b.root+spine+(w*(x*across+camber)-foot)+select((.11*w*x*x+b.width*notch)*rs_unit(d),vec3f(0),salal);
 }
 fn rs_grid(b:RsBlade,organ:u32,shape:vec2f,seed:u32,uv:vec2f,rows:f32) -> RsPoint {
-    let u=clamp(uv,vec2f(0),vec2f(1)); let dx=vec2f(select(.5,.25,organ==3u),0); let dy=vec2f(0,1./rows);
+    // Local differences keep the cupped margin from averaging across the entire wing.
+    let u=clamp(uv,vec2f(0),vec2f(1)); let dx=vec2f(select(.04,.25,organ==3u),0); let dy=vec2f(0,1./rows);
     let along=rs_grid_pos(b,organ,shape,seed,min(u+dy,vec2f(1)))-rs_grid_pos(b,organ,shape,seed,max(u-dy,vec2f(0)));
     let across=rs_grid_pos(b,organ,shape,seed,min(u+dx,vec2f(1)))-rs_grid_pos(b,organ,shape,seed,max(u-dx,vec2f(0)));
     let n=cross(rs_unit(along),rs_unit(across));
@@ -143,7 +146,7 @@ fn rs_sword(axis:vec3f,wing:vec3f,len:f32,age:f32,seed:u32,cell:u32,c:vec2f,mid:
     if cell<count {
         let t=(f32(cell/3u)+c.y)/rows; let p=rs_spine(d,b,len,age,seed,t);
         let dir=rs_spine(d,b,len,age,seed,min(1.,t+1./rows))-rs_spine(d,b,len,age,seed,max(0.,t-1./rows));
-        return rs_tube(p,dir,b,len*.0044*(1.-.94*t),t,cell,c);
+        return rs_tube(p,dir,b,len*.0052*(1.-.72*t),t,cell,c);
     }
     let stride=select(6u,2u,mid); let k=(cell-count)/stride; let local=(cell-count)%stride;
     let h=hash_u(seed+131u*k); let hand=rs_hand(k);
@@ -154,11 +157,11 @@ fn rs_sword(axis:vec3f,wing:vec3f,len:f32,age:f32,seed:u32,cell:u32,c:vec2f,mid:
     let rho=.28+.56*sin(3.4*t+6.*rnd(seed+582u));
     let dir=rs_unit(hand*rs_turn(side,n,rho)+(.46+.50*t)*stem+(.22*rnd(h+1u)-.14)*n);
     let w=rs_side(dir,cross(n,dir)+.78*(rnd(h+2u)-.5)*n); let up=cross(dir,w);
-    let spread=pow(max(.0001,sin(RS_PI*pow(t,.72))),.58)*(1.-.35*t);
-    let l=len*(.128+.054*rnd(seed+551u))*(.86+.25*rnd(h+3u))*spread;
+    let spread=pow(max(.0001,sin(RS_PI*pow(t,.72))),.58)*(1.-.32*t);
+    let l=len*(.148+.061*rnd(seed+551u))*(.86+.25*rnd(h+3u))*spread;
     if mid { return rs_fold(RsBlade(root,root+l*(dir-.22*y),w,up,l,.21*l),local,rs_corner(c)); }
     let uv=(vec2f(f32(local%2u),f32(local/2u))+c)/vec2f(2,3);
-    let leaf=RsBlade(root,root+l*dir,w,up,l,l*(.13+.043*rnd(h+4u)));
+    let leaf=RsBlade(root,root+l*dir,w,up,l,l*(.155+.052*rnd(h+4u)));
     return rs_grid(leaf,1u,vec2f(.16+.22*rnd(h+5u),1.4*(rnd(h+6u)-.5)),h,uv,3.);
 }
 fn rs_frond(axis:vec3f,wing:vec3f,len:f32,age:f32,seed:u32,cell:u32,corner:vec2f) -> RsPoint {
@@ -214,7 +217,7 @@ fn rs_bough(axis:vec3f,wing:vec3f,len:f32,seed:u32,cell:u32,corner:vec2f) -> RsP
     let a=rs_unit(.56*d+rs_hand(j)*.84*side+(1.16*rnd(h)-.60)*RS_Y); let w=rs_across(RS_Y,a);
     let r=rnd(h+11000u); var l=.28+.20*r; var width=.31; var drop=.18;
     if bamboo { l=.18+.22*r; width=.075; drop=.32; }
-    if redwood { l=(.12+.12*r)*(1.-.48*s); width=.135; }
+    if redwood { l=(.12+.12*r)*(1.-.48*s); width=.088; }
     // The six raised crown tips reserve keys 4096+192*i+12*k (i=12..17, k=0..9).
     if seed>=4096u+192u*12u && seed<4096u+192u*18u {
         let slot=(seed-4096u)%192u;
@@ -231,7 +234,7 @@ fn rs_cedar_spray(axis:vec3f,wing:vec3f,len:f32,seed:u32,cell:u32,corner:vec2f) 
     if cell<9u {
         let t=(f32(cell/3u)+corner.y)/3.; let p=rs_cedar_spine(d,b,len,seed,t);
         let v=rs_cedar_spine(d,b,len,seed,min(1.,t+1./3.))-rs_cedar_spine(d,b,len,seed,max(0.,t-1./3.));
-        return rs_tube(p,v,b,.006*len*(1.-.94*t),t,cell,corner);
+        return rs_tube(p,v,b,.0072*len*(1.-.65*t),t,cell,corner);
     }
     let branch=2u+5u*((cell-9u)/7u); let part=(cell-9u)%7u;
     let t=.06+.087*f32(branch/2u)+.024*rnd(seed+branch); let i=floor(3.*t);
@@ -240,7 +243,7 @@ fn rs_cedar_spray(axis:vec3f,wing:vec3f,len:f32,seed:u32,cell:u32,corner:vec2f) 
     let arm=len*(.87*rs_hand(branch)*reach*b-(.135+.17*rnd(seed+951u+branch))*y+.195*d);
     let side=rs_unit(cross(y,arm));
     if part==0u {
-        let p=root+arm*corner.y+side*((corner.x-.5)*len*.013*(1.-.8*corner.y));
+        let p=root+arm*corner.y+side*((corner.x-.5)*len*.017*(1.-.52*corner.y));
         return RsPoint(p,rs_unit(cross(arm,side)),corner);
     }
     let j=part-1u; let s=.10+.145*f32(j); let o=root+s*arm;
@@ -250,7 +253,7 @@ fn rs_cedar_spray(axis:vec3f,wing:vec3f,len:f32,seed:u32,cell:u32,corner:vec2f) 
 }
 fn rs_salal_cane(axis:vec3f,wing:vec3f,len:f32,seed:u32,cell:u32,corner:vec2f) -> RsPoint {
     let v=len*rs_unit(axis); let arch=4.*(.10+.13*rnd(seed))*RS_Y;
-    if cell<9u { return rs_stalk(v+arch,-arch,wing,len*vec2f(.010,.0007),cell,corner); }
+    if cell<9u { return rs_stalk(v+arch,-arch,wing,len*vec2f(.011,.0032),cell,corner); }
     let j=(cell-9u)/4u; let k=seed+29u*(j+1u); let age=rnd(k+11u); let t=(f32(j)+.40)/7.1;
     let root=rs_chord(v+arch,-arch,t); let stem=rs_unit(v+(1.-2.*t)*arch);
     let d=rs_unit(.42*stem+rs_hand(j)*rs_side(stem,wing)+(.51-.95*age)*RS_Y);

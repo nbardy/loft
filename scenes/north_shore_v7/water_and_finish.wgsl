@@ -37,8 +37,8 @@ fn wake_site(i:u32)->vec4f {
     }
     let t=seconds();
     let flow=normalize(vec2f(ns_creek_dx_dz(xz.y),1));
-    let curl=cw_value_noise2(stream*vec2f(2.4,1.3))-.5;
-    let eddy=cw_value_noise2(stream*vec2f(6.8,3.4)+vec2f(curl,-.32*t));
+    let curl=cw_value_noise2(stream*vec2f(1.9,1.05))-.5;
+    let eddy=cw_value_noise2(stream*vec2f(3.2,1.9)+vec2f(0.,-.28*t))-.5;
     var wake=0.;
     var froth=0.;
     for(var i=0u;i<11u;i++) {
@@ -59,13 +59,16 @@ fn wake_site(i:u32)->vec4f {
     let lace=smoothstep(.08,.93,ribbons+.24*curl);
     let cover=1.-exp(-1.26*(froth+.76*chute)*(.38+.71*lace));
     let young=cover*(.32+.52*chute+.11*lace);
-    let warp=1.65*curl+.56*eddy;
-    var h=wake+.016*chute*(eddy-.5);
+    // Stagger the phase so all six bands do not bend around the same eddy.
+    let base_warp=.30*curl+.16*eddy;
+    var h=wake+.011*chute*eddy;
     for(var i=0;i<6;i++) {
         let a=2.39996*f32(i)+.57;
-        let k=4.4*exp2(.53*f32(i));
-        let phase=k*dot(stream,vec2f(cos(a),sin(a)))+warp-t*sqrt(k*(CW_G+CW_TENSION_OVER_RHO*k*k));
-        h+=(.018+.023*cover)*sin(phase)/k;
+        let k=4.2*exp2(.49*f32(i));
+        let oct_warp=base_warp*cos(1.7*f32(i)+.8)+.12*sin(2.3*stream.x+1.9*f32(i));
+        let phase=k*dot(stream,vec2f(cos(a),sin(a)))+oct_warp-t*sqrt(k*(CW_G+CW_TENSION_OVER_RHO*k*k));
+        let amp=(.011+.012*cover)*select(1.,.55,i==5);
+        h+=amp*sin(phase)/k;
     }
     textureStore(WaveOut,px,vec4f(h,cover,young,.54*young));
 }
@@ -91,10 +94,10 @@ struct WetV { @builtin(position) clip: vec4f, @location(0) p: vec3f, @location(1
 
 // Bracket the bent ray on the bed triangles. The centre ray also catches
 // submerged rock walls, which the bed chart alone cannot represent.
-fn transmit(cam: SrCam, p: vec3f, dir: vec3f, depth: f32, center: vec4f, immersion: f32) -> vec3f {
+fn transmit(cam: SrCam, p: vec3f, dir: vec3f, depth: f32, center: vec4f, immersion: f32, gi_opening: f32) -> vec3f {
     let res = resolution();
     let slope = max(.1,-dir.y);
-    let color = select(vec3f(.024,.049,.044),center.rgb,immersion>0.);
+    let color = select(vec3f(.008,.017,.015),center.rgb,immersion>0.);
     let path = clamp(depth/slope,.001,1.8);
     var high = 1.8;
     var low = 0.;
@@ -137,7 +140,8 @@ fn transmit(cam: SrCam, p: vec3f, dir: vec3f, depth: f32, center: vec4f, immersi
     let sample_path=(sum+miss*vec4f(color,path))/(weight+miss);
     let tint=.42+.19*smoothstep(.1,.6,sample_path.a);
     let tr=exp(-.83*sample_path.a*creek_extinction(sample_path.a*slope,tint));
-    return mix(vec3f(.012,.049,.037),sample_path.rgb,tr);
+    let scatter_floor = vec3f(.004,.017,.013)*(.60+.40*gi_opening);
+    return mix(scatter_floor,sample_path.rgb,tr);
 }
 
 // A narrow wick can fit between coarse SSR probes. Only return actual visible
@@ -178,22 +182,24 @@ fn wick_hit(cam: SrCam, p: vec3f, r: vec3f) -> vec4f {
     let up = vec3f(0,1,0);
     // Foreshortening hides ripple tilt before it hides the channel grade or bank meniscus.
     let tilt = mix(.35,1.,saturate(dot(up,v)*2.2));
-    let g = mix(vec2f(0,pitch),w.grad,tilt) + shore*(ri_meniscus_slope(depth/slope,foot)/slope);
+    let w_grad = w.grad / (1. + 1.4*length(w.grad));
+    let g = mix(vec2f(0,pitch),w_grad,tilt) + shore*(ri_meniscus_slope(depth/slope,foot)/slope);
     let raw = ns_unit(vec3f(-g.x,1,-g.y),up);
     let n = ns_unit(raw+v*max(0.,.001-dot(raw,v)),up);
     let bent = refract(-v,n,CW_ETA_AIR_TO_WATER);
     let back = cam.eye-center.a*v;
     let immersion = select(0.,waterline(back.xz)-back.y,center.a>0.);
     let film = select(depth,min(depth,immersion),immersion>0.);
-    let under = transmit(cam,p,bent,film,center,immersion);
+    let gi = cg_sample(Bounce,Opening,Linear,p,up);
+    let under = transmit(cam,p,bent,film,center,immersion,gi.opening);
     let r = reflect(-v,n);
     var hit = sr_ssr_hit(Opaque,cam,resolution(),p,r,18.,p.y);
     if hit.a==0. { hit = wick_hit(cam,p,r); }
-    let gi = cg_sample(Bounce,Opening,Linear,p,up);
-    let sky = ns_sky(r)*cg_sky(gi,r)+gi.bounce;
+    let sky = ns_sky(r)*ns_cg_sky(gi,r)+gi.bounce;
     // Bound both misses and silhouette hits by local canopy light. Round the clamp over ±.012.
-    let refl_rgb = mix(sky,hit.rgb,hit.a*(.94-.27*w.air));
-    let canopy_floor = vec3f(.018,.038,.034)+.30*sky;
+    let calm = 1. - smoothstep(.07,.22,length(w_grad));
+    let refl_rgb = mix(sky,hit.rgb,hit.a*calm*(.90-.27*w.air));
+    let canopy_floor = vec3f(.024,.046,.041)+.42*sky;
     let knee = max(vec3f(0),.012-abs(refl_rgb-canopy_floor));
     let reflected = max(refl_rgb,canopy_floor)+knee*knee/.048;
     let sun = NS_SUN_COL*shadow(p,up);
@@ -297,7 +303,7 @@ fn wick_aura(cam:SrCam,rd:vec3f,dist:f32)->vec3f {
     let rr=dot(d,d*vec3f(1,.43,1));
     if rr>.16 { return vec3f(0); }
     let halo=.32*exp(-112.*rr)+.059*exp(-26.*rr);
-    return vec3f(1,.332,.049)*halo*flicker()*(1.-smoothstep(.09,.16,rr));
+    return NS_FLAME_COL*halo*flicker()*(1.-smoothstep(.09,.16,rr));
 }
 
 @fragment fn finish_fs(@builtin(position) px: vec4f) -> @location(0) vec4f {
