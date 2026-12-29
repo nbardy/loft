@@ -831,6 +831,9 @@ fn trace_options() -> v2 { [max(max(diffuse_transport(),trace_channel()-19.0),fl
 fn transfer() -> v4 { [min(1.0,max(diffuse_transport(),trace_channel()-22.0)),rays,sun_disc,bounces] }
 param blush: f = 3.339 in 0..4
 param scatter_m: f = 1.141 in 0..3.4
+# Set to one for a narrow core and broad tail at equal RMS spread.
+param burley_profile: f = 0 in 0..1
+fn profile_switch() -> f { burley_profile }
 fn sheet_settings() -> v4 {
     let gain=select(0.0,max(blush,min(1.0,channel-30.0)),transfer().x>0.0)
     [scatter_m,0.51*scatter_m,0.27*scatter_m,gain]
@@ -1515,7 +1518,7 @@ schedule Main {
     dispatch("perfusion.wgsl","receive",540,mate: backing_row,stain: sheet_settings,lighting: lighting,score: "score.wgsl",
       stage: stage,valves: valves)
   }
-  scatter_sheet(240,144,sheet_settings)
+  scatter_sheet(240,144,sheet_settings,profile_switch)
   table(LampRead,row: Lamp,capacity: 36480)
   pass publish_light reads [FrameUniform,Panels,Irradiance,SheetPoints,SheetBlur] writes [LampRead] {
     dispatch("publish_light.wgsl","publish",570,stain: sheet_settings)

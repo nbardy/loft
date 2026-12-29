@@ -24,7 +24,11 @@ fn total(i:u32,w:u32,scale:vec3f,ring:bool)->vec4f {
 @compute @workgroup_size(64) fn measure(@builtin(global_invocation_id) id:vec3u){
     let radius={{SPREAD}}();
     let i=id.x;
-    if radius.w<=0. || i>=arrayLength(&SheetSums) {return;}
+    let size=arrayLength(&SheetPoints);
+    if radius.w<=0. || i>=size {return;}
     let w=u32({{WIDTH}});
-    SheetSums[i]=SheetKernel(total(i,w,radius.xyz,true),total(i,w,radius.xyz,false));
+    for(var k=0u;k<profile_count();k++){
+        let scale=radius.xyz*width_at(k);
+        SheetSums[i+k*size]=SheetKernel(total(i,w,scale,true),total(i,w,scale,false));
+    }
 }

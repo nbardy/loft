@@ -228,7 +228,8 @@
     "lip_wear": 0.82,
     "relief_m": 0.206,
     "cuticle_detail": 1,
-    "relief_light": 1
+    "relief_light": 1,
+    "burley_profile": 1
   },
   "shots": [
     {

@@ -13,8 +13,17 @@ fn gaussian(d:f32,scale:vec3f)->vec3f {
     let z=d/max(vec3f(1.e-8),scale);
     return select(vec3f(0.),exp(-.5*z*z),scale>vec3f(0.));
 }
+// The truncated Cycles Burley profile in dermis.wgsl has
+// E[r²]/2 = 6.35312246 d². Fit its radial CDF with positive Gaussian
+// masses subject to that constraint. These are standard deviations
+// relative to the RMS supplied by the author, not filter diameters.
+const LOBE_WIDTH=vec4f(.048198015,.22599947,.68889644,1.8069736);
+const LOBE_MASS=vec4f(.10773139,.26007536,.38620777,.24598548);
+fn profile_count()->u32 {return select(1u,4u,{{PROFILE}}()>.5);}
+fn width_at(i:u32)->f32 {return select(1.,LOBE_WIDTH[i],{{PROFILE}}()>.5);}
 fn support(w:u32,ring:bool)->u32 {
     // At the opposite meridian there are two different arc lengths to
     // the same sample. Use only the pairs with a unique short path.
-    return select(40u,min(40u,(w-1u)/2u),ring);
+    let cap=select(40u,64u,{{PROFILE}}()>.5);
+    return select(cap,min(cap,(w-1u)/2u),ring);
 }

@@ -7,20 +7,25 @@
 pub struct SheetPoint { point:v4, light:v4 }
 pub struct SheetKernel { around:v4, along:v4 }
 pub struct SheetColour { rgb:v4 }
-pub schedule scatter_sheet(width,height,spread) {
-  table(SheetSums,row: SheetKernel,capacity: width * height)
-  table(SheetRim,row: SheetColour,capacity: width * height)
+# With burley() enabled, spread still supplies the per-axis RMS in
+# metres. The narrow peak and broad tail have the same total second
+# moment as the single Gaussian. Each lobe completes both directions
+# before mixing, so a halo cannot diffuse twice across the short axis.
+fn gaussian_profile() -> f { 0.0 }
+pub schedule scatter_sheet(width,height,spread,burley = gaussian_profile) {
+  table(SheetSums,row: SheetKernel,capacity: width * height * 4)
+  table(SheetRim,row: SheetColour,capacity: width * height * 4)
   table(SheetBlur,row: SheetColour,capacity: width * height)
   pass normalise_sheet reads [FrameUniform,SheetPoints] writes [SheetSums] {
     dispatch("scatter_measure.wgsl","measure",(width*height+63)/64,
-      width: width,spread: spread,common: "scatter_sheet.wgsl")
+      width: width,spread: spread,profile: burley,common: "scatter_sheet.wgsl")
   }
   pass around_sheet reads [FrameUniform,SheetPoints,SheetSums] writes [SheetRim] {
     dispatch("scatter_around.wgsl","around",(width*height+63)/64,
-      width: width,spread: spread,common: "scatter_sheet.wgsl",step: "scatter_step.wgsl")
+      width: width,spread: spread,profile: burley,common: "scatter_sheet.wgsl",step: "scatter_step.wgsl")
   }
   pass along_sheet reads [FrameUniform,SheetPoints,SheetSums,SheetRim] writes [SheetBlur] {
     dispatch("scatter_along.wgsl","along",(width*height+63)/64,
-      width: width,spread: spread,common: "scatter_sheet.wgsl",step: "scatter_step.wgsl")
+      width: width,spread: spread,profile: burley,common: "scatter_sheet.wgsl",step: "scatter_step.wgsl")
   }
 }

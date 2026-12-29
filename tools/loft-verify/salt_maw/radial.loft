@@ -1,0 +1,19 @@
+# A unit impulse on a flat sheet rolled into a cylinder. Centre
+# precisely on the seam so a wrapping defect breaks both symmetry
+# and radial power. Green and blue have shorter mean free paths.
+use stdlib::materials::scatter_sheet::{SheetPoint,scatter_sheet}
+param burley_profile: f = 1 in 0..1
+fn profile_switch() -> f { burley_profile }
+fn spread() -> v4 { [2.5205401,1.28547545,0.68054583,1] }
+struct Sample { rgba:v4 }
+schedule Main {
+  table(SheetPoints,row: SheetPoint,capacity: 30720)
+  table(Radial,row: Sample,capacity: 4096)
+  pass pulse reads [FrameUniform] writes [SheetPoints,Radial] {
+    dispatch("radial.wgsl","deposit",480,cycles: "../../../stdlib/materials/dermis.wgsl")
+  }
+  scatter_sheet(192,160,spread,profile_switch)
+  pass display reads [FrameUniform,SheetBlur] writes [Swapchain] {
+    draw("radial.wgsl","screen","display",cycles: "../../../stdlib/materials/dermis.wgsl",vertices: 3,cull: none)
+  }
+}
