@@ -325,7 +325,14 @@ fn tissue_at(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose,rest_m:f32)->Node {
         let strata=mantle_layers(vec2f(49.152*(a/TAU),rest_m));
         let mouth=smoothstep(5.8,9.,rest_m);
         let squeeze=mix(1.,.41+.28*open,mouth);
-        let z=peak*strata.x*squeeze*tail_mask*root;
+        // The deployment cubic can compress a 50 cm cell to 7 cm
+        // near a cleft. Scale height by the square of the local axial
+        // stretch to preserve curvature. The semicircle keeps full
+        // relief, and corresponding stations get equal attenuation.
+        let label=min(rest_m,18.+.66*.5*TAU-rest_m);
+        let u_axial=saturate((label+6.)/15.);
+        let stretch=saturate(1.+(edge-9.)*.4*u_axial*(1.-u_axial));
+        let z=peak*strata.x*squeeze*tail_mask*root*stretch*stretch;
         p+=z*(side*radial+cap*b.axis);
     }
     let fan={{SPAN}}();
