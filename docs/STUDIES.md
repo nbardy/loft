@@ -4,6 +4,8 @@ A study is a small set of renders that answers one visual question. Start with t
 
 For a moving, reflective field compare [adaptive and fixed exposures](../scenes/orbital_burn/README.md) with `node scenes/orbital_burn/study.cjs` under the GPU lock. [Choose a renderer](ENGINE_SELECTION.md) from the inputs you already have.
 
+[Study Ravine from the valley silhouette to a single pixel](ravine/README.md). Five live views lead into the geometry, materials, light transport, water simulation, camera and a ledger of the 70 WebGPU pipelines.
+
 ## Study a finish without a texture image
 
 [Open the WebGPU comparison](../design_docs/screen_studies/finish-study.html) or fork [the scene](../scenes/finish_study/main.loft). With **Compare** selected, set **Surface detail** to zero and back to full. Sweep **Light position**. Choose one material and reduce **View width** to 38 mm. Inspect roughness and normal together. [The guide](PROCEDURAL_FINISHES.md) shows how to replace a material and [the four recipes](../scenes/finish_study/recipes.wgsl) demonstrate a common mark with different physical consequences.
