@@ -153,8 +153,8 @@ def suspension(port, live, roof, bed, offset):
     mismatch = samples = pixels = premature = 0
     max_age = max_drop = max_error = peak = packed_peak = total_peak = 0.
     missing = overdraft = buried = 0
-    integral_error = solid_error = 0.
-    for frame in (17, 19, 21, 22, 24, 26, 28):
+    integral_error = solid_error = local_error = worst = returned = 0.
+    for frame in (16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 28, 30):
         k = frame+30
         t = (k+.5)*dt
         # A dump without rasterisation would miss the shadow pass.
@@ -238,17 +238,47 @@ def suspension(port, live, roof, bed, offset):
         ground = np.where(u+v <= 1, a+(b-a)*u+(c-a)*v, d+(c-d)*(1-u)+(b-d)*(1-v))
         buried += int((y < ground-5e-5).sum())
         site = (plain[:, [0, 2]].astype(float)+[27, 0])/.72+[31.5, 23.5]
-        grid = np.floor(site+.5).astype(int)
-        drop = np.zeros(len(plain))
-        for corner in (np.indices((3,3)).reshape(2,-1).T-1):
-            i, j = (grid+corner).T
-            ok = (i >= 0) & (i < 64) & (j >= 0) & (j < 48)
-            r = abs(site[ok]-grid[ok]-corner)
-            weights = np.prod(np.where(r < .5, .75-r*r, .5*(1.5-r)**2), axis=1)
-            drop[ok] += weights*all_layers[i[ok]+64*j[ok], 3]
-        max_drop = max(max_drop, float(abs(plain[:, 1]-before[:, 1]-drop).max()))
+        # Replay every link on the half knots. The plain surface uses
+        # linear weights. At an integer coordinate the quadratic basis
+        # borrows from neighbours on that axis, at a half it does not.
+        # Compare BOTH rows against the geometry, including the void.
+        k2 = np.rint(2*site).astype(int)
+        inside = (k2 >= [-2,-2]).all(axis=1) & (k2 <= [128,96]).all(axis=1)
+        q = k2[inside]/2
+        grid = np.floor(q+.5).astype(int)
+        half = (k2[inside] % 2) != 0
+        stock = np.column_stack((available, .5*(roof[k,:,1]+roof[k+1,:,1])))
+        paid = np.column_stack((all_layers[:,0], cap[:,3]-cap[:,0])).astype(float)
+        stock = np.vstack((stock, [4.2,0.]))
+        paid = np.vstack((paid, [0.,0.]))
+        left = np.zeros_like(q)
+        expect = np.zeros_like(q)
+        average = np.zeros_like(q)
 
-    report = dict(release_samples=samples, release_age_error_s=max_age, floor_error_m=max_drop,
+        def index(ij):
+            x, z = ij.T
+            return np.where((x>=0)&(x<64)&(z>=0)&(z<48), x+64*z, 3072)
+
+        for corner in (np.indices((3,3)).reshape(2,-1).T-1):
+            neighbour = grid+corner
+            a, b = index(np.where(half, neighbour, grid)), index(neighbour)
+            r = abs(q-neighbour)
+            weight = np.where(r==0, .75, np.where(r==.5, .5, np.where(r==1, .125, 0))).prod(axis=1)[:, None]
+            average += weight*paid[b]
+            # Antisymmetric excess returned to the original donor.
+            flux = np.maximum(0.,paid[a]-stock[b])-np.maximum(0.,paid[b]-stock[a])
+            expect += weight*(paid[b]+flux)
+            left += weight*stock[a]
+        actual = height.reshape(-1,2)[inside]
+        sensed = np.column_stack((actual[:,1],actual[:,0]-actual[:,1]))
+        local_error = max(local_error, float(np.max(sensed-left)), float(np.max(-sensed)))
+        worst = max(worst, float((average-left)[:,0].max()))
+        returned = max(returned, float(.36**2*np.maximum(0.,(average-expect)[:,0]).sum()))
+        max_drop = max(max_drop, float(abs(sensed-expect).max()),
+                       float(abs(height.reshape(-1,2)[~inside]).max()))
+
+    report = dict(local_overdraft_m=local_error, old_overdraft_m=worst, returned_m3=returned,
+                  release_samples=samples, release_age_error_s=max_age, floor_error_m=max_drop,
                   premature_cells=premature, peak_suspended_m3=peak, peak_packed_m3=packed_peak,
                   peak_rendered_m3=total_peak, overdrawn_cells=overdraft, bad_cell_lists=missing,
                   suspension_error=max_error, buried_packed=buried,
@@ -258,6 +288,7 @@ def suspension(port, live, roof, bed, offset):
               "packed and falling layers fit bed": packed_peak > 0 and not overdraft,
               "each donor listed once": not missing,
               "retained bed": max_drop < 2.e-5,
+              "retained solid and air fit local stock": local_error < 2.e-5,
               "packed grains rest on triangles": not buried,
               "integrated mesh displacement": bool(integral_error < .001),
               "mineral debit equals parcel volume": bool(solid_error < .001)}

@@ -177,30 +177,68 @@ fn sand_relief(q:vec2f,grad:mat2x2f,du:mat2x2f,seed:u32)->vec3f {
     let a=tissue_field(q/16384.,vec2i(16384),seed);
     return keep*vec3f(grad*a.xy,a.z);
 }
-// Two quadrature envelopes terminate a train gradually. Both see the
-// same footprint. Return the removed carrier slope variance as well as
-// the two transported derivatives and height (m). The cubic noise has
-// variance (26/35)^2/12, from integrating the Hermite weights squared.
+fn wind_cmul(a:vec2f,b:vec2f)->vec2f {
+    return vec2f(a.x*b.x-a.y*b.y,a.x*b.y+a.y*b.x);
+}
+
+// Four nearby directions interfere. Where their phases cancel,
+// crests meet and fork. Soft normalization keeps the derivative
+// finite there. The second and third harmonics follow the same
+// forks. Average lost slope power feeds the roughness term.
 fn wind_patch(phase:vec3f,reach:vec3f,span:vec3f,du:mat2x2f,seed:u32)->vec4f {
-    let w=length(transpose(du)*phase.xy);
+    let alpha=vec4f(-2.37,-.715,1.161,1.924);
+    let beta=vec4f(-3.31,6.02,-5.68,2.97);
+    let q_eta=vec2f(.44*reach.z+.28*span.z,-.28*reach.z+.44*span.z);
+    let g_eta=mat2x2f(.44*reach.xy+.28*span.xy,-.28*reach.xy+.44*span.xy);
+    let eta=sand_relief(q_eta,g_eta,du,seed);
+    let gamma=vec4f(2.4,-1.9,1.3,-1.8);
+    let psi=6.2831853*unpack4x8unorm(continuum_hash(seed));
+    let theta=vec4f(phase.z)+alpha*reach.z+beta*span.z+gamma*eta.z+psi;
+    let kx=vec4f(phase.x)+alpha*reach.x+beta*span.x+gamma*eta.x;
+    let ky=vec4f(phase.y)+alpha*reach.y+beta*span.y+gamma*eta.y;
+    let px=kx*du[0].x+ky*du[0].y;
+    let py=kx*du[1].x+ky*du[1].y;
+    let w2=px*px+py*py;
+    let fm=1.-smoothstep(vec4f(1.1025),vec4f(5.6644),w2);
+    let f_pow=.25*dot(fm,fm);
+    // Partial filtering is approximate. For the resolved field,
+    // split gradient variance into a common phase and zero-mean
+    // changes in direction. Average the three independent relative
+    // phases on the torus. See TIDE.md for the quadrature.
+    let phase_mean=.25*vec2f(dot(kx,vec4f(1.)),dot(ky,vec4f(1.)));
+    let mean_power=dot(phase_mean,phase_mean);
+    let spread=max(0.,.25*(dot(kx,kx)+dot(ky,ky))-mean_power);
     let gains=vec3f(1.,.235,.068);
-    let keep=1.-smoothstep(vec3f(1.05),vec3f(2.38),w*vec3f(1.,2.,3.));
-    let remaining=gains*keep;
-    let power=vec3f(1.,4.,9.)*(gains*gains-remaining*remaining);
-    let loss=.0459864*dot(phase.xy,phase.xy)*(power.x+power.y+power.z);
-    if keep.x<=0. {return vec4f(0.,0.,0.,loss);}
-    let q=vec2f(reach.z,span.z);
-    let grad=mat2x2f(reach.xy,span.xy);
-    let x=sand_relief(q,grad,du,seed);
-    let y=sand_relief(q+vec2f(.38,.62),grad,du,seed+1u);
-    let phi=vec3f(1.,2.,3.)*phase.z+vec3f(0.,.41,.82);
-    let a=remaining*sin(phi);
-    let b=remaining*cos(phi);
-    let h=vec2f(a.x+a.y+a.z,b.x-a.y-b.z);
-    let slope=vec2f(b.x+2.*b.y+3.*b.z,-a.x-2.*b.y+3.*a.z);
-    let envelope=vec2f(x.z,y.z);
-    let dh=phase.xy*dot(envelope,slope)+mat2x2f(x.xy,y.xy)*h;
-    return vec4f(dh,dot(envelope,h),loss);
+    let h_var=mean_power*vec3f(.3553401,1.1119895,2.0342575)
+             +spread*vec3f(.5096640,.8704919,1.1674952);
+    if f_pow<=0. {
+        return vec4f(0.,0.,0.,.125*dot(h_var,gains*gains));
+    }
+    let w2_eff=dot(fm*fm,w2)/(4.*f_pow);
+    let keep=1.-smoothstep(vec3f(1.1025),vec3f(5.6644),w2_eff*vec3f(1.,4.,9.));
+    let fp_eff=1.27*f_pow/(f_pow+.27);
+    let surv=vec3f(fp_eff,fp_eff*fp_eff,fp_eff*fp_eff*fp_eff)*(keep*keep);
+    let loss=.125*dot(h_var,gains*gains*(vec3f(1.)-surv));
+    let c4=fm*cos(theta);
+    let s4=fm*sin(theta);
+    let z=.5*vec2f(dot(c4,vec4f(1.)),dot(s4,vec4f(1.)));
+    let dz_r=-.5*vec2f(dot(s4,kx),dot(s4,ky));
+    let dz_i=.5*vec2f(dot(c4,kx),dot(c4,ky));
+    let rho=inverseSqrt(dot(z,z)+.2025);
+    let z1=rho*z;
+    let zdot=(rho*rho)*(z.x*dz_r+z.y*dz_i);
+    let dzr=rho*dz_r-z1.x*zdot;
+    let dzi=rho*dz_i-z1.y*zdot;
+    let z2=wind_cmul(z1,z1);
+    let z3=wind_cmul(z2,z1);
+    let rem=.3535534*gains*keep;
+    let a1=vec2f(rem.x,0.);
+    let a2=rem.y*vec2f(.9171208,.3986093);
+    let a3=rem.z*vec2f(.6822212,.7311458);
+    let h=a1.x*z1.y+(a2.x*z2.y+a2.y*z2.x)+(a3.x*z3.y+a3.y*z3.x);
+    let df=a1+2.*wind_cmul(a2,z1)+3.*wind_cmul(a3,z2);
+    let dh=df.y*dzr+df.x*dzi;
+    return vec4f(dh,h,loss);
 }
 
 // OpenPBR takes single-scatter colour. Invert its mean EON albedo
@@ -264,31 +302,33 @@ fn slip_face_colour(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,uv:vec4f,
     let seam=sand_band(vec3f(.52*p.z,3.38*layer+.76*bed,.37*p.x),6.94,span);
     let base={{BANK_COLOUR}}(change.x)*(1.+cut*(.26*bed+.15*seam));
     let loose=mix(base,vec3f(.668,.371,.169),front*(1.-.43*cut));
-    // Warp across a crest more strongly than down it. Bounding the
-    // derivative of this displacement below one keeps the two banks
-    // turning with the wind without reversing a crest.
-    let u=down+.48*drift-.18*broad+.017*rill;
-    let w=across+.60*drift+.24*broad-.019*rill;
-    let a=wind_patch(9.68*u+3.51*w,.93*u,.42*w,du,6147u)*vec4f(.042,.042,.042,.042*.042);
-    let b=wind_patch(15.97*u-.82*w,1.31*u,.66*w,du,7219u)*vec4f(.025,.025,.025,.025*.025);
-    // Constant variance across a join. Include the derivative of the
-    // join itself so the highlight bends onto the neighbouring train.
-    let cue=.53+.83*broad.z-.72*drift.z;
-    let angle=1.5707963*saturate(cue);
-    let ca=cos(angle);
-    let sa=sin(angle);
-    let chain=select(0.,1.5707963,cue>0. && cue<1.);
-    let join=chain*(ca*b.z-sa*a.z)*(.83*broad.xy-.72*drift.xy);
     let pull=rest_differential(n,along,dp,du);
     let tangent=normalize(along-n*dot(n,along));
     let side=cross(tangent,n);
-    // Correct the tangent-plane determinant for the slope. Uniform
-    // motion on a steep dune is not stretching of the material.
     let area=determinant(pull)/max(.12,n.y);
     let intact=smoothstep(.16,.68,area)*(1.-smoothstep(1.8,3.,area));
     let gain=wind_detail().x*intact*(1.-roll)*(1.-smoothstep(.39,.76,abs(n.x)));
-    let waves=gain*(ca*a.xyz+sa*b.xyz+vec3f(join,0.));
-    let missing=gain*gain*(ca*ca*a.w+sa*sa*b.w);
+    var waves=vec3f(0.);
+    var missing=0.;
+    if gain>0. {
+        let bend=sand_relief(vec2f(.41*down.z,.64*across.z),
+            mat2x2f(.41*x,.64*z),du,6197u);
+        let u=down+.48*drift-.18*broad+.102*rill+.286*bend;
+        let w=across+.60*drift+.24*broad-.102*rill-.115*bend;
+        let cue=.53+.83*broad.z-.72*drift.z+.28*bend.z;
+        let t=saturate(cue);
+        let angle=1.5707963*t*t*(3.-2.*t);
+        let ca=cos(angle);
+        let sa=sin(angle);
+        var a=vec4f(0.);
+        var b=vec4f(0.);
+        if t<1. {a=wind_patch(9.68*u+3.51*w,.93*u,.42*w,du,6147u)*vec4f(.042,.042,.042,.042*.042);}
+        if t>0. {b=wind_patch(15.97*u-.82*w,1.31*u,.66*w,du,7219u)*vec4f(.025,.025,.025,.025*.025);}
+        let chain=9.424778*t*(1.-t);
+        let join=chain*(ca*b.z-sa*a.z)*(.83*broad.xy-.72*drift.xy+.28*bend.xy);
+        waves=gain*(ca*a.xyz+sa*b.xyz+vec3f(join,0.));
+        missing=gain*gain*(ca*ca*a.w+sa*sa*b.w);
+    }
     let ribs=mix(.008*rib,.028*ridge+.013*curl,roll)+waves;
     // Wind sorts the resting surface into overlapping tongues of
     // coarse sand. When that cover starts to slide, shear connects
@@ -305,7 +345,7 @@ fn slip_face_colour(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,uv:vec4f,
     let strand=wind+.33*branch;
     let fracture=sand_relief(vec2f(2.41*strand.z,3.38*tongue.z),mat2x2f(2.41*strand.xy,3.38*tongue.xy),du,5519u);
     let slip_height=.054*rill+.017*trickle+.009*threads+.066*branch+.031*fracture;
-    let resting=.46*fold+.008*fracture;
+    let resting=.64*fold+.019*branch+.014*fracture+.012*rill+.005*trickle;
     let relief=sweep*ribs+mix(resting,grain*slip_height+.79*fold,roll)
         +(.0032+.0041*roll)*grit;
     let sand=loose*(1.+.096*broad.z+.084*drift.z+.36*relief.z+(.011+.024*roll)*threads.z+(.043+.033*roll)*grit.z);
@@ -318,11 +358,12 @@ fn slip_face_colour(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,uv:vec4f,
     if steep>0. {
         let w=vec2f(p.z,p.x)-vec2f(0.,-27.);
         let face=vec2f(w.y+.364*w.x,layer);
-        let screen=mat2x2f(vec2f(dp[0].x+.364*dp[0].z,dp[0].y),vec2f(dp[1].x+.364*dp[1].z,dp[1].y));
+        let screen=mat2x2f(vec2f(dp[0].x+.364*dp[0].z,dot(dp[0],vec3f(.12,1.,.053))),
+            vec2f(dp[1].x+.364*dp[1].z,dot(dp[1],vec3f(.12,1.,.053))));
         let scar=sand_relief(face*vec2f(2.06,1.11),mat2x2f(2.06,0.,0.,1.11),screen,321u);
         let wear=sand_relief(face*vec2f(6.2,2.7),mat2x2f(6.2,0.,0.,2.7),screen,322u);
         let clast=.16*scar.xy+.052*wear.xy;
-        let raw=vec3f(clast.x,clast.y,.364*clast.x);
+        let raw=vec3f(clast.x,0.,.364*clast.x)+clast.y*vec3f(.12,1.,.053);
         normal=normalize(normal-steep*(raw-n*dot(n,raw)));
     }
     let sky=vec3f(.456,.285,.191)*(.83+.17*normal.y);

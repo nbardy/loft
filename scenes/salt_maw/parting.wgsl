@@ -125,12 +125,21 @@ fn layer(i:u32,k:u32,u:f32,limit:f32)->vec4f {
     // within one 72 cm cell. Split that mass before interpolation.
     // A strong neighbour can no longer remove an intact column.
     let opening=limit+.08*h;
-    let loose=smoothstep(.5*opening,1.5*opening,gap);
-    if loose<=0. || h<=0. {return intact;}
+    let failed=smoothstep(.5*opening,1.5*opening,gap);
+    if failed<=0. || h<=0. {return intact;}
+    // Excavation can open a gap much faster than an intact cap
+    // can dilate. Its exposed surface travels with the bed until
+    // gravitational strain or undercutting separates the grains.
+    // An exponential distribution of failure strains has mean 1%.
+    let flight=flow(born,p.xz,since);
+    let strain=4.905*flight.x*flight.x/max(.018,h);
+    let cut=smoothstep(.16,.49,gap/max(.018,h));
+    let loose=failed*(1.-(1.-cut)*exp(-100.*strain));
+    if loose<=0. {return intact;}
     // Subtract the void that sculpt actually added. The free
     // trajectory sets the optical top and the fracture, but only
     // the interpolated void is present in the mesh at this time.
-    CapFlow[i]=flow(born,p.xz,since);
+    CapFlow[i]=flight;
     let drop=loose*(h+span);
     return vec4f(h*loose,max(top,p.y-drop+h*loose),v,drop);
 }

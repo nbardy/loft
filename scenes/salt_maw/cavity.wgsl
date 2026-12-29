@@ -7,6 +7,8 @@ struct Node { pos:vec4f, uv:vec4f }
 @group(1) @binding(2) var<storage,read> Aperture:array<vec4f>;
 @group(1) @binding(3) var<storage,read> BurrowSpine:array<BurrowStation>;
 @group(1) @binding(4) var<storage,read> Caps:array<vec4f>;
+@group(1) @binding(5) var<storage,read> Breach:array<vec4f>;
+@group(1) @binding(6) var<storage,read> Roof:array<vec4f>;
 {{PATH}}
 {{RIM_SAMPLE}}
 
@@ -84,22 +86,41 @@ fn bed_clearance(p:vec3f,t:f32)->f32 {
     return max(max(.13-depth,reach),174.-s)+14.*(1.-amount);
 }
 
-// Resolve the upper surface of the sand still in the bed. The
-// suspended mass and this height use the same column basis, with
-// a single ring of zero ghost cells. Only the mouth can cut a hole.
+// Each pair is (solid depth, air gap). A ghost has the original
+// unbroken layer. It can receive edge samples, never release sand.
 {{SLAB_BASIS}}
+fn cover_depths(cell:vec2i,k:u32,u:f32)->vec4f {
+    if any(cell<vec2i(0)) || any(cell>=vec2i(64,48)) {return vec4f(4.2,0.,0.,0.);}
+    let i=u32(cell.x+64*cell.y);
+    let a=3072u*k+i;
+    let solid=4.2+mix(Breach[a].x,Breach[a+3072u].x,u);
+    let void_m=mix(Roof[a].y,Roof[a+3072u].y,u);
+    let cap=Caps[i];
+    return vec4f(solid,void_m,cap.x+Caps[i+3072u].x,cap.w-cap.x);
+}
+
+// On cell centres B2 splits the charge 1:6:1. On a half knot
+// B2 and the linear surface both split 1:1. For each centre pair
+// i,j take at most the local depth, returning exactly the unused
+// part of the reverse transfer. The two corrections cancel in the
+// triangle integral and both remaining thicknesses stay nonnegative.
 fn floor_drop(p:vec2f)->vec2f {
-    let q=(p-vec2f(-27.,0.))/.72+vec2f(31.5,23.5);
-    if any(q<=vec2f(-1.5)) || any(q>=vec2f(64.5,48.5)) {return vec2f(0.);}
+    let raw=(p-vec2f(-27.,0.))/.72+vec2f(31.5,23.5);
+    if any(raw<=vec2f(-1.5)) || any(raw>=vec2f(64.5,48.5)) {return vec2f(0.);}
+    let q=.5*round(2.*raw);
     let grid=vec2i(floor(q+.5));
+    let same=fract(q)==vec2f(0.);
+    let phase=frame.eye.w*24.;
     var drop=vec2f(0.);
     for(var j=0;j<9;j++){
         let cell=grid+vec2i(j%3-1,j/3-1);
-        if any(cell<vec2i(0)) || any(cell>=vec2i(64,48)) {continue;}
-        let i=u32(cell.x+64*cell.y);
-        drop+=slab_basis(q-vec2f(cell))*(Caps[i].wx+Caps[i+3072u].wx);
+        let w=slab_basis(q-vec2f(cell));
+        if w==0. {continue;}
+        let b=cover_depths(cell,u32(phase),fract(phase));
+        let a=cover_depths(select(cell,grid,same),u32(phase),fract(phase));
+        drop+=w*(min(a.xy,b.zw)+max(vec2f(0.),a.zw-b.xy));
     }
-    return drop;
+    return vec2f(drop.x+drop.y,drop.x);
 }
 @compute @workgroup_size(64) fn intersect_cover(@builtin(global_invocation_id) id:vec3u){
     if id.x>=49601u {return;}
