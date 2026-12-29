@@ -26,8 +26,16 @@ var<workgroup> spoke:array<vec4f,80>;
 var<workgroup> enabled:u32;
 var<workgroup> extent:f32;
 
-fn edge_transfer(a:vec4f,b:vec4f,v:f32)->f32 {
-    return depth_flux(clamp(THICKNESS+a.x,0.,MOBILE),clamp(THICKNESS+b.x,0.,MOBILE),v,DT/WIDTH);
+fn mobile_depth(i:u32)->f32 {
+    // A face above air can only drain the hanging layer. Flux through
+    // the floor would pull a second, spurious cap over an empty pocket.
+    // Four outward faces can drain at most 75% of the hanging sand.
+    let r=Roof[i];
+    return clamp(THICKNESS+Breach[i].x-select(0.,r.x,r.y>0.),0.,MOBILE);
+}
+
+fn edge_transfer(a:u32,b:u32,v:f32)->f32 {
+    return depth_flux(mobile_depth(a),mobile_depth(b),v,DT/WIDTH);
 }
 
 fn lip_at(section:vec2f)->vec4f {
@@ -72,6 +80,7 @@ fn undercut(depth:f32,previous:vec4f,first:Exposure,last:Exposure,strength:f32,l
     let before=dot(first.origin,first.axis);
     let after=dot(last.origin,last.axis);
     var debit=vec3f(0.);
+    var vent=vec3f(0.);
     // The support of a meridian is bounded by its largest axial offset,
     // measured in the same workgroup before any corner is classified.
     if before+max(0.,first.axis.y*(height+shift))>=-extent &&
@@ -80,29 +89,49 @@ fn undercut(depth:f32,previous:vec4f,first:Exposure,last:Exposure,strength:f32,l
         var a=slab_ends(0.,first,last,hole.y,shift);
         for(var s=0u;s<8u;s++){
             let b=slab_ends(f32(s+1u)*width,first,last,hole.y,shift);
-            debit+=swept_slice(a,b,f32(s)*width,width,hole,WIDTH*1.1666667);
+            let y=f32(s)*width;
+            let slice=swept_slice(a,b,y,width,hole,WIDTH*1.1666667);
+            debit+=slice;
+            // Fold low to high. Keep only the run of removed material
+            // that is connected to the top THROUGH SOLID. A cut in the
+            // lower floor deepens the pocket even if this slice spans it.
+            if b.x<=0. || b.y>=0. || slice.x<=0. {
+                vent=vec3f(0.);
+            }else{
+                var upper=slice;
+                let crosses=gap>0. && y<hole.y;
+                if crosses {
+                    upper=swept_slice(a,b,y,width,vec2f(0.,hole.y),WIDTH*1.1666667);
+                }
+                if crosses || a.x<=0. || a.y>=0. {vent=vec3f(0.);}
+                vent+=upper;
+            }
             a=b;
         }
         debit*=strength;
+        vent*=strength;
     }
     let take=min(depth,debit.x);
-    let total=gap+take;
-    if total<=1.e-6 {return Receipt(vec4f(0.),take);}
-    // Equivalent single gap, preserving volume and the vertical first
-    // moment. The next cut must also pass the axial time test. A static
-    // blade cannot debit a disjoint pocket a second time after merging.
-    let moment=gap*(low+.5*gap)+debit.y;
-    let lower=clamp(moment/total-.5*total,0.,max(0.,depth-take));
     let release=select(0.,debit.y/max(1.e-7,debit.x),take>0.);
+    let open=Receipt(vec4f(0.,0.,0.,release),take);
+    // Surface-connected withdrawal lowers the free surface directly.
+    // Only a buried deficit can hold another slab above it. Merge the
+    // surviving voids, conserving volume and vertical first moment.
+    let pocket=max(vec3f(0.),debit-vent);
+    let total=gap+pocket.x;
+    if total<=1.e-6 {return open;}
+    let moment=gap*(low+.5*gap)+pocket.y;
+    let lower=max(0.,moment/total-.5*total);
+    if depth-take-lower<=1.e-5 {return open;}
     // Start the falling clock inside the interval where support failed.
     var down=previous.z+9.81*DT;
     var space=total;
     if gap<=0. {
-        let dt=DT*(1.-saturate(debit.z/max(1.e-7,debit.x)));
+        let dt=DT*(1.-saturate(pocket.z/max(1.e-7,pocket.x)));
         down=9.81*dt-lift/DT;
         space=max(0.,total-4.905*dt*dt);
     }
-    if space<=0. {down=0.;}
+    if space<=0. {return open;}
     return Receipt(vec4f(lower,space,down,release),take);
 }
 
@@ -316,10 +345,10 @@ fn tangent_speed(a:f32,b:f32,c:f32,d:f32,back:u32,fwd:u32)->f32 {
             let k=j+i;
             let q=Breach[k];
             var change=0.;
-            if i%64u>0u {let a0=Breach[k-1u]; change+=edge_transfer(a0,q,a0.y);}
-            if i>=64u {let a0=Breach[k-64u]; change+=edge_transfer(a0,q,a0.z);}
-            if i%64u<63u {change-=edge_transfer(q,Breach[k+1u],q.y);}
-            if i<3008u {change-=edge_transfer(q,Breach[k+64u],q.z);}
+            if i%64u>0u {change+=edge_transfer(k-1u,k,Breach[k-1u].y);}
+            if i>=64u {change+=edge_transfer(k-64u,k,Breach[k-64u].z);}
+            if i%64u<63u {change-=edge_transfer(k,k+1u,q.y);}
+            if i<3008u {change-=edge_transfer(k,k+64u,q.z);}
             head[i]=q.x+change;
         }
         // All lanes must finish reading the donors before any lane
@@ -329,9 +358,6 @@ fn tangent_speed(a:f32,b:f32,c:f32,d:f32,back:u32,fwd:u32)->f32 {
         for(var m=0u;m<24u;m++){
             let i=lane+128u*m;
             Breach[j+i].x=head[i];
-            // Horizontal flux first exchanges the upper material. A
-            // completely drained site cannot retain a negative cap.
-            Roof[j+i].x=min(Roof[j+i].x,max(0.,THICKNESS+head[i]));
         }
         storageBarrier();
     }

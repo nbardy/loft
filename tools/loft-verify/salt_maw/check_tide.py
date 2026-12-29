@@ -98,12 +98,18 @@ def support(cover, roof, moving=None, layer=0., base=None):
     free = dt * (speed[:-1] + .5 * 9.81 * dt) + drift
     close = debit - np.diff(gap, axis=0)
     continuing = (gap[:-1] > np.maximum(free, 0.) + .0001) & (gap[1:] > 0)
-    error = np.abs(close - free)[continuing].max(initial=0)
+    # On a continuing fall only a top-connected cut can lower the
+    # surface faster than gravity. It cannot exceed this tick's charge.
+    vent = close - free
+    error = np.maximum(-vent, vent-debit)[continuing].max(initial=0)
     acc = np.abs(np.diff(speed, axis=0) - dt*9.81)[continuing].max(initial=0)
     falling = (gap > .001) & (depth-floor > .001)
     tests.update({
         "bounded lower slab": floor.min() >= 0 and (depth - floor).min() > -1.e-5,
         "nonnegative open depth": gap.min() >= 0,
+        "no void without a hanging slab": np.all(depth[gap > 0] > floor[gap > 0]),
+        "no motion error on undisturbed falls": (
+            np.abs(vent[continuing & (debit == 0)]).max(initial=0) < 1.e-5),
         "zero speed when supported": not speed[gap == 0].any(),
         "gap growth explained by motion or withdrawal":
             (close - np.where(gap[:-1] > 0, np.minimum(0., free), 0.)).min() > -.00001,
@@ -118,6 +124,8 @@ def support(cover, roof, moving=None, layer=0., base=None):
     report.update(peak_gap_m=float(gap.max()), peak_falling_speed_mps=float(speed.max()),
                   free_fall_error_m=float(error),
                   sustained_falls=int(continuing.sum()),
+                  in_flight_surface_loss_m3=float(vent[continuing].clip(min=0).sum()*.72**2),
+                  unsupported_empty_sites=int(((depth-floor <= 0) & (gap > 0)).sum()),
                   peak_hanging_volume_m3=float((falling*(depth-floor)).sum(axis=1).max()*.72**2),
                   peak_empty_volume_m3=float(gap.sum(axis=1).max()*.72**2))
     return report, tests

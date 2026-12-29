@@ -29,7 +29,11 @@ def check_cover(source):
     uptake = eaten.sum(axis=(1, 2)) * cell**2
     deficit = -offset.sum(axis=(1, 2)) * cell**2
     loss = np.diff(eaten, axis=0)
-    donor = np.clip(4.2 + offset[:-1] - loss, 0, 2.35)
+    # While unsupported only the upper layer can cross a surface
+    # face. Its bottom is invariant under the subsequent face updates.
+    roof = source("Roof").reshape(145, 48, 64, 4).astype(float)
+    bottom = np.where(roof[1:, ..., 1] > 0, roof[1:, ..., 0], 0.)
+    donor = np.clip(4.2 + offset[:-1] - loss - bottom, 0, 2.35)
     # Reconstruct each interface flux from the two published states.
     # A sign flip or reading a partly updated neighbour fails locally
     # even when the entire bed plus intake still adds up to zero.

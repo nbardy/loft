@@ -211,17 +211,24 @@ fn pour(i:u32,row:u32,first:u32,count:u32,t:f32){
     let base=vec2f(-27.,0.)+.72*(vec2f(f32(cell%64u),f32(cell/64u))-vec2f(31.5,23.5));
     let a=Roof[j];
     let b=Roof[j+3072u];
-    // The new void includes the new cut. Remove that cut to recover
-    // the air that remained after this tick's gravitational closure.
-    let gap=max(0.,b.y-loss);
-    let q=(f32(rank)+fract(rnd(seed+3u)+.41421356*tap))/f32(lanes);
-    let h=solid_sample(b.w,loss,a.x,gap,q);
-    let ceiling=a.y>0. && h>=a.x+gap;
-    let shift=select(0.,a.y-gap,ceiling);
     let t0=f32(row)/24.;
     let t1=f32(row+1u)/24.;
     let floor0=Support[j].x;
     let floor1=Support[j+3072u].x;
+    // The free surface can recede without leaving a cavity. Recover
+    // the previous air at the moment of the cut by integrating the
+    // actual floor motion, never from the size of the hole afterwards.
+    var lift=floor1-floor0;
+    if a.y>0. && {{LIFT_DEPTH}}()>0. {
+        let coarse=sand_patch_sample(base,.5*t1,{{DOMAIN}}()).x
+                  -sand_patch_sample(base,.5*t0,{{DOMAIN}}()).x;
+        lift+={{DUST_CONTROLS}}().z*coarse;
+    }
+    let gap=select(0.,max(0.,a.y-(a.z+4.905/24.)/24.-lift),a.y>0.);
+    let q=(f32(rank)+fract(rnd(seed+3u)+.41421356*tap))/f32(lanes);
+    let h=solid_sample(b.w,loss,a.x,gap,q);
+    let ceiling=a.y>0. && h>=a.x+gap;
+    let shift=select(0.,a.y-gap,ceiling);
     let start_y=h-4.2+floor0+shift;
     let end_y=h-4.2+floor1;
     // Retry without moving any grain into a different donor. What the
