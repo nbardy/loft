@@ -902,8 +902,8 @@ fn shpm_relief(h: vec4f, n_geo: vec3f, crease: f32) -> SHPM_Mesoscale {
     return SHPM_Mesoscale(h.x,slope,saturate(crease));
 }
 
-// Keep broad support and its complementary relief together. At full
-// resolution the two fields sum to exactly one ridge or tendon profile.
+// The cheek lives entirely on the mesh. Only the neck tendons split
+// their profile between mesh displacement and fragment relief.
 struct SHPM_Planes {
     mesh: vec4f,
     detail: vec4f,
@@ -925,35 +925,27 @@ fn shpm_planes(f: SHPM_MesoFrames, a: SHPM_Archetype, age: SHPM_Aging,
     let adult = 1.0-age.weights.x;
     let min_r = 12.0*f.inv;
 
-    // Zygomatic ridge in the sagittal plane so it follows the surface
-    // across face widths. Band area is proportional to width. Preserve
-    // the signed area of crest and ledge in the broad mesh component.
-    let zyg = y-vec4f(269.5+1.5*elf,0,0,0)-0.265*(vec4f(112,0,0,0)-z);
-    let crest = zyg-vec4f(4,0,0,0);
-    let span = shpm_mul(shpm_window(z,vec4f(44,62,104,119)),shpm_ramp(x,30.0,42.0));
+    // Rise from the malar eminence (42,262,116) toward the zygion (75,295,39).
+    // The compact profile has sigma = 2r/sqrt(11), or 18.1 mm at r = 30.
+    // Account for the slope and face scale to keep that width in rest mm.
+    let radius = 30.0;
+    let rise = mix(0.43,0.26,elf);
+    let crest = y-vec4f(262.0+13.0*elf,0,0,0)-rise*(vec4f(116,0,0,0)-z);
+    let width = radius*length(vec2f(f.inv.y,rise*f.inv.z));
+    let span = shpm_mul(shpm_window(z,vec4f(44,64,108,130)),shpm_ramp(x,27.0,47.0));
     let gain = (0.72+0.50*malar+0.34*elf+0.22*orc+0.18*lean)*adult;
-    let width = max(12.0,length(vec2f(min_r.y,0.265*min_r.z)));
-    let broad = ((5.2-0.42*3.5)/width)*shpm_band(crest,width);
-    let arch = gain*shpm_mul(span,broad);
+    let arch = (0.38*gain)*shpm_mul(span,shpm_band(crest,width));
 
-    // Roll the front of the arch down to the malar eminence (42,262,116).
-    // Keep the high arch on a swept cheek. Narrow each lobe at constant
-    // cross-sectional area, leaving the broad cage residual above intact.
-    let ledge = zyg+(10.5-11.5*elf)*shpm_ramp(z,82.0,116.0);
-    let ridge = (5.2/4.65)*shpm_band(ledge-vec4f(4,0,0,0),4.65)
-              - (0.42*3.5/3.05)*shpm_band(ledge+vec4f(2.6,0,0,0),3.05);
-    let reach = shpm_mul(shpm_window(z,vec4f(44,62,110,127)),shpm_ramp(x,30.0,42.0));
-
-    // The anterior masseter line bounds both the hollow and the belly.
+    // Let the upper tail of the hollow overlap the arch. Cutting it off
+    // along the crest would draw a second edge across the cheek.
     let anterior = z-vec4f(74,0,0,0)+0.28*(y-vec4f(230,0,0,0));
-    let below = shpm_mul(shpm_ramp(-zyg,3.0,15.0),shpm_ramp(anterior,0.0,14.0));
-    let hollow_span = shpm_mul(shpm_ramp(y,212.0,228.0),
+    let hollow_span = shpm_mul(shpm_ramp(y,212.0,233.0),
         shpm_mul(shpm_ramp(x,34.0,46.0),shpm_ramp(-z,-114.0,-98.0)));
-    let buccal = shpm_pad(p,vec3f(50,238,94),max(min_r,vec3f(22,13.5,14.5)));
+    let buccal = shpm_pad(p,vec3f(50,238,94),max(min_r,vec3f(22,radius*f.inv.y,16)));
     let smile = saturate(expr.smile);
     let hollow_gain = max(0.12,0.66+0.50*lean+0.32*max(0.0,malar)+0.26*elf-0.52*fat)
                     * adult*(1.0-0.45*smile);
-    let hollow = hollow_gain*shpm_mul(buccal,shpm_mul(below,hollow_span));
+    let hollow = (0.50*hollow_gain)*shpm_mul(buccal,shpm_mul(shpm_ramp(anterior,0.0,14.0),hollow_span));
     // Fitted cages already carry the skeletal morph. Redistribute only
     // soft tissue, from the child's broad cheek to the descending jowl.
     // Use the same smile relief as the marionette tether. Both tiers
@@ -1008,12 +1000,11 @@ fn shpm_planes(f: SHPM_MesoFrames, a: SHPM_Archetype, age: SHPM_Aging,
     let eye_r2 = shpm_radius2(f.p_eye,vec3f(30.85,303.14,98.94),vec3f(1));
     let clear = shpm_scale_grad(shpm_ramp(eye_r2,22.1*22.1,34.1*34.1),f.jac_e);
     let skin = shpm_mul(clear,shpm_scale_grad(shpm_lip_seal(p),f.jac_f));
-    let base = shpm_scale_grad(belly+gonion-hollow+cushion+descent,f.jac_f)
+    let base = shpm_scale_grad(arch+belly+gonion-hollow+cushion+descent,f.jac_f)
              - shpm_scale_grad(jugular,f.jac_n);
-    let low = shpm_mul(skin,shpm_scale_grad(arch,f.jac_f)+shpm_scale_grad(scm,f.jac_n));
-    let full = shpm_scale_grad(gain*shpm_mul(reach,ridge)+shelf,f.jac_f)
-             + shpm_scale_grad(tendons,f.jac_n);
-    return SHPM_Planes(shpm_mul(skin,base)+low,full-low);
+    let scm_mesh = shpm_mul(skin,shpm_scale_grad(scm,f.jac_n));
+    let full = shpm_scale_grad(shelf,f.jac_f)+shpm_scale_grad(tendons,f.jac_n);
+    return SHPM_Planes(shpm_mul(skin,base)+scm_mesh,full-scm_mesh);
 }
 
 // Broad residual only. No baked skull transform, fold, or scar to reapply.
@@ -1107,23 +1098,17 @@ fn shpm_orbital_relief(p: vec3f, a: SHPM_Archetype, age: SHPM_Aging,
             * (1.0-0.45*age.weights.x)*(1.0-0.30*squint);
     let tarsal = amp*shpm_mul(shpm_mul(pad,span),shpm_shelf_field(y-tarsal_y,1.30,2.90));
 
-    // Nasojugal groove, lower lid bag and malar wall share one curved
-    // centerline from the medial canthus to the palpebromalar seam.
-    let u = x-vec4f(30.8,0,0,0);
-    let d = y-vec4f(286.6,0,0,0)+0.14*u-0.0155*shpm_mul(u,u);
-    // The medial ligament cuts a tighter groove than the lateral seam.
-    let medial = shpm_ramp(-u,-10.0,4.0);
-    let seam = shpm_band(d,2.55);
-    let groove = seam+shpm_mul(medial,shpm_band(d,1.90)-seam);
-    let bag = shpm_mul(shpm_ramp(d,0.4,3.4),shpm_band(d-vec4f(3.7-0.25*pt,0,0,0),2.65));
-    let wall = shpm_mul(shpm_ramp(-d,0.5,4.2),shpm_band(d+vec4f(4.6,0,0,0),3.6));
-    let rim = shpm_pad(p,vec3f(30.5,287.8,113.5),vec3f(17.5,8.8,14));
-    let window = shpm_mul(below,shpm_window(x,vec4f(14,18.5,43,49)));
+    // Follow the lower lid down to the infraorbital rim (y = 286.1).
+    // Fade both relief and occlusion before the lateral canthus (x = 43.6).
+    let d = y-lower+vec4f(10.7,0,0,0)+0.18*ex;
+    let groove = shpm_band(d,3.0);
+    let bag = shpm_band(d-vec4f(4.0-0.25*pt,0,0,0),3.2);
+    let rim = shpm_pad(p,vec3f(28,289,113.5),vec3f(12,6,14));
+    let window = shpm_mul(below,shpm_window(x,vec4f(15,20,27,40)));
     let lean = age.deflation-0.65*clamp(a.fullness,-1.0,1.0);
     let depth = max(0.20,0.46+0.46*age.deflation+0.14*lean+0.12*saturate(a.malar)-0.20*elf);
     let lift = 0.16+0.30*pt+0.32*squint+0.16*saturate(expr.smile);
-    let support = 0.24+0.18*saturate(a.malar)+0.14*elf;
-    let trough = adult*shpm_mul(shpm_mul(rim,window),lift*bag+support*wall-depth*groove);
+    let trough = adult*shpm_mul(shpm_mul(rim,window),0.75*lift*bag-0.50*depth*groove);
     return SHPM_FoldField(tarsal+trough,max(-tarsal.x/0.75,-trough.x/1.05));
 }
 

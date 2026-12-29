@@ -195,9 +195,19 @@ fn sm_epidermis(rest_mm: vec3f, fp_major: f32, pore_gain: f32, seed: u32) -> SM_
     let grad = d_lap/mass + 14.0*(cell+correction)*mean + (28.0/3.0)*jac_mean;
     let relief = k*depth;
     detail.height_mm = dot(relief,vec2f(cell,pit.w));
-    detail.gradient = transpose(axes)*(grad*(relief.x/support) + pit.xyz*(relief.y/radius));
-    // At full resolution +4.3 / -13.7 microns give roughly 1.36 / 0.25
-    // film coverage. Keep this contrast out of pigment and cavity AO.
+
+    // In head rest mm the nose and malar pad share a band below the eyes.
+    // The regional pore gain already falls on young cheeks and the lids.
+    let nose_malar = 1.0-smoothstep(16.0,38.0,abs(rest_mm.y-274.0));
+    let forehead = 1.0-smoothstep(14.0,34.0,abs(rest_mm.y-342.0));
+    let exposed = smoothstep(70.0,108.0,rest_mm.z)*max(nose_malar,forehead);
+    let boost = mix(0.55,0.80,exposed)*smoothstep(0.55,1.0,pore_gain);
+    // Sharpen only resolved normals. Scaling depth would also multiply the
+    // distant slope variance by up to 3.24. Each boost fades as k cubed.
+    let resolved = smoothstep(vec2f(0),vec2f(0.45,0.30),k);
+    let slope = relief*(vec2f(1.0)+boost*resolved)/vec2f(support,radius);
+    detail.gradient = transpose(axes)*(grad*slope.x + pit.xyz*slope.y);
+    // +4.3 / -13.7 microns give roughly 1.49 / 0.15 film coverage.
     detail.spec_mul = sm_groove_occlusion(1.0 + 14.0*detail.height_mm,1.0);
     return detail;
 }
@@ -300,7 +310,7 @@ fn sm_sample_surface(pigment: texture_2d<f32>, slope: texture_2d<f32>, moments: 
 // working mip and mip + 2.95. Apply to the narrow share before DFG debit.
 fn sm_groove_occlusion(fine_g: f32, broad_g: f32) -> f32 {
     let relief = (fine_g-broad_g) / max(0.18, broad_g);
-    return 1.0 + 0.84*tanh(7.6*relief);
+    return 1.0 + 0.88*tanh(10.5*relief);
 }
 
 // Sample linear reflectance after pigment conversion. A log-Hb channel
@@ -334,11 +344,14 @@ fn sm_skin_alpha_spatial(zone: vec2f, oil: f32, dark_mask: f32, groove: f32) -> 
     let base = sm_skin_alpha(zone,oil,dark_mask);
     let sebum = smoothstep(0.1,0.9,saturate(oil));
     let dark = saturate(dark_mask);
-    let shift = (1.0-groove)*mix(0.18,0.24,dark);
-    let plateau = mix(0.22,0.18,max(sebum,dark));
-    let narrow = clamp(base.x+shift,plateau,max(0.44,base.x));
-    // Rough cheeks can start at 0.60. Let the sheath keep widening as
-    // oil coverage falls, even after the narrow lobe reaches its limit.
+    // Even a fully oiled dark plateau keeps a satin width. Both ramps
+    // flatten at unit coverage as the footprint averages away the relief.
+    let plateau = mix(0.24-0.04*sebum,0.27-0.03*sebum,dark);
+    let valley = 0.54-0.08*sebum;
+    let raised = smoothstep(1.0,1.46,groove);
+    let recessed = 1.0-smoothstep(0.28,1.0,groove);
+    let shift = raised*min(0.0,plateau-base.x) + recessed*max(0.0,valley-base.x);
+    let narrow = base.x+shift;
     let broad = min(0.70,max(narrow+0.16,base.y+shift));
     return vec2f(narrow,broad);
 }
@@ -430,9 +443,8 @@ fn sm_prepare_film(n_deep: vec3f, view: vec3f, relief: vec4f, portrait: SM_Break
     let gain = mix(vec2f(SM_PEGIM,broad_gain), vec2f(1), crease);
     let narrow = normalize(n_deep + gain.x*nf);
     let broad = normalize(n_deep + gain.y*nf);
-    // These are direct GGX widths. A regional min/max here erased both
-    // the oily nose and the roughest cheek presets before filtering.
-    let alpha = clamp(alpha_xy, vec2f(0.08,0.28), vec2f(0.45,0.70));
+    // Leave room for dry pore floors before folding subpixel variance.
+    let alpha = clamp(alpha_xy, vec2f(0.08,0.28), vec2f(0.54,0.70));
     // dn and dm span full pixels. Integrate each linear normal ramp
     // over [-1/2,1/2] before OpenPBR halves the covariance trace.
     // Treating the endpoint differences as RMS made curved skin waxy.

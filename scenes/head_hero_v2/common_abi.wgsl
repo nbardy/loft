@@ -42,6 +42,7 @@ struct HH2_Recipe {
     pigment: vec4f, // melanin, blood, oxygenation, bilirubin
     upper: vec3f,
     lower: vec3f,
+    lip_mix: vec2f, // upper and lower pigment fractions over spectral skin
     iris: vec3f,    // eumelanin, pheomelanin, stromal scatter
     sss: vec3f,
     narrow: vec3f,  // direct GGX alpha at forehead, nose, cheek
@@ -56,22 +57,22 @@ struct HH2_Recipe {
 }
 
 // ABI order is Fair 58M, Dark 46M, Silvan 28F, scarred Orc 45M, Elder 74F.
-// Reduce vermilion chroma at nearly fixed luminance on fair, mature skin.
+// Vermilion reflectance and coverage are independent of the surface film.
 // The olive range compensates for the warmer key without tinting the GGX film.
 const HH2_RECIPES = array<HH2_Recipe,5>(
-    HH2_Recipe(vec4f(.022,.018,.72,.08), vec3f(.274,.127,.103), vec3f(.342,.155,.124),
+    HH2_Recipe(vec4f(.022,.018,.72,.08), vec3f(.340,.118,.102), vec3f(.420,.145,.124), vec2f(.54,.58),
         vec3f(.32,.73,.85), vec3f(1.22,1,.95), vec3f(.275,.262,.342), vec3f(.44,.42,.53),
         vec4f(.50,.08,1.12,.52), 1.02,vec3f(1),vec3f(1), 58,.24,vec3f(.205,.394,.599)),
-    HH2_Recipe(vec4f(.265,.025,.70,.05), vec3f(.098,.042,.031), vec3f(.148,.061,.043),
+    HH2_Recipe(vec4f(.265,.025,.70,.05), vec3f(.108,.044,.038), vec3f(.205,.076,.060), vec2f(.52,.55),
         vec3f(1.18,.42,.42), vec3f(1.12,.82,.78), vec3f(.300,.295,.355), vec3f(.48,.46,.56),
         vec4f(.48,1,1.08,.08), .98,vec3f(1),vec3f(1), 46,.10,vec3f(.278,.532,.808)),
-    HH2_Recipe(vec4f(.012,.015,.78,.04), vec3f(.365,.145,.110), vec3f(.425,.170,.128),
+    HH2_Recipe(vec4f(.012,.015,.78,.04), vec3f(.415,.142,.130), vec3f(.478,.168,.150), vec2f(.58,.62),
         vec3f(.13,.43,.91), vec3f(1.28,1.08,1.08), vec3f(.265,.250,.330), vec3f(.45,.43,.54),
         vec4f(.42,.05,.78,.22), 1.,vec3f(1),vec3f(1), 28,.03,vec3f(.148,.284,.431)),
-    HH2_Recipe(vec4f(.145,.016,.58,.78), vec3f(.118,.092,.052), vec3f(.156,.114,.062),
+    HH2_Recipe(vec4f(.145,.016,.58,.78), vec3f(.118,.092,.052), vec3f(.156,.114,.062), vec2f(.78),
         vec3f(.41,1.50,.34), vec3f(.82,1.12,.66), vec3f(.320,.310,.380), vec3f(.52,.49,.60),
         vec4f(.42,.45,1.48,.28), .78,vec3f(.34,.94,.56),vec3f(.49,1.08,.71), 45,.74,vec3f(.380,.305,.690)),
-    HH2_Recipe(vec4f(.015,.014,.68,.16), vec3f(.263,.131,.105), vec3f(.313,.154,.123),
+    HH2_Recipe(vec4f(.015,.014,.68,.16), vec3f(.318,.126,.114), vec3f(.372,.148,.134), vec2f(.46),
         vec3f(.04,.02,.91), vec3f(1.25,.98,.90), vec3f(.275,.265,.350), vec3f(.48,.46,.56),
         vec4f(.30,.06,.86,.44), 1.02,vec3f(1),vec3f(1), 74,.46,vec3f(.180,.346,.526))
 );
