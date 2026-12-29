@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: Apache-2.0
+param anim: f = 0 in 0..1
+param cam: f = 0 in 0..2
+struct FloraRow { a: v4, b: v4 }
+struct PlantRow { origin: v4, along: v4, up: v4 }
+
+use wgsl "../../stdlib/materials/habitat_bake.wgsl" as pg
+use wgsl "../../stdlib/lighting/canopy_bake.wgsl" as gi
+use wgsl "world_passes.wgsl" as s
+
+target Raw: rgba16f 1280x256
+target Pigment: rgba16f 2000x272
+target Relief: rgba16f 2000x272
+target Rest: rgba32f 512x232
+target Vox: rgba16f 384x480
+target Coarse: rgba16f 192x120
+target Exitant: rgba16f 384x480
+target Bounce: rgba16f 384x480
+target Opening: rgba16f 384x480
+target Wave: rgba16f 256x512
+target SunShadow: depth32f 1536x1536
+target WaterLayer: rgba16f view
+target FlowZ: depth32f view
+target Air: rgba16f 640x360
+
+schedule Main {
+  sampler(Linear, address: clamp)
+  table(Flora, row: FloraRow, capacity: 126792)
+  table(PlantInst, row: PlantRow, capacity: 10500)
+  pass seed_pages on load writes [Raw as RawOut] {
+    dispatch(pg::hp_seed, Raw)
+  }
+  pass filter_pages on load reads [Raw] writes [Pigment as PigmentOut, Relief as ReliefOut] {
+    dispatch(pg::hp_filter, Pigment)
+  }
+  pass rest_sites on load writes [Rest as RestOut] {
+    dispatch(s::rest_cs, v3(32,29,1))
+  }
+  pass grow_flora on load reads [Rest] writes [Flora as FloraWrite, PlantInst as InstWrite] {
+    dispatch(s::grow_flora, 1982)
+  }
+  pass inject on load reads [Rest, PlantInst as InstRead] writes [Vox as VoxOut] {
+    dispatch(s::inject_cs, Vox)
+  }
+  pass reduce on load reads [Vox] writes [Coarse as CoarseOut] {
+    dispatch(gi::cg_reduce, Coarse)
+  }
+  pass return_light on load reads [Vox, Coarse] writes [Exitant as ExitantOut] {
+    dispatch(gi::cg_return, Exitant)
+  }
+  pass gather on load reads [Exitant] writes [Bounce as BounceOut, Opening as OpeningOut] {
+    dispatch(gi::cg_gather, Bounce)
+  }
+
+  pass waves writes [Wave as WaveOut] {
+    dispatch(s::wave_cs, Wave)
+  }
+  pass shadow_terrain reads [Rest] writes [SunShadow] {
+    draw(s::solid_shadow_vs, s::depth_fs, vertices: 312816, cull: none, blend: opaque)
+  }
+  pass shadow_botany reads [Flora as FloraRead, PlantInst as InstRead] writes [SunShadow] {
+    draw(s::leaf_shadow_vs, s::leaf_shadow_fs, vertices: 1943868, cull: none, blend: opaque)
+  }
+  pass sky reads [FrameUniform] writes [ColorHdr] {
+    draw(s::screen_vs, s::sky_fs, vertices: 3, cull: none, blend: opaque)
+  }
+  pass botany_pass reads [FrameUniform, Flora as FloraRead, PlantInst as InstRead, SunShadow, Bounce, Opening, Linear] writes [ColorHdr, DepthBuf] {
+    draw(s::leaf_vs, s::leaf_fs, vertices: 2432796, cull: none, blend: opaque)
+  }
+  pass terrain_pass reads [FrameUniform, Rest, SunShadow, Pigment, Relief, Bounce, Opening, Wave, Linear] writes [ColorHdr, DepthBuf] {
+    draw(s::solid_vs, s::solid_fs, vertices: 314256, cull: none, blend: opaque)
+  }
+  pass water_pass reads [FrameUniform, Rest, ColorHdr as Opaque, Wave, SunShadow, Bounce, Opening, Linear] writes [WaterLayer, FlowZ] {
+    draw(s::water_vs, s::water_fs, vertices: 110160, cull: none, blend: opaque)
+  }
+  pass waterfall_pass reads [FrameUniform, ColorHdr as Opaque, Wave, SunShadow] writes [WaterLayer, FlowZ] {
+    draw(s::fall_vs, s::fall_fs, vertices: 12768, cull: none, blend: alpha)
+  }
+  pass mist_pass reads [FrameUniform, ColorHdr as Opaque, WaterLayer, FlowZ, SunShadow] writes [Air as AirOut] {
+    dispatch(s::mist_cs, Air)
+  }
+  pass finish_pass reads [FrameUniform, ColorHdr as Opaque, WaterLayer, FlowZ, SunShadow, Air] writes [Swapchain] {
+    draw(s::screen_vs, s::finish_fs, vertices: 3, cull: none, blend: opaque)
+  }
+}
