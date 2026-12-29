@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-# End-to-end verification scene for `use wgsl`, `//@import`, `override { ... }`,
+# End-to-end verification scene for `use wgsl`, `//@import`,
 # explicit resource binding aliasing (`reads [X as Y]` / `writes [X as Y]`),
 # and per-entry `naga::compact` dead-global stripping (0 template holes, 0 `Unused*` stubs).
-use wgsl "smoke_use_wgsl_entry.wgsl" as fx override { GAIN: 1.5 }
+use wgsl "smoke_use_wgsl_entry.wgsl" as fx
 
 struct SmokeRow {
   rgba: v4,

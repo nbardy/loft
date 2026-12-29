@@ -1,10 +1,10 @@
 //@import "../../../stdlib/materials/glass.wgsl" as glass
 // 20 mm per unit. A turned, hollow assembly with bevel normals at the shoulders.
 // The bore is closed by the mating copper seats, not a luminous end cap.
-override SAMPLES:u32=4u;
+const SAMPLES:u32=4u;
 @group(2) @binding(0) var<storage,read_write> Accum:array<vec4f>;
-override STEPS:u32=48u;
-override PASS_ID:u32=0u;
+const STEPS:u32=48u;
+const PASS_ID:u32=0u;
 @group(3) @binding(0) var Hdr:texture_storage_2d<rgba16float,write>;
 @group(3) @binding(1) var DepthNormal:texture_storage_2d<rgba16float,write>;
 @group(3) @binding(2) var Src:texture_2d<f32>;

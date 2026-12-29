@@ -1,17 +1,19 @@
 # SPDX-License-Identifier: Apache-2.0
 param anim: f = 0 in 0..1
 param cam: f = 0 in 0..2
+param mat_tier: u = 1 in 0..2
+
 struct FloraRow { a: v4, b: v4 }
 struct PlantRow { origin: v4, along: v4, up: v4 }
+struct ContinuumRow { w0: u, w1: u, w2: u, w3: u, w4: u }
+struct BryoSite { pos_size: v4, n_tone: v4 }
 
-use wgsl "../../stdlib/materials/habitat_bake.wgsl" as pg
+use wgsl "../../stdlib/materials/continuum_nature_bake.wgsl" as pages
 use wgsl "../../stdlib/lighting/canopy_bake.wgsl" as gi
 use wgsl "world_passes.wgsl" as s
+use wgsl "bryophytes.wgsl" as moss
 
-target Raw: rgba16f 1280x256
-target Pigment: rgba16f 2000x272
-target Relief: rgba16f 2000x272
-target Rest: rgba32f 512x232
+target Rest: rgba32f 512x336
 target Vox: rgba16f 384x480
 target Coarse: rgba16f 192x120
 target Exitant: rgba16f 384x480
@@ -19,25 +21,57 @@ target Bounce: rgba16f 384x480
 target Opening: rgba16f 384x480
 target Wave: rgba16f 256x512
 target SunShadow: depth32f 1536x1536
+target Mirror: rgba16f view * 0.5
+target MirrorZ: depth32f view * 0.5
+target IndirectLight: rgba16f view
 target WaterLayer: rgba16f view
 target FlowZ: depth32f view
 target Air: rgba16f 640x360
 
 schedule Main {
   sampler(Linear, address: clamp)
-  table(Flora, row: FloraRow, capacity: 126792)
-  table(PlantInst, row: PlantRow, capacity: 10500)
-  pass seed_pages on load writes [Raw as RawOut] {
-    dispatch(pg::hp_seed, Raw)
+  # Four complete chains of (4*N*N-1)/3 rows. Z indexes the material on every level.
+  table(Nature, row: ContinuumRow, capacity: if mat_tier == 0 { 349524 } else if mat_tier == 1 { 1398100 } else { 5592404 })
+  table(Flora, row: FloraRow, capacity: 205112)
+  table(PlantInst, row: PlantRow, capacity: 9368)
+  table(BryoSites, row: BryoSite, capacity: 4096)
+
+  pass nature_deposit on load writes [Nature as NatureOut] {
+    dispatch(pages::cn_deposit, v3(if mat_tier == 0 { 32 } else if mat_tier == 1 { 64 } else { 128 },
+                                   if mat_tier == 0 { 32 } else if mat_tier == 1 { 64 } else { 128 }, 4))
   }
-  pass filter_pages on load reads [Raw] writes [Pigment as PigmentOut, Relief as ReliefOut] {
-    dispatch(pg::hp_filter, Pigment)
+  # One linear workgroup per 64 destination texels per material.
+  pass nature_m1 on load writes [Nature as NatureOut] {
+    dispatch(pages::cn_reduce_1, v3(if mat_tier == 0 { 256 } else if mat_tier == 1 { 1024 } else { 4096 }, 1, 4))
   }
+  pass nature_m2 on load writes [Nature as NatureOut] {
+    dispatch(pages::cn_reduce_2, v3(if mat_tier == 0 { 64 } else if mat_tier == 1 { 256 } else { 1024 }, 1, 4))
+  }
+  pass nature_m3 on load writes [Nature as NatureOut] {
+    dispatch(pages::cn_reduce_3, v3(if mat_tier == 0 { 16 } else if mat_tier == 1 { 64 } else { 256 }, 1, 4))
+  }
+  pass nature_m4 on load writes [Nature as NatureOut] {
+    dispatch(pages::cn_reduce_4, v3(if mat_tier == 0 { 4 } else if mat_tier == 1 { 16 } else { 64 }, 1, 4))
+  }
+  pass nature_m5 on load writes [Nature as NatureOut] {
+    dispatch(pages::cn_reduce_5, v3(if mat_tier == 0 { 1 } else if mat_tier == 1 { 4 } else { 16 }, 1, 4))
+  }
+  pass nature_m6 on load writes [Nature as NatureOut] {
+    dispatch(pages::cn_reduce_6, v3(if mat_tier == 2 { 4 } else { 1 }, 1, 4))
+  }
+  pass nature_m7 on load writes [Nature as NatureOut] { dispatch(pages::cn_reduce_7, v3(1, 1, 4)) }
+  pass nature_m8 on load writes [Nature as NatureOut] { dispatch(pages::cn_reduce_8, v3(1, 1, 4)) }
+  pass nature_m9 on load writes [Nature as NatureOut] { dispatch(pages::cn_reduce_9, v3(1, 1, 4)) }
+  pass nature_m10 on load writes [Nature as NatureOut] { dispatch(pages::cn_reduce_10, v3(1, 1, 4)) }
+
   pass rest_sites on load writes [Rest as RestOut] {
-    dispatch(s::rest_cs, v3(32,29,1))
+    dispatch(s::rest_cs, v3(32, 42, 1))
+  }
+  pass bake_bryo on load reads [Rest] writes [BryoSites as BryoOut] {
+    dispatch(moss::bryo_bake_cs, 64)
   }
   pass grow_flora on load reads [Rest] writes [Flora as FloraWrite, PlantInst as InstWrite] {
-    dispatch(s::grow_flora, 1982)
+    dispatch(s::grow_flora, 3205)
   }
   pass inject on load reads [Rest, PlantInst as InstRead] writes [Vox as VoxOut] {
     dispatch(s::inject_cs, Vox)
@@ -46,7 +80,7 @@ schedule Main {
     dispatch(gi::cg_reduce, Coarse)
   }
   pass return_light on load reads [Vox, Coarse] writes [Exitant as ExitantOut] {
-    dispatch(gi::cg_return, Exitant)
+    dispatch(gi::cg_return_backlit, Exitant)
   }
   pass gather on load reads [Exitant] writes [Bounce as BounceOut, Opening as OpeningOut] {
     dispatch(gi::cg_gather, Bounce)
@@ -55,22 +89,36 @@ schedule Main {
   pass waves writes [Wave as WaveOut] {
     dispatch(s::wave_cs, Wave)
   }
+  # CHARTS[10] starts at pair 79360. Only the shadow omits the last 240 pairs.
   pass shadow_terrain reads [Rest] writes [SunShadow] {
-    draw(s::solid_shadow_vs, s::depth_fs, vertices: 312816, cull: none, blend: opaque)
+    draw(s::solid_shadow_vs, s::depth_fs, vertices: 476160, cull: back, blend: opaque)
   }
   pass shadow_botany reads [Flora as FloraRead, PlantInst as InstRead] writes [SunShadow] {
-    draw(s::leaf_shadow_vs, s::leaf_shadow_fs, vertices: 1943868, cull: none, blend: opaque)
+    draw(s::leaf_shadow_vs, s::leaf_shadow_fs, vertices: 2716932, cull: none, blend: opaque)
   }
+  pass mirror_sky reads [FrameUniform] writes [Mirror] {
+    draw(s::screen_vs, s::mirror_sky_fs, vertices: 3, cull: none, blend: opaque)
+  }
+  pass mirror_terrain reads [FrameUniform, Rest, Nature, SunShadow, Bounce, Opening, Wave, Linear] writes [Mirror, MirrorZ] {
+    draw(s::mirror_solid_vs, s::mirror_solid_fs, vertices: 477600, cull: none, blend: opaque)
+  }
+  pass mirror_botany reads [FrameUniform, Flora as FloraRead, PlantInst as InstRead, SunShadow, Bounce, Opening, Linear] writes [Mirror, MirrorZ] {
+    draw(s::mirror_leaf_vs, s::mirror_leaf_fs, vertices: 2716932, cull: none, blend: opaque)
+  }
+
   pass sky reads [FrameUniform] writes [ColorHdr] {
     draw(s::screen_vs, s::sky_fs, vertices: 3, cull: none, blend: opaque)
   }
-  pass botany_pass reads [FrameUniform, Flora as FloraRead, PlantInst as InstRead, SunShadow, Bounce, Opening, Linear] writes [ColorHdr, DepthBuf] {
-    draw(s::leaf_vs, s::leaf_fs, vertices: 2432796, cull: none, blend: opaque)
+  pass terrain_pass reads [FrameUniform, Rest, Nature, SunShadow, Bounce, Opening, Wave, Linear] writes [ColorHdr, IndirectLight, DepthBuf] {
+    draw(s::solid_vs, s::solid_fs, vertices: 477600, cull: back, blend: opaque)
   }
-  pass terrain_pass reads [FrameUniform, Rest, SunShadow, Pigment, Relief, Bounce, Opening, Wave, Linear] writes [ColorHdr, DepthBuf] {
-    draw(s::solid_vs, s::solid_fs, vertices: 314256, cull: none, blend: opaque)
+  pass bryophyte_pass reads [FrameUniform, BryoSites as BryoRead, SunShadow, Bounce, Opening, Linear] writes [ColorHdr, IndirectLight, DepthBuf] {
+    draw(moss::bryo_vs, moss::bryo_fs, vertices: 536064, cull: none, blend: opaque)
   }
-  pass water_pass reads [FrameUniform, Rest, ColorHdr as Opaque, Wave, SunShadow, Bounce, Opening, Linear] writes [WaterLayer, FlowZ] {
+  pass botany_pass reads [FrameUniform, Flora as FloraRead, PlantInst as InstRead, SunShadow, Bounce, Opening, Linear] writes [ColorHdr, IndirectLight, DepthBuf] {
+    draw(s::leaf_vs, s::leaf_fs, vertices: 2716932, cull: none, blend: opaque)
+  }
+  pass water_pass reads [FrameUniform, Rest, ColorHdr as Opaque, Mirror, MirrorZ, Wave, SunShadow, Bounce, Opening, Linear] writes [WaterLayer, FlowZ] {
     draw(s::water_vs, s::water_fs, vertices: 110160, cull: none, blend: opaque)
   }
   pass waterfall_pass reads [FrameUniform, ColorHdr as Opaque, Wave, SunShadow] writes [WaterLayer, FlowZ] {
@@ -79,7 +127,7 @@ schedule Main {
   pass mist_pass reads [FrameUniform, ColorHdr as Opaque, WaterLayer, FlowZ, SunShadow] writes [Air as AirOut] {
     dispatch(s::mist_cs, Air)
   }
-  pass finish_pass reads [FrameUniform, ColorHdr as Opaque, WaterLayer, FlowZ, SunShadow, Air] writes [Swapchain] {
+  pass finish_pass reads [FrameUniform, ColorHdr as Opaque, IndirectLight, WaterLayer, FlowZ, SunShadow, Air] writes [Swapchain] {
     draw(s::screen_vs, s::finish_fs, vertices: 3, cull: none, blend: opaque)
   }
 }

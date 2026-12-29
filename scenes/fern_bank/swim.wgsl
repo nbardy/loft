@@ -36,7 +36,7 @@ fn hemisphere(p:vec3f,d:vec3f,above:bool)->ReturnPath {
         let q=delta+t*dir;
         if q.y<-.018 {break;}
         let xy=circle_uv(q)*extent_px;
-        let c=circle_sample(above,vec2i(xy));
+        let c=circle_sample(above,clamp(vec2i(xy),vec2i(0),vec2i(extent_px)-1));
         let next=sqrt(max(0.,c.w*c.w-transverse))-along;
         // Close the interval at occlusion boundaries. An empty sample
         // means a farther return is possible, not that the ray ended.
@@ -73,7 +73,7 @@ fn hemisphere(p:vec3f,d:vec3f,above:bool)->ReturnPath {
     for(var j=0u;j<4u;j++) {
         let n=vec2i(i32(j%2u),i32(j/2u));
         let a=mix(1.-f,f,vec2f(n));
-        let c=circle_sample(above,cell+n);
+        let c=circle_sample(above,clamp(cell+n,vec2i(0),vec2i(extent_px)-1));
         let w=a.x*a.y*(1.-smoothstep(.016,.05,abs(c.w-range_m)/max(.036,range_m)));
         weight+=w;
         value+=w*c.rgb;
@@ -101,7 +101,7 @@ fn column_image(rgb:vec3f,e:vec3f,d:vec3f,t:f32,h:f32)->vec3f {
     let back=max(0.,-c);
     let fines=key_rgb()*(.017+.366*back*back);
     let grains=Controls[8].w;
-    let start=.5+.91*Sample[0].x;
+    let start=.5+.91*Controls[9].x;
     let steps=u32(clamp(ceil(length_m/.043),1.,114.));
     let step_m=length_m/f32(steps);
     var tr=vec3f(1.);

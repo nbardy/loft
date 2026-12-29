@@ -1,0 +1,206 @@
+# SPDX-License-Identifier: Apache-2.0
+# From the repository root, generate the tables and manifest together with
+# uv run --offline --with numpy tests/heads_wave1_fixtures/generate_wave1_manifest.py --phase1
+use stdlib::materials::dfg_lut::{DfgLut}
+use wgsl "../../stdlib/skin/km_lut.wgsl" as spectral
+use stdlib::groom::dual_groom_v2::{dg_groom_bakes, dg_groom_path_a, dg_coil_layer, DG_HairRootMap, DG_HairResolved, DG_CoilResolved}
+use wgsl "pass_gi.wgsl" as gi
+use wgsl "../../stdlib/lighting/uv_gi_sekme.wgsl" as ugi
+use wgsl "pass_bake.wgsl" as bake
+use wgsl "pass_rig.wgsl" as pose
+use wgsl "pass_head.wgsl" as head
+use wgsl "pass_finish.wgsl" as post
+
+# Subject ABI v2. Sorted slots 3..12, shared with common_abi.wgsl.
+param age: f = 58 in 8..90
+param angle: f = 0 in 0..3
+param clay: f = 0 in 0..1
+param closeup: f = 0 in 0..4
+param expr: f = 0 in 0..1
+param rig: f = 0 in 0..2
+param style: f = 0 in 0..1
+param subject: f = 0 in 0..4
+param tier_mode: f = 1 in 0..1
+param yaw_offset: f = 0 in -90..90
+
+struct Quad { v: v4 }
+
+struct Word { v: u }
+target BasePigment: rgba16f 1024x1024
+target BaseRelief: rgba16f 1024x1024
+target BaseMoments: rgba16f 1024x1024
+target Cavity: rgba16f 64x2
+target Tier2Albedo: rgba16f 1536x1024
+target Tier2Relief: rgba16f 1536x1024
+target Tier2Moments: rgba16f 1536x1024
+target KeyZ: depth32f 1024x1024
+target RimZ: depth32f 1024x1024
+target Plate: rgba16f view
+target SpecPlate: rgba16f view
+target AlbedoPlate: rgba16f view
+target Z: depth32f view
+
+target UvPos: rgba16f 512x512
+target UvNormal: rgba16f 512x512
+target UvMetric: rgba16f 512x512
+target RestMask: rgba16f 512x512
+target Padding: rgba16f 512x512
+target UvAlbedo: rgba16f 512x512
+target Direct: rgba16f 512x512
+target ExitSeed: rgba16f 512x512
+target Bounce: rgba16f 512x512
+target Source: rgba16f 512x512
+target BlurX: rgba16f 512x512
+target Band05mm: rgba16f 512x512
+target Band1mm: rgba16f 512x512
+target Band2mm: rgba16f 512x512
+target Band4mm: rgba16f 512x512
+target BloomX: rgba16f 512x512
+target Bloom: rgba16f 512x512
+target Transport: rgba16f 1024x512
+target WetPlate: rgba16f view
+target WetZ: depth32f view
+target LitPlate: rgba16f view
+
+schedule Main {
+  sampler(Linear, address: clamp)
+  table(HeadGeom, row: Quad, from: "../../out/expedition_8h_heads/tables/HeadGeom.bin")
+  table(HeadTopo, row: Quad, from: "../../out/expedition_8h_heads/tables/HeadTopo.bin")
+  table(MacroAgeExprBuf, row: Quad, from: "../../out/expedition_8h_heads/tables/MacroAgeExprBuf.bin")
+  table(SceneOpticalBuf, row: Quad, from: "../../out/expedition_8h_heads/tables/SceneOpticalBuf.bin")
+  table(HeadPosed, row: Quad, capacity: 288000)
+  table(SkmLut, row: Quad, capacity: 16384)
+
+  table(GroomCfg, row: Quad, capacity: 16)
+  table(GiOrder, row: Word, from: "../../out/expedition_8h_heads/tables/GiOrder.bin")
+  table(GiTris, row: Quad, capacity: 105972)
+  table(GiNodes, row: Quad, capacity: 65534)
+  table(GiControl, row: Quad, capacity: 1)
+  table(GiHits, row: Word, capacity: 4194304)
+
+  pass bake_skm_lut on load writes [SkmLut as SkmLutOut] {
+    dispatch(spectral::skm_bake_lut_cs, 256)
+  }
+  pass bake_cavity on load writes [Cavity] {
+    draw(bake::hh2_screen, bake::hh2_cavity_fs, vertices: 3, cull: none)
+  }
+  # One owner per vertex. 1125 groups of 64 cover the padded 72k tier.
+  pass rig_eval reads [HeadGeom, MacroAgeExprBuf] writes [HeadPosed as PosedOut] {
+    dispatch(pose::hh2_rig_cs, 1125)
+  }
+  # Both tiers reserve 1536 corners for the two lower canines.
+  pass key_depth reads [HeadPosed, HeadTopo] writes [KeyZ] {
+    draw(head::hh2_key_vs, head::hh2_depth_fs, vertices: if tier_mode < 0.5 { 107508 } else { 425424 }, cull: none)
+  }
+  pass rim_depth reads [HeadPosed, HeadTopo] writes [RimZ] {
+    draw(head::hh2_rim_vs, head::hh2_depth_fs, vertices: if tier_mode < 0.5 { 107508 } else { 425424 }, cull: none)
+  }
+  pass configure_groom writes [GroomCfg as GroomOut] {
+    dispatch(head::hh2_groom_cs, 1)
+  }
+  dg_groom_bakes(GroomCfg, HeadPosed, HeadTopo, subject, tier_mode)
+
+  pass chart on dirty(subject, tier_mode, age, expr) reads [HeadPosed, HeadTopo]
+    writes [UvPos, UvNormal, UvMetric, RestMask] {
+    draw(head::hh2_uv_vs, head::hh2_chart_fs, vertices: if tier_mode < 0.5 { 107508 } else { 425424 }, cull: none)
+  }
+  pass padding on dirty(tier_mode) reads [UvPos as ugi_uv_pos] writes [Padding] {
+    draw(gi::hh2_screen, gi::hh2_padding_fs, vertices: 3, cull: none)
+  }
+  pass bake_tier2 on dirty(subject, style, age, tier_mode)
+    reads [RestMask, Padding as ugi_padding, SceneOpticalBuf as ugi_optical]
+    writes [BasePigment, BaseRelief, BaseMoments] {
+    draw(bake::hh2_screen, bake::hh2_atlas_fs, vertices: 3, cull: none)
+  }
+  pass mip_tier2 on dirty(subject, style, age, tier_mode)
+    reads [BasePigment, BaseRelief, BaseMoments, Cavity] writes [Tier2Albedo, Tier2Relief, Tier2Moments] {
+    draw(bake::hh2_screen, bake::hh2_mips_fs, vertices: 3, cull: none)
+  }
+  pass proxy on dirty(subject, tier_mode, age, expr)
+    reads [GiOrder, HeadPosed as GiPosed, HeadTopo as GiTopo] writes [GiTris as GiTrisOut, GiControl as GiControlOut] {
+    dispatch(gi::hh2_proxy_cs, 552)
+  }
+  pass bounds on dirty(subject, tier_mode, age, expr)
+    reads [GiTris as ugi_bvh_tris] writes [GiNodes as ugi_nodes_out] {
+    dispatch(gi::hh2_bounds_cs, 512)
+  }
+  pass sekme on dirty(subject, tier_mode, age, expr)
+    reads [GiNodes as ugi_bvh_nodes, GiTris as ugi_bvh_tris, GiControl as ugi_control,
+           UvPos as ugi_uv_pos, UvNormal as ugi_uv_nrm, Padding as ugi_padding] writes [GiHits as ugi_hits] {
+    dispatch(gi::hh2_trace_cs, v3(64,64,16))
+  }
+  pass irradiance reads [HeadPosed, HeadTopo, SkmLut, Tier2Albedo, Tier2Relief, KeyZ, RimZ, DG_HairRootMap, Linear]
+    writes [UvAlbedo, Direct, ExitSeed] {
+    draw(head::hh2_uv_vs, head::hh2_irradiance_fs, vertices: if tier_mode < 0.5 { 107508 } else { 425424 }, cull: none)
+  }
+  pass topla reads [GiControl as ugi_control, GiHits as ugi_hits_rd, UvPos as ugi_uv_pos, UvNormal as ugi_uv_nrm,
+                    Padding as ugi_padding, ExitSeed as ugi_exit_uv, Direct as ugi_irrad_prev, Linear as ugi_linear]
+    writes [Bounce as ugi_irrad_out] {
+    dispatch(ugi::ugi_topla_cs, v3(64,64,1))
+  }
+  pass isinim reads [Direct as ugi_source, UvAlbedo as ugi_albedo_uv, Bounce as ugi_aux, Padding as ugi_padding, Linear as ugi_linear]
+    writes [Source as ugi_yay_out] {
+    dispatch(ugi::ugi_isinim_cs, v3(64,64,1))
+  }
+  pass yay05_x reads [Source as ugi_source, UvMetric as ugi_aux, Padding as ugi_padding, Linear as ugi_linear]
+    writes [BlurX as ugi_yay_out] {
+    dispatch(ugi::ugi_yay05_x_cs, v3(64,64,1))
+  }
+  pass yay05_y reads [BlurX as ugi_source, UvMetric as ugi_aux, Padding as ugi_padding, Linear as ugi_linear]
+    writes [Band05mm as ugi_yay_out] {
+    dispatch(ugi::ugi_yay05_y_cs, v3(64,64,1))
+  }
+  pass yay1_x reads [Band05mm as ugi_source, UvMetric as ugi_aux, Padding as ugi_padding, Linear as ugi_linear]
+    writes [BlurX as ugi_yay_out] {
+    dispatch(ugi::ugi_yay1_x_cs, v3(64,64,1))
+  }
+  pass yay1_y reads [BlurX as ugi_source, UvMetric as ugi_aux, Padding as ugi_padding, Linear as ugi_linear]
+    writes [Band1mm as ugi_yay_out] {
+    dispatch(ugi::ugi_yay1_y_cs, v3(64,64,1))
+  }
+  pass yay2_x reads [Band1mm as ugi_source, UvMetric as ugi_aux, Padding as ugi_padding, Linear as ugi_linear]
+    writes [BlurX as ugi_yay_out] {
+    dispatch(ugi::ugi_yay2_x_cs, v3(64,64,1))
+  }
+  pass yay2_y reads [BlurX as ugi_source, UvMetric as ugi_aux, Padding as ugi_padding, Linear as ugi_linear]
+    writes [Band2mm as ugi_yay_out] {
+    dispatch(ugi::ugi_yay2_y_cs, v3(64,64,1))
+  }
+  pass yay4_x reads [Band2mm as ugi_source, UvMetric as ugi_aux, Padding as ugi_padding, Linear as ugi_linear]
+    writes [BlurX as ugi_yay_out] {
+    dispatch(ugi::ugi_yay4_x_cs, v3(64,64,1))
+  }
+  pass yay4_y reads [BlurX as ugi_source, UvMetric as ugi_aux, Padding as ugi_padding, Linear as ugi_linear]
+    writes [Band4mm as ugi_yay_out] {
+    dispatch(ugi::ugi_yay4_y_cs, v3(64,64,1))
+  }
+  pass transport reads [Band05mm, Band1mm, Band2mm, Band4mm, Bounce as ugi_aux, Padding as ugi_padding] writes [Transport] {
+    draw(gi::hh2_screen, gi::hh2_transport_fs, vertices: 3, cull: none)
+  }
+
+  # Five explicit buffers plus loft_params. Eight sampled maps.
+  pass head_pass reads [FrameUniform, HeadPosed, HeadTopo, SkmLut, SceneOpticalBuf, DG_HairVol, DfgLut,
+                        Tier2Albedo, Tier2Relief, Tier2Moments, KeyZ, RimZ, Transport, DG_HairRootMap, Linear]
+    writes [Plate, SpecPlate, AlbedoPlate, Z] {
+    draw(head::hh2_head_vs, head::hh2_head_fs, vertices: if tier_mode < 0.5 { 107508 } else { 425424 }, cull: none)
+  }
+  pass wet_mesh reads [FrameUniform, SceneOpticalBuf, KeyZ, Z as FaceDepth] writes [WetPlate, WetZ] {
+    draw(head::hh2_wet_vs, head::hh2_wet_fs, vertices: 133824, cull: none)
+  }
+  dg_groom_path_a(GroomCfg, HeadPosed, KeyZ, Z, Plate, AlbedoPlate, 16384)
+  # Only the coiled recipe needs 37800 x 12 quads. The hidden triangle
+  # keeps the normal clear and resolve path active after a recipe change.
+  dg_coil_layer(GroomCfg, HeadPosed, Z, if subject < 0.5 { 3 } else if subject < 1.5 { 2721600 } else { 3 })
+  pass composite reads [Plate, SpecPlate, WetPlate, Z, DG_HairResolved as Fibers, DG_CoilResolved as Coils] writes [LitPlate] {
+    draw(post::hh2_screen, post::hh2_composite_fs, vertices: 3, cull: none)
+  }
+  pass bloom_x reads [LitPlate as BloomSrc, Linear] writes [BloomX] {
+    draw(post::hh2_screen, post::hh2_bloom_x, vertices: 3, cull: none)
+  }
+  pass bloom_y reads [BloomX as BloomSrc, Linear] writes [Bloom] {
+    draw(post::hh2_screen, post::hh2_bloom_y, vertices: 3, cull: none)
+  }
+  pass finish reads [FrameUniform, LitPlate, Bloom as BloomSrc, Linear] writes [Swapchain] {
+    draw(post::hh2_screen, post::hh2_finish_fs, vertices: 3, cull: none)
+  }
+}

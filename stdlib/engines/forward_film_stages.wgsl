@@ -2,6 +2,8 @@
 // Standalone Wave 3 forward-film MSAA4 resolve + optical glare + filmic develop stages (zero template holes).
 //@import "../post/optics.wgsl" as opt
 
+// 0=exposure_ev, 1=glare_gain, 2=drt_contrast, 3=vignette_amt
+@group(1) @binding(5) var<storage, read> FilmControls: array<f32>;
 struct PixelCtx {
   coord: vec2u,
   uv: vec2f,
@@ -9,11 +11,7 @@ struct PixelCtx {
   time: f32,
 }
 
-override EXPOSURE_EV: f32 = 0.0;
-override GLARE_GAIN: f32 = 0.14;
-override GLARE_THRESH: f32 = 0.85;
-override DRT_CONTRAST: f32 = 1.14;
-override VIGNETTE_AMT: f32 = 0.08;
+const GLARE_THRESH: f32 = 0.85;
 
 @group(1) @binding(0) var PlateA: texture_multisampled_2d<f32>;
 @group(1) @binding(1) var PlateB: texture_multisampled_2d<f32>;
@@ -46,7 +44,7 @@ fn fs_resolve_msaa(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 
 // Pointwise Stage 1: linear EV exposure gain.
 fn stage_exposure(p: vec4f) -> vec4f {
-  return vec4f(max(p.rgb, vec3f(0.0)) * exp2(EXPOSURE_EV), p.a);
+  return vec4f(max(p.rgb, vec3f(0.0)) * exp2(FilmControls[0]), p.a);
 }
 
 // Opaque Neighborhood Barrier: 5x5 dual-lobe optical glare PSF using Jimenez knee breakthrough.
@@ -81,7 +79,7 @@ fn stage_glare_psf(@builtin(global_invocation_id) gid: vec3u) {
   let tight_lobe = accum_tight / max(w_tight_sum, 1e-6);
   let wide_lobe = accum_wide / max(w_wide_sum, 1e-6);
   let combined = 0.45 * tight_lobe + 0.55 * wide_lobe;
-  let glare = opt::optics_halation_tint(combined, GLARE_GAIN, 0.72, 0.52);
+  let glare = opt::optics_halation_tint(combined, FilmControls[1], 0.72, 0.52);
   textureStore(Dst, px, vec4f(glare, 0.0));
 }
 
@@ -89,7 +87,7 @@ fn stage_glare_psf(@builtin(global_invocation_id) gid: vec3u) {
 fn stage_filmic_drt(p: vec4f) -> vec4f {
   let rgb = max(p.rgb, vec3f(0.0));
   let m = max(rgb.r, max(rgb.g, rgb.b));
-  let k = clamp(DRT_CONTRAST, 0.5, 2.5);
+  let k = clamp(FilmControls[2], 0.5, 2.5);
   let s_scale = 0.18 * (pow(0.18, -1.0 / k) - 1.0);
   let ts_in = (m * m) / max(m + 0.003, 1e-6);
   let ts = pow(max(ts_in / max(ts_in + s_scale, 1e-6), 1e-6), k);
@@ -107,7 +105,7 @@ fn stage_filmic_drt(p: vec4f) -> vec4f {
 fn stage_display_dither(p: vec4f, ctx: PixelCtx) -> vec4f {
   let ndc = ctx.uv * 2.0 - vec2f(1.0);
   let edge = smoothstep(0.15, 1.65, dot(ndc, ndc));
-  let lin = max(p.rgb, vec3f(0.0)) * (1.0 - clamp(VIGNETTE_AMT, 0.0, 1.0) * edge);
+  let lin = max(p.rgb, vec3f(0.0)) * (1.0 - clamp(FilmControls[3], 0.0, 1.0) * edge);
   let srgb = clamp(
     opt::optics_srgb_encode(lin) + vec3f(opt::optics_tpdf_dither(vec2f(ctx.coord) + vec2f(0.5), 37u)),
     vec3f(0.0),

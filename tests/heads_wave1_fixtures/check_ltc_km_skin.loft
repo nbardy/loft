@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+use wgsl "check_ltc_km_skin.wgsl" as probe
+struct Quad { v: v4 }
+schedule Main {
+  table(SkmLut, row: Quad, capacity: 16384)
+  pass bake_skm_lut on load writes [SkmLut as SkmLutOut] {
+    dispatch(probe::skm_bake_lut_cs, 256)
+  }
+  pass skin reads [SkmLut] writes [Swapchain] {
+    draw(probe::vs_head_tri, probe::fs_skin, vertices: 3, cull: none)
+  }
+}

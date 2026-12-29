@@ -1,29 +1,56 @@
 // SPDX-License-Identifier: Apache-2.0
-// One parcel clock for the sheet, reflected veil, foam and expanding rings.
-fn plunge() -> vec3f { return ri_fall_pos(LIP, fall_vel(), ri_fall_tau(LIP.y, .21)); }
-fn discharge(u: f32, birth: f32) -> f32 {
-    let streak = cw_value_noise2(vec2f(34.*u, 5.*birth));
-    let jet = cw_value_noise2(vec2f(11.*u, 2.5*birth));
-    return .25+.75*smoothstep(.19,.79,.59*jet+.41*streak);
+//@import "ravine_rest.wgsl"
+//@import "../../stdlib/lighting/water_column.wgsl"
+
+fn scatter(f:vec2f) -> vec3f { return vec3f(.92,.95,.88)*f.x+vec3f(.32,.16,-.05)*f.y; }
+
+fn shaft(p:vec3f) -> f32 {
+    let roof = p.xz+SUN.xz*((8.4-p.y)/SUN.y);
+    let slit = bell((roof.x-.35)/1.45)*bell((roof.y+13.4)/2.8);
+    let rim = bell((roof.x-1.35)/.90)*bell((roof.y+10.2)/2.10);
+    return (.39*slit+.12*rim)*smoothstep(.03,1.1,p.y);
 }
-const HAZE_SCALE = .52;
-fn scatter(f:vec2f) -> vec3f { return vec3f(.84,.95,.92)*f.x+vec3f(.16,.015,-.08)*f.y; }
-fn shaft(p:vec3f) -> vec2f {
-    let roof=p.xz+SUN.xz*((8.4-p.y)/SUN.y);
-    let slit=bell((roof.x-1.85)/.98)*bell((roof.y+12.64)/2.52);
-    let rim=bell((roof.x-1.06)/.62)*bell((roof.y+10.4)/1.67);
-    let beam=SOLAR.y*(.32*slit+.15*rim)*smoothstep(.03,1.1,p.y);
-    return beam*vec2f(1.,slit*slit*smoothstep(3.6,7.4,p.y));
+
+// Both legs use the same transfer operator, stored as achromatic and
+// warm in-scatter plus transmission. All distances are in world metres.
+fn moist_air(eye:vec3f,d:vec3f,start:f32,end:f32,steps:u32) -> vec3f {
+    if end<=start { return vec3f(0,0,1); }
+    let dt = (end-start)/f32(steps);
+    let t = rav_time();
+    let g = .53;
+    let phase = (1.-g*g)*pow(1.+g*g-2.*g*dot(d,SUN),-1.5);
+    var tr = 1.;
+    var fog = vec2f(0);
+    for(var j=0u;j<steps;j++) {
+        let p = eye+d*(start+(f32(j)+.5)*dt);
+        let r = p-plunge();
+        let drift = vec2f(.14*sin(4.*r.y-1.7*t),.23+.13*cos(2.*t-3.*r.y));
+        let cloud = .41*exp(-1.47*dot(r.xz-drift,r.xz-drift)-2.23*r.y*r.y);
+        let q = r.xz/vec2f(1.5,1.7);
+        let plume = .34*exp(-dot(q,q)-max(0.,p.y-.3)*.30);
+        let beam = shaft(p);
+        let sigma = .0016+cloud+.21*plume+.079*beam;
+        let weight = 1.-exp(-dt*sigma);
+        var sun = 0.;
+        if beam+plume+cloud>.003 {
+            sun = SOLAR.y*rav_vis(p,UP)*(.66+.34*phase)*(beam+.53*plume+.16*cloud);
+        }
+        let source = .057+.39*cloud/sigma+.31*plume;
+        fog += tr*weight*vec2f(source+sun,sun*(.62+.21*smoothstep(.3,4.7,p.y)));
+        tr *= 1.-weight;
+    }
+    return vec3f(fog,tr);
 }
 
 @compute @workgroup_size(8,8,1) fn wave_cs(@builtin(global_invocation_id) id: vec3u) {
+    if any(id.xy>=textureDimensions(WaveOut)) { return; }
     let xz = ORIGIN + STEP*vec2f(id.xy);
     let t = rav_time();
     let offset = xz-plunge().xz;
     let r = length(offset);
     let warp = 2.7*cw_value_noise2(xz*.72-vec2f(.08,.14)*t);
     var h = 0.;
-    // Every mode lies below the 5 cm grid cutoff. Slopes come from the reconstructed height.
+    // Every mode lies below the 4 cm field cutoff. Slopes come from the reconstructed height.
     for (var i=0; i<8; i++) {
         let j = f32(i);
         let k = 4.2*exp2(.46*j);
@@ -41,82 +68,32 @@ fn shaft(p:vec3f) -> vec2f {
     h += wake;
     var foam = vec3f(.22,.07,.025)*smoothstep(.003,.012,abs(wake));
     if r < 5. {
-        let tau = ri_fall_tau(LIP.y,.21);
-        let width = vec2f(.56,.39);
-        let q = offset/width;
-        let d2 = dot(q,q);
+        let q = offset/vec2f(.56,.39);
         let boil = cw_value_noise2(8.*offset-vec2f(0,3.1*t));
-        let phase = 10.*r-9.9*t+.43*warp;
-        let collar = exp(-.57*d2)*(.44+1.12*boil);
-        h += .014*exp(-.68*r)*sin(phase)+.105*collar-.084*exp(-3.*d2);
-        // Pre-roll a two-second history, including launches before animation time zero.
-        var mass = vec3f(0);
-        for (var j=0; j<8; j++) {
-            let a = .25*(f32(j)+.5);
-            let birth = t-tau-a;
-            let d = offset-a*vec2f(.16*sin(5.*birth),1.08);
-            let scale = width+vec2f(.24,.16)*a;
-            let f = discharge(clamp(.5+d.x/WIDTH,.12,.88),birth);
-            let w = (.12+.88*f)*(1.-smoothstep(1.5,2.,a))*exp(-dot(d/scale,d/scale));
-            mass += w*(.55/(scale.x*scale.y))*exp(-a*vec3f(.85,1.75,2.19));
-        }
-        let ripple = smoothstep(.58,1.,sin(phase))*exp(-.93*r)*smoothstep(.42,.86,r);
-        foam = 1.-exp(-mass*(.56+.84*boil)-collar*vec3f(4.6,3.2,2.8)-ripple*(.67+boil)*vec3f(1.,.62,.26));
+        let collar = exp(-.57*dot(q,q))*(.44+1.12*boil);
+        h += .014*exp(-.68*r)*sin(10.*r-9.9*t+.43*warp)+.105*collar-.084*exp(-3.*dot(q,q));
+        // Decaying air transported down the channel. The resolved contact
+        // foam and short ring slopes are filtered per pixel in water_fs.
+        let raft = plunge_foam(RAV_PLUNGE,xz,t,STEP).x;
+        let tail = smoothstep(.08,.52,offset.y)*bell(offset.x/.71)*exp(-1.66*abs(offset.y));
+        foam = saturate(vec3f(.49*raft+tail*boil,.72*raft,.71*collar+.31*tail));
     }
     textureStore(WaveOut,vec2i(id.xy),vec4f(h,foam));
 }
 
-struct FlowV { @builtin(position) clip: vec4f, @location(0) p: vec3f, @location(1) tau: f32 }
-@vertex fn water_vs(@builtin(vertex_index) i: u32) -> FlowV {
+struct FlowV { @builtin(position) clip:vec4f, @location(0) p:vec3f }
+@vertex fn water_vs(@builtin(vertex_index) i:u32) -> FlowV {
     let q = i/6u;
-    let ij = 2*(vec2i(i32(q%127u),i32(q/127u))+vec2i(quad_uv(i)));
+    // ri_level uses exactly these even texels and this 00-11 diagonal.
+    let ij = 2*(vec2i(vec2u(q%160u,q/160u))+vec2i(quad_uv(i)));
     let xz = ORIGIN+STEP*vec2f(ij);
     let p = vec3f(xz.x,textureLoad(Wave,ij,0).x,xz.y);
-    return FlowV(rav_project(rav_camera(),p),p,0.);
-}
-
-fn veil(p:vec3f,tau:f32) -> vec4f {
-    let birth=rav_time()-tau;
-    let u=.5+(p.x-LIP.x)/WIDTH-.033*tau*sin(5.*birth);
-    let q=discharge(u,birth);
-    let filament=cw_value_noise2(vec2f(48.*u,7.*birth));
-    let white=saturate(.16+.39*tau+.38*filament+.19*q);
-    let optical=(.38+.62*q)*(2.1+6.8*filament)/sqrt(2.*length(fall_vel()-UP*CW_G*tau));
-    let light=SKY*(.50+.34*white)+SOLAR*mix(.68,1.,rav_vis(p,UP))*(.05+.085*white);
-    // Advect the fringe with the parcels. Even the widest filaments fade inside the mesh.
-    let fray=.12*(cw_value_noise2(vec2f(8.*u,23.*birth))-.5)+.08*(filament-.5);
-    let edge=1.-smoothstep(-.11,.11,abs(u-.5)-fall_radius(tau)-fray);
-    let alpha=edge*smoothstep(.018,.16+.09*(1.-q),tau)*(1.-exp(-optical));
-    return vec4f(mix(vec3f(.24,.51,.46),vec3f(1),white)*light,alpha);
-}
-
-fn reflected(c: SrCam, p: vec3f, dir: vec3f, g: CgLight) -> vec3f {
-    let res = vec2f(frame.size.xy);
-    let hit = sr_fall_reflect_hit(p,dir,LIP,SPRAY_WIDTH,fall_vel(),LIP.y);
-    let opening = cg_sky(g,dir);
-    let crown = mix(vec3f(.012,.036,.016),vec3f(.100,.144,.030),saturate(.29+.6*dir.x+opening));
-    var rgb = crown+.26*g.bounce+SKY*(opening*smoothstep(.06,.87,dir.y));
-    var reach = 24.;
-    if hit.w>0. {
-        let q=p+dir*hit.z; let uv=sr_project(c,q).xy;
-        let sheet=veil(q,hit.y); var w=sheet.a*smoothstep(0.,.19,q.y);
-        if all(uv>=vec2f(0)) && all(uv<vec2f(1)) {
-            let z=textureLoad(Opaque,vec2i(uv*res),0).a;
-            if z>0. { w*=smoothstep(-.22,.07,z-distance(c.eye,q)); }
-        }
-        rgb=mix(rgb,sheet.rgb,.78*w);
-        reach=mix(reach,hit.z,smoothstep(.02,.42,w));
-    }
-    let ssr=sr_ssr_hit(Opaque,c,res,p,dir,reach,p.y);
-    let trust=smoothstep(-.01,.09,dir.y);
-    // Opaque predates the mist pass. Sample its sun aperture along the reflected path.
-    rgb+=.061*HAZE_SCALE*scatter(shaft(p+dir*clamp((p.z+15.)/max(.01,-dir.z),0.,reach)));
-    return mix(rgb,ssr.rgb,.83*ssr.a*trust);
+    return FlowV(rav_project(rav_camera(),p),p);
 }
 
 // Solve |air*(-V) + s*Tflat| = stored physical range. Only the ripple residual
 // changes the sample coordinate, since solid_vs already lifts the flat-interface bed.
-fn transmitted(c: SrCam, p: vec3f, v: vec3f, n: vec3f, raw: vec4f, depth: f32) -> vec3f {
+fn transmitted(c: SrCam, p: vec3f, v: vec3f, n: vec3f, raw: vec4f, depth: f32, sun:vec3f, g:CgLight) -> vec3f {
     let flat = refract(-v,UP,CW_ETA_AIR_TO_WATER);
     let bent = refract(-v,n,CW_ETA_AIR_TO_WATER);
     let radius = max(distance(c.eye,p),raw.a);
@@ -127,84 +104,106 @@ fn transmitted(c: SrCam, p: vec3f, v: vec3f, n: vec3f, raw: vec4f, depth: f32) -
     let xz = c.eye.xz-air*v.xz+path*bent.xz;
     let y = sr_apparent_lift_y(c.eye.y,path*bent.y,distance(c.eye.xz,xz));
     let uv = sr_project(c,vec3f(xz.x,y,xz.y)).xy;
-    var bed = raw.rgb;
+    var bed = select(vec3f(.063,.075,.047),raw.rgb,raw.a>0.);
     if all(uv>=vec2f(0)) && all(uv<vec2f(1)) {
         let tap = textureLoad(Opaque,vec2i(uv*vec2f(frame.size.xy)),0);
         if tap.a>distance(c.eye,p) && abs(tap.a-radius)<.05+.3*path { bed = tap.rgb; }
     }
-    let trans = exp(-path*cw_absorption(mix(.14,.90,smoothstep(.08,.93,depth))));
-    return mix(vec3f(.013,.044,.021),bed,trans);
+    let column = water_column(0.,bent.y,0.,path,POOL_EXTINCTION,vec3f(.674,.352,.71));
+    let fines = beach(p.xz)*(1.-smoothstep(.12,.83,depth));
+    let sediment = mix(vec3f(.022,.121,.079),vec3f(.195,.137,.049),fines);
+    let down = .28+.66*cg_sky(g,UP)+.14*sun;
+    // Radiance / n² is continuous across the interface on the return path.
+    return (bed*column.transmission+sediment*down*column.scatter)/1.777;
 }
 
-@fragment fn water_fs(i: FlowV) -> @location(0) vec4f {
+@fragment fn water_fs(i:FlowV) -> @location(0) vec4f {
     let p = i.p;
     let c = rav_camera();
     let dist = distance(c.eye,p);
-    let raw = textureLoad(Opaque,vec2i(i.clip.xy),0);
-    if raw.a>0. && raw.a<=dist { discard; }
+    let v = unit(c.eye-p);
     let bank = bed_at(p.xz);
     let depth = p.y-bank.x;
-    if depth<=0. { discard; }
     let f = ri_eval_field(Wave,p.xz,ORIGIN,STEP,0.,0.);
-    let v = unit(c.eye-p);
     let pixel = 2.*dist*c.tan_half_fov/(f32(frame.size.y)*max(.12,v.y));
     let slope = f.grad-bank.yz;
-    let d = max(.001,length(slope));
-    let rim = ri_meniscus_slope(depth/d,pixel)*slope/d;
-    let grad = f.grad/(1.+34.*pixel*pixel)+rim;
+    let d = max(.05,length(slope));
+    let rim = ri_meniscus_slope(depth/d,pixel)*smoothstep(0.,.015,depth)*slope/d;
+    let pf = plunge_foam(RAV_PLUNGE,p.xz,rav_time(),pixel);
+    let grad = f.grad/(1.+34.*pixel*pixel)+rim+pf.yz;
     let normal = unit(vec3f(-grad.x,1,-grad.y));
     let n = unit(normal+v*max(0.,-dot(normal,v)));
+    let r = reflect(-v,n);
+    // Derivatives must be taken by every lane, even on a partial shore quad.
+    let dr = mat2x3f(dpdx(r),dpdy(r));
+    let dp = mat2x3f(dpdx(p),dpdy(p));
+    let raw = textureLoad(Opaque,vec2i(i.clip.xy),0);
+    if (raw.a>0. && raw.a<=dist) || depth<=0. { discard; }
+
     let g = cg_sample(Bounce,Opening,Linear,p,UP);
-    let reflection = reflected(c,p,reflect(-v,n),g);
     let sun = SOLAR*rav_vis(p,UP);
     let ambient = gorge_light(g,UP);
-    let water = transmitted(c,p,v,n,raw,depth);
+    let water = transmitted(c,p,v,n,raw,depth,sun,g);
     let bubbly = vec3f(.35,.49,.43)*(ambient+.21*sun);
-    var rgb = mix(mix(water,bubbly,f.air),reflection,sr_fresnel_water(max(0.,dot(v,n))));
-    let half_dir = unit(v+SUN);
-    let nh = saturate(dot(n,half_dir));
-    let a2 = .0016+.01*f.air;
-    let den = 1.-nh*nh*(1.-a2);
-    rgb += sun*sr_fresnel_water(saturate(dot(v,half_dir)))*a2/(4.*CW_PI*max(.08,dot(v,n))*den*den);
-    if f.cover>.04 {
+    let body = mix(water,bubbly,f.air);
+
+    let m = rav_mirror();
+    let hit = pm_trace(m,Mirror,MirrorZ,p,r,dr,dp,5u);
+    // A masked footprint sees the shaded crown. Never paste a separate
+    // analytic waterfall over an occluding boulder or an off-screen ray.
+    let beyond = vec3f(.028,.050,.021)+.24*g.bounce+SKY*cg_sky(g,r)*smoothstep(.06,.87,r.y);
+    // A rejected ray can retain a positive path. Fade the entire air leg
+    // with the hit, so neither mist nor attenuation leaks onto the canopy.
+    var leg = vec3f(0.,0.,1.);
+    if hit.confidence>0. { leg=moist_air(p,r,0.,min(hit.path,28.),10u); }
+    let air = mix(beyond,scatter(leg.xy),hit.confidence);
+    let fresnel = sr_fresnel_water(saturate(dot(v,n)));
+    // Only the reflected leg sees mist here. finish_fs handles the shared eye ray.
+    var rgb = pm_two_leg_composite(body,hit.rgb,air,leg.z*hit.confidence,fresnel,vec3f(0),1.);
+    rgb += sun*hp_ggx(n,v,SUN,unit(v+SUN),.17+.14*f.air,.02037);
+    let white = max(pf.x,f.cover);
+    if white>.01 {
         let cell = cw_foam_cells(5.*(p.xz-vec2f(0,1.08)*rav_time()));
-        let cover = mix(f.young,f.cover,saturate(1.5-2.8*(cell.y-cell.x)));
-        let foam = cw_foam_shade(cover,f.young,.52*sun,ambient+.49*f.air*SKY,SUN,n);
-        let boil = bell(length((p.xz-plunge().xz)/vec2f(.82,.62)))*(.67+.33*cover);
-        rgb = mix(rgb,foam.rgb+.39*boil*SKY,max(foam.a,.95*boil));
+        let young = max(f.young,.81*pf.x);
+        let cover = mix(young,white,saturate(1.5-2.8*(cell.y-cell.x)));
+        let foam = cw_foam_shade(cover,young,.52*sun,ambient+.49*f.air*SKY,SUN,n);
+        rgb = mix(rgb,foam.rgb+.24*pf.x*SKY,max(foam.a,.93*pf.x));
     }
     return vec4f(rgb,1.);
-}
-
-@vertex fn fall_vs(@builtin(vertex_index) i: u32) -> FlowV {
-    let q=i/6u;
-    let uv=(vec2f(vec2u(q%32u,q/32u))+quad_uv(i))/vec2f(32,64);
-    let tau=uv.y*ri_fall_tau(LIP.y+.18,.21);
-    let x=LIP.x+SPRAY_WIDTH*(uv.x-.5); let y=brink(x);
-    let fold=cw_value_noise2(vec2f(9.*uv.x,4.*(rav_time()-tau)))-.5;
-    // Bury the launch row in the same sampled ledge that occludes the falling sheet.
-    let rim=support(3u,vec2f((x+6.)/12.,(y+3.)/rear_height(x))).p.z;
-    let lip=vec3f(x,y,min(rim-.039,LIP.z-.032));
-    let p=ri_fall_pos(lip,fall_vel()+vec3f(0,0,.17*fold),tau);
-    return FlowV(rav_project(rav_camera(),p),p,tau);
-}
-@fragment fn fall_fs(i:FlowV) -> @location(0) vec4f {
-    let z=textureLoad(Opaque,vec2i(i.clip.xy),0).a;
-    if z>0. && z<=distance(rav_camera().eye,i.p) { discard; }
-    let h=i.p.y-ri_level(Wave,i.p.xz,ORIGIN,STEP,0.);
-    if h < -.004 { discard; }
-    var col=veil(i.p,i.tau);
-    col.a*=smoothstep(-.004,.067,h);
-    if col.a<.02 { discard; }
-    return col;
 }
 
 @vertex fn screen_vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
     return vec4f(2.*vec2f(f32((i<<1u)&2u),f32(i&2u))-1.,0,1);
 }
+
+// Jagged crowns sit on two softer ridges behind the rear lip. Their angular
+// positions remain fixed when the camera pans or the mirror reverses Y.
+fn treeline(x:f32) -> f32 {
+    let t = 87.*x;
+    let h = rnd(bitcast<u32>(i32(floor(t)))+713u);
+    return (.009+.026*h)*(1.-smoothstep(.06,.54,abs(fract(t)-.5)));
+}
+
+fn sky_eval(dir:vec3f) -> vec3f {
+    let sun_c = saturate(dot(dir,SUN));
+    let base = mix(vec3f(.34,.41,.39),vec3f(.26,.37,.48),smoothstep(.08,.68,dir.y));
+    let sky = base+vec3f(.28,.26,.19)*pow(sun_c,6.)+vec3f(.22,.19,.14)*pow(sun_c,24.);
+    let x = atan2(dir.x,-dir.z);
+    let ridge = .18+.055*sin(3.4*x+.8)+.028*cos(7.8*x-1.2);
+    let far = .38+.041*sin(10.3*x+.64)+.032*cos(17.*x)+.64*treeline(.73*x);
+    let near = ridge+.037*sin(16.4*x-1.1)+treeline(x);
+    let mist = vec3f(.263,.335,.321)+.024*sin(23.*x+1.5);
+    let canopy = vec3f(.15,.20,.18)+vec3f(.10,.13,.11)*smoothstep(.0,.25,dir.y);
+    let skyline = mix(mist,sky,smoothstep(far-.019,far+.025,dir.y));
+    return min(vec3f(.65),mix(canopy,skyline,smoothstep(near-.005,near+.012,dir.y)));
+}
 @fragment fn sky_fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-    let dir = rav_ray(rav_camera(),pos.xy/vec2f(frame.size.xy));
-    return vec4f(mix(vec3f(.81,.88,.86),SKY,saturate(dir.y))+SOLAR*.20*pow(saturate(dot(dir,SUN)),24.),0);
+    return vec4f(sky_eval(rav_ray(rav_camera(),pos.xy/vec2f(frame.size.xy))),0.);
+}
+
+@fragment fn mirror_sky_fs(@builtin(position) pos:vec4f) -> @location(0) vec4f {
+    let uv = pos.xy/vec2f((frame.size.xy+1u)/2u);
+    return vec4f(sky_eval(pm_ray_guarded(rav_mirror(),uv)),0.);
 }
 
 struct ResolveTap { rgb: vec3f, dist: f32, medium: f32 }
@@ -221,25 +220,33 @@ fn resolve_tap(px: vec2i, c: SrCam, cosine: f32) -> ResolveTap {
 
 fn air_end(dist:f32) -> f32 { return select(28.,min(28.,dist),dist>0.); }
 @fragment fn mist_fs(@builtin(position) pos:vec4f) -> @location(0) vec4f {
-    let c=rav_camera();
-    let scale=vec2f(textureDimensions(Opaque))/vec2f(640,360);
-    let dir=rav_ray(c,pos.xy/vec2f(640,360));
-    let end=air_end(resolve_tap(vec2i(pos.xy*scale),c,dot(dir,c.fwd)).dist);
-    if end<=4.5 { return vec4f(0,0,1,end); }
-    let dt=(end-4.5)/24.; let t=rav_time();
-    var tr=1.; var fog=vec2f(0);
-    for(var j=0;j<24;j++) {
-        let p=c.eye+dir*(4.5+(f32(j)+.5)*dt); let d=p-plunge();
-        let drift=vec2f(.14*sin(4.*d.y-1.7*t),.23+.13*cos(2.*t-3.*d.y));
-        let cloud=.58*exp(-1.47*dot(d.xz-drift,d.xz-drift)-2.23*d.y*d.y);
-        let haze=.0038+.043*exp(-.074*dot(d.xz,d.xz)-.27*max(0.,d.y));
-        let sigma=HAZE_SCALE*haze+cloud;
-        let weight=1.-exp(-dt*sigma);
-        fog+=tr*weight*(shaft(p)+vec2f(.066+.50*cloud/sigma,0.));
-        tr*=1.-weight;
-    }
-    // Store cool scatter and its upper-core correction separately from transmittance and range.
-    return vec4f(fog,tr,end);
+    let c = rav_camera();
+    let uv = pos.xy/vec2f((frame.size.xy+1u)/2u);
+    let dir = rav_ray(c,uv);
+    let end = air_end(resolve_tap(vec2i(uv*vec2f(frame.size.xy)),c,dot(dir,c.fwd)).dist);
+    return vec4f(moist_air(c.eye,dir,4.5,end,20u),end);
+}
+
+// AgX inset, log fit and outset from stdlib/post/optics.loft. The sRGB
+// swapchain performs the transfer itself, so the returned values are linear.
+fn agx_punchy_linear(hdr_in: vec3f, punch: f32, sat: f32) -> vec3f {
+    let inset = mat3x3f(
+        vec3f(0.842479062253094, 0.0423282422610123, 0.0423756549057051),
+        vec3f(0.0784335999999992, 0.878468636469772, 0.0784336),
+        vec3f(0.0792237451477643, 0.0791661274605434, 0.879142973793104));
+    let outset = mat3x3f(
+        vec3f(1.19687900512017, -0.0528968517574562, -0.0529716355144438),
+        vec3f(-0.0980208811401368, 1.15190312990417, -0.0980434501171241),
+        vec3f(-0.0990297440797205, -0.0989611768448433, 1.15107367264116));
+    let x = clamp((log2(max(inset * max(hdr_in, vec3f(1e-6)), vec3f(1e-6))) + 12.47393) / 16.5, vec3f(0.0), vec3f(1.0));
+    let x2 = x * x;
+    let x4 = x2 * x2;
+    let y = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
+    let base = clamp(outset * y, vec3f(0.0), vec3f(1.0));
+    let punched = pow(max(base, vec3f(1e-6)), vec3f(max(punch, 0.1)));
+    let lum = dot(punched, vec3f(0.2126, 0.7152, 0.0722));
+    let vivid = clamp(vec3f(lum) + sat * (punched - vec3f(lum)), vec3f(0.0), vec3f(1.0));
+    return pow(max(vivid, vec3f(1e-6)), vec3f(2.2));
 }
 
 @fragment fn finish_fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
@@ -273,9 +280,9 @@ fn air_end(dist:f32) -> f32 { return select(28.,min(28.,dist),dist>0.); }
             let weight=wx[j%3]*wy[j/3]*(1.-smoothstep(.022,.11,abs(a.w-end)/end));
             sum+=weight*vec4f(a.xyz,1);
         }
-        rgb=(rgb*sum.z+scatter(sum.xy))/sum.w;
+        let air = scatter(sum.xy)/sum.w;
+        rgb = rgb*(sum.z/sum.w)+select(1.,.45,h.dist==0.)*air;
     }
-    let x = max(vec3f(0),1.08*rgb);
-    let mapped = (x*(2.51*x+.03))/(x*(2.43*x+.59)+.14);
-    return vec4f(saturate(mapped),1.);
+    if h.dist==0. { rgb=min(rgb,vec3f(.65)); }
+    return vec4f(agx_punchy_linear(rgb*exp2(.40),1.20,1.16),1.);
 }

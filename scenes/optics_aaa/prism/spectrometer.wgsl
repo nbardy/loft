@@ -1,9 +1,9 @@
 // Dimensions in mm, extinction in inverse metres.
 //@import "../../../stdlib/materials/glass.wgsl" as glass
 //@import "../../../stdlib/render/caustic_splat.wgsl" as cs
-override MONO: u32 = 0u; // 1 locks n at the d line, 2 closes the slit
-override SPP: u32 = 96u;
-override MODE: u32 = 0u;
+const MONO: u32 = 0u; // 1 locks n at the d line, 2 closes the slit
+const SPP: u32 = 96u;
+const MODE: u32 = 0u;
 @group(3) @binding(0) var Film: texture_storage_2d<rgba16float,write>;
 @group(3) @binding(1) var Negative: texture_2d<f32>;
 @group(3) @binding(2) var Spectrum: texture_storage_2d<rgba16float,write>;
@@ -34,13 +34,16 @@ fn spd(nm:f32) -> f32 {
     return pow(x/4.965114,5.)*142.3249/(exp(x)-1.);
 }
 @compute @workgroup_size(64)
-fn photons(@builtin(global_invocation_id) id:vec3u) {
-    if MONO==2u {return;}
+fn photons(@builtin(global_invocation_id) id:vec3u) { emit_photons(id, MONO); }
+@compute @workgroup_size(64)
+fn photons_blue(@builtin(global_invocation_id) id:vec3u) { emit_photons(id, 450u); }
+fn emit_photons(id:vec3u, mono:u32) {
+    if mono==2u {return;}
     // Subdivide the 256 bands across aperture strata. Single bin centres
     // would resolve as parallel lines at the highly dispersed violet end.
     let sub=(f32(((id.x>>8u)*4051u)&8191u)+.5)/8192.-.5;
-    let l=select(cs::wavelength(id.x)+sub*(400./256.),f32(MONO),MONO>2u);
-    let n=select(ior(l),1.7847,MONO==1u);
+    let l=select(cs::wavelength(id.x)+sub*(400./256.),f32(mono),mono>2u);
+    let n=select(ior(l),1.7847,mono==1u);
     // 32 x 256 strata per band. Zero angular divergence. The slit lies
     // perpendicular to +X; its surface footprint is twice the height.
     let row=id.x>>8u;

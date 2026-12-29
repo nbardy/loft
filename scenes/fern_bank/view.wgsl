@@ -1,4 +1,3 @@
-@group(1) @binding(5) var<storage,read> Sample:array<vec4f>;
 @group(3) @binding(0) var SunDepth:texture_depth_2d;
 
 fn eye_direction()->vec3f {return compass(Controls[2].yz);}
@@ -19,7 +18,7 @@ fn basis()->mat3x3f {
 // Area and azimuth increments minimise straight-edge coverage error
 // for 5 through 513 samples. See docs/ravine/loft-light.md.
 fn pupil()->vec2f {
-    let i=Sample[0].z-1.;
+    let i=Controls[9].z-1.;
     if i<.5 || Controls[7].y<=0. {return vec2f(0);}
     let k=u32(i-1.);
     let j=f32(k/4u);
@@ -33,7 +32,7 @@ fn pupil()->vec2f {
 fn focused_origin()->vec3f {return eye()+basis()*vec3f(pupil(),0);}
 fn focus_m()->f32 {return Controls[2].x*Controls[2].w/36.;}
 fn local_ray(pixel:vec2f)->vec3f {
-    let q=(pixel+Sample[0].xy)/vec2f(frame.size.xy);
+    let q=(pixel+Controls[9].xy)/vec2f(frame.size.xy);
     let slope=(q*vec2f(2,-2)+vec2f(-1,1))*extent()-pupil()/focus_m();
     return vec3f(slope,1);
 }
@@ -44,7 +43,7 @@ fn camera_clip(p:vec3f,shift:vec2f)->vec4f {
     return vec4f(q,v.z*1.0001-.006,v.z);
 }
 fn sample_clip(p:vec3f)->vec4f {
-    let clip=camera_clip(p,Sample[0].xy);
+    let clip=camera_clip(p,Controls[9].xy);
     let delta=pupil()*(1.-clip.w/focus_m());
     return vec4f(clip.xy-delta/extent(),clip.zw);
 }
@@ -124,48 +123,154 @@ fn beam_transmission(q:vec3f)->vec3f {
     return leaf_flux(ij,q.z,z);
 }
 fn sun_path(p:vec3f,n:vec3f,pixel:f32,quality:u32)->vec4f {
-    let cosine=abs(dot(n,sunlight()));
-    let step_m=solar_span()/f32(textureDimensions(SunDepth).x);
+    let d=sunlight();
+    let nd=dot(n,d);
+    let cosine=abs(nd);
+    let dims=vec2f(textureDimensions(SunDepth));
+    let step_m=solar_span()/dims.x;
     let offset=clamp(pixel,step_m,step_m*2.);
-    let front=n*select(-1.,1.,dot(n,sunlight())>=0.);
-    let q=on_shadow_map(p+front*(.47+1.08*(1.-cosine))*offset+sunlight()*(.72*step_m));
+    let front=n*select(-1.,1.,nd>=0.);
+    let q=on_shadow_map(p+front*(.47+1.08*(1.-cosine))*offset+d*(.72*step_m));
     if any(abs(q.xy-.5)>=vec2f(.499)){return vec4f(0.,0.,0.,1.);}
     if quality==1u {return vec4f(0.,0.,0.,depth_test(q));}
-    let dims=vec2f(textureDimensions(SunDepth));
-    let d=sunlight();
+    let dims_i=vec2i(dims)-1;
+    let qxy_dims=q.xy*dims;
     let x=normalize(cross(UP,d));
     let tangent=vec2f(dot(front,x),-dot(front,cross(d,x)))/max(.26,cosine);
+    let z_step=step_m/solar_range();
     // A centre-only estimate makes the penumbra suddenly disappear
     // just outside a blocker. Estimate blocker height on both sides.
     var radius=1.12;
+    let inv_q=1./f32(quality);
     if quality>4u {
         var depth_sum=0.;
         var count=.48;
+        var unblocked_cnt=0u;
+        var blocked_cnt=0u;
+        var bdir=vec2f(1.,0.);
         for(var k=0u;k<8u;k++) {
-            let b=polar(f32(k)*2.39996323)*sqrt(f32(k))*2.62;
-            let z=q.z+dot(b,tangent)*step_m/solar_range();
-            let xy=clamp(vec2i(q.xy*dims+b),vec2i(0),vec2i(dims)-1);
+            let b=bdir*(sqrt(f32(k))*2.62);
+            bdir=ga_next(bdir);
+            let z=q.z+dot(b,tangent)*z_step;
+            let xy=clamp(vec2i(qxy_dims+b),vec2i(0),dims_i);
             let distance_m=solar_range()*(z-textureLoad(SunDepth,xy,0));
+            unblocked_cnt+=u32(distance_m<=0.);
+            blocked_cnt+=u32(distance_m>0.);
             let blocked=smoothstep(.01,.07,distance_m);
             depth_sum+=blocked*max(0.,distance_m);
             count+=blocked;
         }
         let disk=.00465*depth_sum/count;
         radius=clamp(sqrt(1.08+disk*disk/(step_m*step_m)),1.06,9.2);
+        // Evaluate the 4 outer-rim spiral taps first; early-out when all 4
+        // agree with the 8 blocker taps, otherwise reuse them in the PCF sum.
+        let edge_start=quality-4u;
+        var value=vec4f(0.);
+        for(var j=edge_start;j<quality;j++) {
+            let b=polar(f32(j)*2.39996323)*(sqrt((f32(j)+.5)*inv_q)*radius);
+            let z=q.z+dot(b,tangent)*z_step;
+            let ij=clamp(vec2i(qxy_dims+b),vec2i(0),dims_i);
+            let first=textureLoad(SunDepth,ij,0);
+            value+=vec4f(leaf_flux(ij,z,first),step(z,first));
+        }
+        if value.w==4. && unblocked_cnt==8u {return vec4f(0.,0.,0.,1.);}
+        if value.w==0. && blocked_cnt==8u && all(value.rgb==vec3f(0.)) {
+            let has_leaf=wilderness() && Controls[8].x>0.;
+            if !has_leaf || q.z>textureLoad(SecondZ,clamp(vec2i(qxy_dims),vec2i(0),dims_i),0) {
+                return vec4f(0.);
+            }
+        }
+        var dir=vec2f(1.,0.);
+        for(var j=0u;j<edge_start;j++) {
+            let b=dir*(sqrt((f32(j)+.5)*inv_q)*radius);
+            dir=ga_next(dir);
+            let z=q.z+dot(b,tangent)*z_step;
+            let ij=clamp(vec2i(qxy_dims+b),vec2i(0),dims_i);
+            let first=textureLoad(SunDepth,ij,0);
+            value+=vec4f(leaf_flux(ij,z,first),step(z,first));
+        }
+        return value*inv_q;
     }
     var value=vec4f(0.);
+    var dir=vec2f(1.,0.);
     for(var j=0u;j<quality;j++) {
-        let b=polar(f32(j)*2.39996323)*sqrt((f32(j)+.5)/f32(quality))*radius;
-        let uv=q.xy+b/dims;
-        let z=q.z+dot(b,tangent)*step_m/solar_range();
-        let ij=clamp(vec2i(uv*dims),vec2i(0),vec2i(dims)-1);
+        let b=dir*(sqrt((f32(j)+.5)*inv_q)*radius);
+        dir=ga_next(dir);
+        let z=q.z+dot(b,tangent)*z_step;
+        let ij=clamp(vec2i(qxy_dims+b),vec2i(0),dims_i);
         let first=textureLoad(SunDepth,ij,0);
         value+=vec4f(leaf_flux(ij,z,first),step(z,first));
     }
-    return value/f32(quality);
+    return value*inv_q;
 }
 fn sun_visibility(p:vec3f,n:vec3f,pixel:f32,quality:u32)->f32 {
-    return sun_path(p,n,pixel,quality).w;
+    let d=sunlight();
+    let nd=dot(n,d);
+    let cosine=abs(nd);
+    let dims=vec2f(textureDimensions(SunDepth));
+    let step_m=solar_span()/dims.x;
+    let offset=clamp(pixel,step_m,step_m*2.);
+    let front=n*select(-1.,1.,nd>=0.);
+    let q=on_shadow_map(p+front*(.47+1.08*(1.-cosine))*offset+d*(.72*step_m));
+    if any(abs(q.xy-.5)>=vec2f(.499)){return 1.;}
+    if quality==1u {return depth_test(q);}
+    let dims_i=vec2i(dims)-1;
+    let qxy_dims=q.xy*dims;
+    let x=normalize(cross(UP,d));
+    let tangent=vec2f(dot(front,x),-dot(front,cross(d,x)))/max(.26,cosine);
+    let z_step=step_m/solar_range();
+    var radius=1.12;
+    let inv_q=1./f32(quality);
+    if quality>4u {
+        var depth_sum=0.;
+        var count=.48;
+        var unblocked_cnt=0u;
+        var blocked_cnt=0u;
+        var bdir=vec2f(1.,0.);
+        for(var k=0u;k<8u;k++) {
+            let b=bdir*(sqrt(f32(k))*2.62);
+            bdir=ga_next(bdir);
+            let z=q.z+dot(b,tangent)*z_step;
+            let xy=clamp(vec2i(qxy_dims+b),vec2i(0),dims_i);
+            let distance_m=solar_range()*(z-textureLoad(SunDepth,xy,0));
+            unblocked_cnt+=u32(distance_m<=0.);
+            blocked_cnt+=u32(distance_m>0.);
+            let blocked=smoothstep(.01,.07,distance_m);
+            depth_sum+=blocked*max(0.,distance_m);
+            count+=blocked;
+        }
+        let disk=.00465*depth_sum/count;
+        radius=clamp(sqrt(1.08+disk*disk/(step_m*step_m)),1.06,9.2);
+        let edge_start=quality-4u;
+        var vis=0.;
+        for(var j=edge_start;j<quality;j++) {
+            let b=polar(f32(j)*2.39996323)*(sqrt((f32(j)+.5)*inv_q)*radius);
+            let z=q.z+dot(b,tangent)*z_step;
+            let ij=clamp(vec2i(qxy_dims+b),vec2i(0),dims_i);
+            vis+=step(z,textureLoad(SunDepth,ij,0));
+        }
+        if vis==4. && unblocked_cnt==8u {return 1.;}
+        if vis==0. && blocked_cnt==8u {return 0.;}
+        var dir=vec2f(1.,0.);
+        for(var j=0u;j<edge_start;j++) {
+            let b=dir*(sqrt((f32(j)+.5)*inv_q)*radius);
+            dir=ga_next(dir);
+            let z=q.z+dot(b,tangent)*z_step;
+            let ij=clamp(vec2i(qxy_dims+b),vec2i(0),dims_i);
+            vis+=step(z,textureLoad(SunDepth,ij,0));
+        }
+        return vis*inv_q;
+    }
+    var vis=0.;
+    var dir=vec2f(1.,0.);
+    for(var j=0u;j<quality;j++) {
+        let b=dir*(sqrt((f32(j)+.5)*inv_q)*radius);
+        dir=ga_next(dir);
+        let z=q.z+dot(b,tangent)*z_step;
+        let ij=clamp(vec2i(qxy_dims+b),vec2i(0),dims_i);
+        vis+=step(z,textureLoad(SunDepth,ij,0));
+    }
+    return vis*inv_q;
 }
 fn key_rgb()->vec3f {
     if wilderness() {return Controls[4].z*vec3f(3.268,2.909,2.374);}

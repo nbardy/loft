@@ -1,0 +1,972 @@
+{
+  "ok": false,
+  "repo_root": "/Users/nicholasbardy/git/loft",
+  "loft_bin": "/Users/nicholasbardy/git/loft/target/lab/loft",
+  "max_storage_limit": 6,
+  "red_line_crates": {
+    "ok": false,
+    "changed_files": [
+      "crates/loft-passes/src/cache.rs",
+      "crates/loft-passes/src/lib.rs"
+    ],
+    "changed_count": 2,
+    "untracked_files": [],
+    "errors": [
+      "crates/ modified vs HEAD (2 file(s)): crates/loft-passes/src/cache.rs, crates/loft-passes/src/lib.rs"
+    ]
+  },
+  "scenes": [
+    {
+      "scene": "ravine_loft",
+      "loft_path": "scenes/ravine_loft/ravine_loft.loft",
+      "ok": true,
+      "failures": [],
+      "wgsl_check": {
+        "ok": true,
+        "checked": 3,
+        "failed": 0,
+        "entries": [
+          "stdlib/materials/habitat_bake.wgsl",
+          "stdlib/lighting/canopy_bake.wgsl",
+          "scenes/ravine_loft/ravine_loft.wgsl"
+        ],
+        "failed_files": [],
+        "rc": 0
+      },
+      "loft_check": {
+        "ok": true,
+        "rc": 0,
+        "cli_ok": true,
+        "exit_code": 0,
+        "elapsed_ms": 316.45,
+        "modules": 18,
+        "passes": 18,
+        "det_passes": 18,
+        "det_pct": 100.0,
+        "non_det_passes": [],
+        "max_workgroup_shmem_bytes": 0,
+        "max_storage_per_stage": 2,
+        "over_storage_passes": [],
+        "vram_tables_mib": 2.48,
+        "max_binding_mib": 2.25,
+        "diagnostics_count": 0
+      },
+      "loc": {
+        "file_count": 20,
+        "raw_loc": 5116,
+        "nonblank_loc": 4728,
+        "unique_raw_lines": 4086,
+        "unique_nonblank_lines": 4063,
+        "by_bucket": {
+          "scenes": {
+            "files": 7,
+            "raw_loc": 1380,
+            "nonblank_loc": 1344
+          },
+          "stdlib": {
+            "files": 13,
+            "raw_loc": 3736,
+            "nonblank_loc": 3384
+          }
+        },
+        "files": [
+          {
+            "path": "scenes/ravine_loft/ravine_botany.wgsl",
+            "raw_loc": 207,
+            "nonblank_loc": 204
+          },
+          {
+            "path": "scenes/ravine_loft/ravine_common.wgsl",
+            "raw_loc": 109,
+            "nonblank_loc": 105
+          },
+          {
+            "path": "scenes/ravine_loft/ravine_gorge.wgsl",
+            "raw_loc": 412,
+            "nonblank_loc": 405
+          },
+          {
+            "path": "scenes/ravine_loft/ravine_loft.loft",
+            "raw_loc": 84,
+            "nonblank_loc": 81
+          },
+          {
+            "path": "scenes/ravine_loft/ravine_loft.wgsl",
+            "raw_loc": 35,
+            "nonblank_loc": 33
+          },
+          {
+            "path": "scenes/ravine_loft/ravine_water_and_post.wgsl",
+            "raw_loc": 281,
+            "nonblank_loc": 270
+          },
+          {
+            "path": "scenes/ravine_loft/understory.wgsl",
+            "raw_loc": 252,
+            "nonblank_loc": 246
+          },
+          {
+            "path": "stdlib/botany/gorge_flora.wgsl",
+            "raw_loc": 693,
+            "nonblank_loc": 637
+          },
+          {
+            "path": "stdlib/botany/rooted_sprays.wgsl",
+            "raw_loc": 316,
+            "nonblank_loc": 308
+          },
+          {
+            "path": "stdlib/core/frame_uniform.wgsl",
+            "raw_loc": 25,
+            "nonblank_loc": 21
+          },
+          {
+            "path": "stdlib/lighting/canopy_bake.wgsl",
+            "raw_loc": 138,
+            "nonblank_loc": 129
+          },
+          {
+            "path": "stdlib/lighting/canopy_grid.wgsl",
+            "raw_loc": 82,
+            "nonblank_loc": 72
+          },
+          {
+            "path": "stdlib/lighting/ravine_canopy.wgsl",
+            "raw_loc": 458,
+            "nonblank_loc": 409
+          },
+          {
+            "path": "stdlib/materials/creek_waterfall.wgsl",
+            "raw_loc": 493,
+            "nonblank_loc": 434
+          },
+          {
+            "path": "stdlib/materials/habitat_bake.wgsl",
+            "raw_loc": 247,
+            "nonblank_loc": 227
+          },
+          {
+            "path": "stdlib/materials/habitat_pages.wgsl",
+            "raw_loc": 125,
+            "nonblank_loc": 113
+          },
+          {
+            "path": "stdlib/materials/river_interface.wgsl",
+            "raw_loc": 258,
+            "nonblank_loc": 248
+          },
+          {
+            "path": "stdlib/materials/wet_habitat.wgsl",
+            "raw_loc": 717,
+            "nonblank_loc": 609
+          },
+          {
+            "path": "stdlib/noise/value3.wgsl",
+            "raw_loc": 20,
+            "nonblank_loc": 20
+          },
+          {
+            "path": "stdlib/render/shore_resolve.wgsl",
+            "raw_loc": 164,
+            "nonblank_loc": 157
+          }
+        ],
+        "missing_refs": []
+      }
+    },
+    {
+      "scene": "north_shore_v7",
+      "loft_path": "scenes/north_shore_v7/north_shore_v7.loft",
+      "ok": true,
+      "failures": [],
+      "wgsl_check": {
+        "ok": true,
+        "checked": 3,
+        "failed": 0,
+        "entries": [
+          "stdlib/materials/habitat_bake.wgsl",
+          "stdlib/lighting/canopy_bake.wgsl",
+          "scenes/north_shore_v7/world_passes.wgsl"
+        ],
+        "failed_files": [],
+        "rc": 0
+      },
+      "loft_check": {
+        "ok": true,
+        "rc": 0,
+        "cli_ok": true,
+        "exit_code": 0,
+        "elapsed_ms": 306.66,
+        "modules": 18,
+        "passes": 18,
+        "det_passes": 18,
+        "det_pct": 100.0,
+        "non_det_passes": [],
+        "max_workgroup_shmem_bytes": 0,
+        "max_storage_per_stage": 2,
+        "over_storage_passes": [],
+        "vram_tables_mib": 4.35,
+        "max_binding_mib": 3.87,
+        "diagnostics_count": 0
+      },
+      "loc": {
+        "file_count": 18,
+        "raw_loc": 4920,
+        "nonblank_loc": 4585,
+        "unique_raw_lines": 3958,
+        "unique_nonblank_lines": 3939,
+        "by_bucket": {
+          "scenes": {
+            "files": 5,
+            "raw_loc": 1829,
+            "nonblank_loc": 1792
+          },
+          "stdlib": {
+            "files": 13,
+            "raw_loc": 3091,
+            "nonblank_loc": 2793
+          }
+        },
+        "files": [
+          {
+            "path": "scenes/north_shore_v7/north_shore_v7.loft",
+            "raw_loc": 85,
+            "nonblank_loc": 81
+          },
+          {
+            "path": "scenes/north_shore_v7/planting.wgsl",
+            "raw_loc": 527,
+            "nonblank_loc": 521
+          },
+          {
+            "path": "scenes/north_shore_v7/site_common.wgsl",
+            "raw_loc": 233,
+            "nonblank_loc": 227
+          },
+          {
+            "path": "scenes/north_shore_v7/water_and_finish.wgsl",
+            "raw_loc": 322,
+            "nonblank_loc": 311
+          },
+          {
+            "path": "scenes/north_shore_v7/world_passes.wgsl",
+            "raw_loc": 662,
+            "nonblank_loc": 652
+          },
+          {
+            "path": "stdlib/botany/rooted_sprays.wgsl",
+            "raw_loc": 316,
+            "nonblank_loc": 308
+          },
+          {
+            "path": "stdlib/botany/trunk_relief.wgsl",
+            "raw_loc": 48,
+            "nonblank_loc": 46
+          },
+          {
+            "path": "stdlib/core/frame_uniform.wgsl",
+            "raw_loc": 25,
+            "nonblank_loc": 21
+          },
+          {
+            "path": "stdlib/lighting/canopy_bake.wgsl",
+            "raw_loc": 138,
+            "nonblank_loc": 129
+          },
+          {
+            "path": "stdlib/lighting/canopy_grid.wgsl",
+            "raw_loc": 82,
+            "nonblank_loc": 72
+          },
+          {
+            "path": "stdlib/lighting/ravine_canopy.wgsl",
+            "raw_loc": 458,
+            "nonblank_loc": 409
+          },
+          {
+            "path": "stdlib/materials/creek_waterfall.wgsl",
+            "raw_loc": 493,
+            "nonblank_loc": 434
+          },
+          {
+            "path": "stdlib/materials/habitat_bake.wgsl",
+            "raw_loc": 247,
+            "nonblank_loc": 227
+          },
+          {
+            "path": "stdlib/materials/habitat_pages.wgsl",
+            "raw_loc": 125,
+            "nonblank_loc": 113
+          },
+          {
+            "path": "stdlib/materials/river_interface.wgsl",
+            "raw_loc": 258,
+            "nonblank_loc": 248
+          },
+          {
+            "path": "stdlib/materials/wet_habitat.wgsl",
+            "raw_loc": 717,
+            "nonblank_loc": 609
+          },
+          {
+            "path": "stdlib/noise/value3.wgsl",
+            "raw_loc": 20,
+            "nonblank_loc": 20
+          },
+          {
+            "path": "stdlib/render/shore_resolve.wgsl",
+            "raw_loc": 164,
+            "nonblank_loc": 157
+          }
+        ],
+        "missing_refs": []
+      }
+    },
+    {
+      "scene": "fern_bank",
+      "loft_path": "scenes/fern_bank/main.loft",
+      "ok": false,
+      "failures": [
+        "storage buffers/stage 7 > limit 6"
+      ],
+      "wgsl_check": {
+        "ok": true,
+        "checked": 4,
+        "failed": 0,
+        "entries": [
+          "scenes/fern_bank/grow.wgsl",
+          "scenes/fern_bank/transport.wgsl",
+          "scenes/fern_bank/surface.wgsl",
+          "scenes/fern_bank/water.wgsl"
+        ],
+        "failed_files": [],
+        "rc": 0
+      },
+      "loft_check": {
+        "ok": false,
+        "rc": 0,
+        "cli_ok": true,
+        "exit_code": 0,
+        "elapsed_ms": 848.84,
+        "modules": 34,
+        "passes": 38,
+        "det_passes": 38,
+        "det_pct": 100.0,
+        "non_det_passes": [],
+        "max_workgroup_shmem_bytes": 0,
+        "max_storage_per_stage": 7,
+        "over_storage_passes": [
+          {
+            "label": "photograph",
+            "storage_buffers": 7
+          }
+        ],
+        "vram_tables_mib": 296.62,
+        "max_binding_mib": 127.92,
+        "diagnostics_count": 0
+      },
+      "loc": {
+        "file_count": 43,
+        "raw_loc": 9559,
+        "nonblank_loc": 9149,
+        "unique_raw_lines": 8027,
+        "unique_nonblank_lines": 7992,
+        "by_bucket": {
+          "scenes": {
+            "files": 19,
+            "raw_loc": 4150,
+            "nonblank_loc": 4082
+          },
+          "stdlib": {
+            "files": 24,
+            "raw_loc": 5409,
+            "nonblank_loc": 5067
+          }
+        },
+        "files": [
+          {
+            "path": "scenes/fern_bank/banks.wgsl",
+            "raw_loc": 347,
+            "nonblank_loc": 344
+          },
+          {
+            "path": "scenes/fern_bank/cliffs.wgsl",
+            "raw_loc": 147,
+            "nonblank_loc": 143
+          },
+          {
+            "path": "scenes/fern_bank/field.wgsl",
+            "raw_loc": 46,
+            "nonblank_loc": 45
+          },
+          {
+            "path": "scenes/fern_bank/fringe.wgsl",
+            "raw_loc": 205,
+            "nonblank_loc": 199
+          },
+          {
+            "path": "scenes/fern_bank/grow.wgsl",
+            "raw_loc": 566,
+            "nonblank_loc": 555
+          },
+          {
+            "path": "scenes/fern_bank/main.loft",
+            "raw_loc": 230,
+            "nonblank_loc": 223
+          },
+          {
+            "path": "scenes/fern_bank/openings.wgsl",
+            "raw_loc": 164,
+            "nonblank_loc": 160
+          },
+          {
+            "path": "scenes/fern_bank/packed.wgsl",
+            "raw_loc": 29,
+            "nonblank_loc": 29
+          },
+          {
+            "path": "scenes/fern_bank/pool.wgsl",
+            "raw_loc": 51,
+            "nonblank_loc": 50
+          },
+          {
+            "path": "scenes/fern_bank/riparian.wgsl",
+            "raw_loc": 211,
+            "nonblank_loc": 210
+          },
+          {
+            "path": "scenes/fern_bank/shaft.wgsl",
+            "raw_loc": 108,
+            "nonblank_loc": 107
+          },
+          {
+            "path": "scenes/fern_bank/site.wgsl",
+            "raw_loc": 106,
+            "nonblank_loc": 104
+          },
+          {
+            "path": "scenes/fern_bank/spray.wgsl",
+            "raw_loc": 182,
+            "nonblank_loc": 181
+          },
+          {
+            "path": "scenes/fern_bank/surface.wgsl",
+            "raw_loc": 690,
+            "nonblank_loc": 684
+          },
+          {
+            "path": "scenes/fern_bank/swim.wgsl",
+            "raw_loc": 247,
+            "nonblank_loc": 243
+          },
+          {
+            "path": "scenes/fern_bank/transport.wgsl",
+            "raw_loc": 166,
+            "nonblank_loc": 160
+          },
+          {
+            "path": "scenes/fern_bank/valley.wgsl",
+            "raw_loc": 155,
+            "nonblank_loc": 154
+          },
+          {
+            "path": "scenes/fern_bank/view.wgsl",
+            "raw_loc": 194,
+            "nonblank_loc": 193
+          },
+          {
+            "path": "scenes/fern_bank/water.wgsl",
+            "raw_loc": 306,
+            "nonblank_loc": 298
+          },
+          {
+            "path": "stdlib/botany/cuticle.wgsl",
+            "raw_loc": 276,
+            "nonblank_loc": 262
+          },
+          {
+            "path": "stdlib/botany/epiphytes.wgsl",
+            "raw_loc": 309,
+            "nonblank_loc": 292
+          },
+          {
+            "path": "stdlib/botany/fan_palm.wgsl",
+            "raw_loc": 268,
+            "nonblank_loc": 247
+          },
+          {
+            "path": "stdlib/botany/maidenhair.wgsl",
+            "raw_loc": 220,
+            "nonblank_loc": 205
+          },
+          {
+            "path": "stdlib/botany/ribbon_grass.wgsl",
+            "raw_loc": 213,
+            "nonblank_loc": 204
+          },
+          {
+            "path": "stdlib/botany/river_bamboo.wgsl",
+            "raw_loc": 318,
+            "nonblank_loc": 300
+          },
+          {
+            "path": "stdlib/botany/stream_orchid.wgsl",
+            "raw_loc": 334,
+            "nonblank_loc": 313
+          },
+          {
+            "path": "stdlib/botany/understory.wgsl",
+            "raw_loc": 412,
+            "nonblank_loc": 387
+          },
+          {
+            "path": "stdlib/botany/washed_leaf.wgsl",
+            "raw_loc": 157,
+            "nonblank_loc": 149
+          },
+          {
+            "path": "stdlib/core/frame_uniform.wgsl",
+            "raw_loc": 25,
+            "nonblank_loc": 21
+          },
+          {
+            "path": "stdlib/domains/bedded_rock.wgsl",
+            "raw_loc": 341,
+            "nonblank_loc": 315
+          },
+          {
+            "path": "stdlib/domains/plunge.wgsl",
+            "raw_loc": 342,
+            "nonblank_loc": 321
+          },
+          {
+            "path": "stdlib/domains/rock_bridge.wgsl",
+            "raw_loc": 106,
+            "nonblank_loc": 100
+          },
+          {
+            "path": "stdlib/fauna/river_dace.wgsl",
+            "raw_loc": 503,
+            "nonblank_loc": 472
+          },
+          {
+            "path": "stdlib/lighting/directional_irradiance.wgsl",
+            "raw_loc": 52,
+            "nonblank_loc": 50
+          },
+          {
+            "path": "stdlib/lighting/glossy_irradiance.wgsl",
+            "raw_loc": 13,
+            "nonblank_loc": 13
+          },
+          {
+            "path": "stdlib/lighting/ravine_canopy.wgsl",
+            "raw_loc": 458,
+            "nonblank_loc": 409
+          },
+          {
+            "path": "stdlib/lighting/ripple_focus.wgsl",
+            "raw_loc": 241,
+            "nonblank_loc": 231
+          },
+          {
+            "path": "stdlib/lighting/sphere_occlusion.wgsl",
+            "raw_loc": 18,
+            "nonblank_loc": 18
+          },
+          {
+            "path": "stdlib/lighting/water_column.wgsl",
+            "raw_loc": 42,
+            "nonblank_loc": 40
+          },
+          {
+            "path": "stdlib/materials/karst.wgsl",
+            "raw_loc": 355,
+            "nonblank_loc": 333
+          },
+          {
+            "path": "stdlib/materials/stream_sand.wgsl",
+            "raw_loc": 222,
+            "nonblank_loc": 209
+          },
+          {
+            "path": "stdlib/materials/tree_bark.wgsl",
+            "raw_loc": 142,
+            "nonblank_loc": 134
+          },
+          {
+            "path": "stdlib/noise/bcc_field.wgsl",
+            "raw_loc": 42,
+            "nonblank_loc": 42
+          }
+        ],
+        "missing_refs": []
+      }
+    }
+  ],
+  "combined_loc_union": {
+    "file_count": 67,
+    "raw_loc": 16069,
+    "nonblank_loc": 15285,
+    "unique_raw_lines": 13273,
+    "unique_nonblank_lines": 13210,
+    "by_bucket": {
+      "scenes": {
+        "files": 31,
+        "raw_loc": 7359,
+        "nonblank_loc": 7218
+      },
+      "stdlib": {
+        "files": 36,
+        "raw_loc": 8710,
+        "nonblank_loc": 8067
+      }
+    },
+    "files": [
+      {
+        "path": "scenes/fern_bank/banks.wgsl",
+        "raw_loc": 347,
+        "nonblank_loc": 344
+      },
+      {
+        "path": "scenes/fern_bank/cliffs.wgsl",
+        "raw_loc": 147,
+        "nonblank_loc": 143
+      },
+      {
+        "path": "scenes/fern_bank/field.wgsl",
+        "raw_loc": 46,
+        "nonblank_loc": 45
+      },
+      {
+        "path": "scenes/fern_bank/fringe.wgsl",
+        "raw_loc": 205,
+        "nonblank_loc": 199
+      },
+      {
+        "path": "scenes/fern_bank/grow.wgsl",
+        "raw_loc": 566,
+        "nonblank_loc": 555
+      },
+      {
+        "path": "scenes/fern_bank/main.loft",
+        "raw_loc": 230,
+        "nonblank_loc": 223
+      },
+      {
+        "path": "scenes/fern_bank/openings.wgsl",
+        "raw_loc": 164,
+        "nonblank_loc": 160
+      },
+      {
+        "path": "scenes/fern_bank/packed.wgsl",
+        "raw_loc": 29,
+        "nonblank_loc": 29
+      },
+      {
+        "path": "scenes/fern_bank/pool.wgsl",
+        "raw_loc": 51,
+        "nonblank_loc": 50
+      },
+      {
+        "path": "scenes/fern_bank/riparian.wgsl",
+        "raw_loc": 211,
+        "nonblank_loc": 210
+      },
+      {
+        "path": "scenes/fern_bank/shaft.wgsl",
+        "raw_loc": 108,
+        "nonblank_loc": 107
+      },
+      {
+        "path": "scenes/fern_bank/site.wgsl",
+        "raw_loc": 106,
+        "nonblank_loc": 104
+      },
+      {
+        "path": "scenes/fern_bank/spray.wgsl",
+        "raw_loc": 182,
+        "nonblank_loc": 181
+      },
+      {
+        "path": "scenes/fern_bank/surface.wgsl",
+        "raw_loc": 690,
+        "nonblank_loc": 684
+      },
+      {
+        "path": "scenes/fern_bank/swim.wgsl",
+        "raw_loc": 247,
+        "nonblank_loc": 243
+      },
+      {
+        "path": "scenes/fern_bank/transport.wgsl",
+        "raw_loc": 166,
+        "nonblank_loc": 160
+      },
+      {
+        "path": "scenes/fern_bank/valley.wgsl",
+        "raw_loc": 155,
+        "nonblank_loc": 154
+      },
+      {
+        "path": "scenes/fern_bank/view.wgsl",
+        "raw_loc": 194,
+        "nonblank_loc": 193
+      },
+      {
+        "path": "scenes/fern_bank/water.wgsl",
+        "raw_loc": 306,
+        "nonblank_loc": 298
+      },
+      {
+        "path": "scenes/north_shore_v7/north_shore_v7.loft",
+        "raw_loc": 85,
+        "nonblank_loc": 81
+      },
+      {
+        "path": "scenes/north_shore_v7/planting.wgsl",
+        "raw_loc": 527,
+        "nonblank_loc": 521
+      },
+      {
+        "path": "scenes/north_shore_v7/site_common.wgsl",
+        "raw_loc": 233,
+        "nonblank_loc": 227
+      },
+      {
+        "path": "scenes/north_shore_v7/water_and_finish.wgsl",
+        "raw_loc": 322,
+        "nonblank_loc": 311
+      },
+      {
+        "path": "scenes/north_shore_v7/world_passes.wgsl",
+        "raw_loc": 662,
+        "nonblank_loc": 652
+      },
+      {
+        "path": "scenes/ravine_loft/ravine_botany.wgsl",
+        "raw_loc": 207,
+        "nonblank_loc": 204
+      },
+      {
+        "path": "scenes/ravine_loft/ravine_common.wgsl",
+        "raw_loc": 109,
+        "nonblank_loc": 105
+      },
+      {
+        "path": "scenes/ravine_loft/ravine_gorge.wgsl",
+        "raw_loc": 412,
+        "nonblank_loc": 405
+      },
+      {
+        "path": "scenes/ravine_loft/ravine_loft.loft",
+        "raw_loc": 84,
+        "nonblank_loc": 81
+      },
+      {
+        "path": "scenes/ravine_loft/ravine_loft.wgsl",
+        "raw_loc": 35,
+        "nonblank_loc": 33
+      },
+      {
+        "path": "scenes/ravine_loft/ravine_water_and_post.wgsl",
+        "raw_loc": 281,
+        "nonblank_loc": 270
+      },
+      {
+        "path": "scenes/ravine_loft/understory.wgsl",
+        "raw_loc": 252,
+        "nonblank_loc": 246
+      },
+      {
+        "path": "stdlib/botany/cuticle.wgsl",
+        "raw_loc": 276,
+        "nonblank_loc": 262
+      },
+      {
+        "path": "stdlib/botany/epiphytes.wgsl",
+        "raw_loc": 309,
+        "nonblank_loc": 292
+      },
+      {
+        "path": "stdlib/botany/fan_palm.wgsl",
+        "raw_loc": 268,
+        "nonblank_loc": 247
+      },
+      {
+        "path": "stdlib/botany/gorge_flora.wgsl",
+        "raw_loc": 693,
+        "nonblank_loc": 637
+      },
+      {
+        "path": "stdlib/botany/maidenhair.wgsl",
+        "raw_loc": 220,
+        "nonblank_loc": 205
+      },
+      {
+        "path": "stdlib/botany/ribbon_grass.wgsl",
+        "raw_loc": 213,
+        "nonblank_loc": 204
+      },
+      {
+        "path": "stdlib/botany/river_bamboo.wgsl",
+        "raw_loc": 318,
+        "nonblank_loc": 300
+      },
+      {
+        "path": "stdlib/botany/rooted_sprays.wgsl",
+        "raw_loc": 316,
+        "nonblank_loc": 308
+      },
+      {
+        "path": "stdlib/botany/stream_orchid.wgsl",
+        "raw_loc": 334,
+        "nonblank_loc": 313
+      },
+      {
+        "path": "stdlib/botany/trunk_relief.wgsl",
+        "raw_loc": 48,
+        "nonblank_loc": 46
+      },
+      {
+        "path": "stdlib/botany/understory.wgsl",
+        "raw_loc": 412,
+        "nonblank_loc": 387
+      },
+      {
+        "path": "stdlib/botany/washed_leaf.wgsl",
+        "raw_loc": 157,
+        "nonblank_loc": 149
+      },
+      {
+        "path": "stdlib/core/frame_uniform.wgsl",
+        "raw_loc": 25,
+        "nonblank_loc": 21
+      },
+      {
+        "path": "stdlib/domains/bedded_rock.wgsl",
+        "raw_loc": 341,
+        "nonblank_loc": 315
+      },
+      {
+        "path": "stdlib/domains/plunge.wgsl",
+        "raw_loc": 342,
+        "nonblank_loc": 321
+      },
+      {
+        "path": "stdlib/domains/rock_bridge.wgsl",
+        "raw_loc": 106,
+        "nonblank_loc": 100
+      },
+      {
+        "path": "stdlib/fauna/river_dace.wgsl",
+        "raw_loc": 503,
+        "nonblank_loc": 472
+      },
+      {
+        "path": "stdlib/lighting/canopy_bake.wgsl",
+        "raw_loc": 138,
+        "nonblank_loc": 129
+      },
+      {
+        "path": "stdlib/lighting/canopy_grid.wgsl",
+        "raw_loc": 82,
+        "nonblank_loc": 72
+      },
+      {
+        "path": "stdlib/lighting/directional_irradiance.wgsl",
+        "raw_loc": 52,
+        "nonblank_loc": 50
+      },
+      {
+        "path": "stdlib/lighting/glossy_irradiance.wgsl",
+        "raw_loc": 13,
+        "nonblank_loc": 13
+      },
+      {
+        "path": "stdlib/lighting/ravine_canopy.wgsl",
+        "raw_loc": 458,
+        "nonblank_loc": 409
+      },
+      {
+        "path": "stdlib/lighting/ripple_focus.wgsl",
+        "raw_loc": 241,
+        "nonblank_loc": 231
+      },
+      {
+        "path": "stdlib/lighting/sphere_occlusion.wgsl",
+        "raw_loc": 18,
+        "nonblank_loc": 18
+      },
+      {
+        "path": "stdlib/lighting/water_column.wgsl",
+        "raw_loc": 42,
+        "nonblank_loc": 40
+      },
+      {
+        "path": "stdlib/materials/creek_waterfall.wgsl",
+        "raw_loc": 493,
+        "nonblank_loc": 434
+      },
+      {
+        "path": "stdlib/materials/habitat_bake.wgsl",
+        "raw_loc": 247,
+        "nonblank_loc": 227
+      },
+      {
+        "path": "stdlib/materials/habitat_pages.wgsl",
+        "raw_loc": 125,
+        "nonblank_loc": 113
+      },
+      {
+        "path": "stdlib/materials/karst.wgsl",
+        "raw_loc": 355,
+        "nonblank_loc": 333
+      },
+      {
+        "path": "stdlib/materials/river_interface.wgsl",
+        "raw_loc": 258,
+        "nonblank_loc": 248
+      },
+      {
+        "path": "stdlib/materials/stream_sand.wgsl",
+        "raw_loc": 222,
+        "nonblank_loc": 209
+      },
+      {
+        "path": "stdlib/materials/tree_bark.wgsl",
+        "raw_loc": 142,
+        "nonblank_loc": 134
+      },
+      {
+        "path": "stdlib/materials/wet_habitat.wgsl",
+        "raw_loc": 717,
+        "nonblank_loc": 609
+      },
+      {
+        "path": "stdlib/noise/bcc_field.wgsl",
+        "raw_loc": 42,
+        "nonblank_loc": 42
+      },
+      {
+        "path": "stdlib/noise/value3.wgsl",
+        "raw_loc": 20,
+        "nonblank_loc": 20
+      },
+      {
+        "path": "stdlib/render/shore_resolve.wgsl",
+        "raw_loc": 164,
+        "nonblank_loc": 157
+      }
+    ]
+  },
+  "images": {
+    "ok": true,
+    "count": 0,
+    "repeat_matched": 0,
+    "repeat_mismatched": 0,
+    "repeat_missing": 0,
+    "failures": [],
+    "items": []
+  }
+}

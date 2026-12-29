@@ -9,15 +9,15 @@ target Bounce: rgba16f view
 schedule Main {
   caustic_chart(CausticBins)
   pass photons on load writes [CausticBins] {
-    dispatch(ball::photons, 32768, STOP_MM: 24.0)
+    dispatch(ball::photons, 32768)
   }
   pass expose reads [CausticBins as CausticRead] writes [Negative as Expose, Bounce as Indirect] {
-    dispatch(ball::camera, Negative, SPP: 128u, PASS_ID: 0u)
+    dispatch(ball::camera, Negative)
   }
   pass glow reads [Negative as Plate] writes [Halation as Blur] {
     dispatch(ball::horizontal, Halation)
   }
   pass print reads [Negative as Plate, Bounce as Diffuse, Halation as Streak] writes [Swapchain] {
-    draw(ball::quad, ball::film, vertices: 3, cull: none, SPP: 128u, PASS_ID: 0u)
+    draw(ball::quad, ball::film, vertices: 3, cull: none)
   }
 }

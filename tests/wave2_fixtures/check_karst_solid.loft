@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: Apache-2.0
+use wgsl "../../stdlib/materials/karst_solid_bake.wgsl" as ks
+use wgsl "check_karst_solid.wgsl" as view
+
+struct KarstVoxel { w0: u, w1: u }
+
+schedule Main {
+  table(KarstSolidBuf, row: KarstVoxel, capacity: 299593)
+
+  pass bake_l0 on load writes [KarstSolidBuf as KarstSolidOut] {
+    dispatch(ks::ks_bake_l0, v3(16, 16, 16))
+  }
+  pass bake_cs on load writes [KarstSolidBuf as KarstSolidOut] {
+    dispatch(ks::ks_bake_cs, v3(16, 16, 16))
+  }
+  pass reduce_m1 on load writes [KarstSolidBuf as KarstSolidOut] {
+    dispatch(ks::ks_reduce_m1, 512)
+  }
+  pass reduce_m2 on load writes [KarstSolidBuf as KarstSolidOut] {
+    dispatch(ks::ks_reduce_m2, 64)
+  }
+  pass reduce_m3 on load writes [KarstSolidBuf as KarstSolidOut] {
+    dispatch(ks::ks_reduce_m3, 8)
+  }
+  pass reduce_m4 on load writes [KarstSolidBuf as KarstSolidOut] {
+    dispatch(ks::ks_reduce_m4, 1)
+  }
+  pass reduce_m5 on load writes [KarstSolidBuf as KarstSolidOut] {
+    dispatch(ks::ks_reduce_m5, 1)
+  }
+  pass reduce_m6 on load writes [KarstSolidBuf as KarstSolidOut] {
+    dispatch(ks::ks_reduce_m6, 1)
+  }
+  pass draw_karst reads [KarstSolidBuf as KarstSolid] writes [Swapchain] {
+    draw(view::vs_tri, view::fs_karst, vertices: 3, cull: none, blend: opaque)
+  }
+}

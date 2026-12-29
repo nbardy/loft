@@ -4,27 +4,13 @@
 // Declaration order keeps `Src` first in Naga IR so opaque `fuse` binding maps input[0] -> Src, input[1] -> depth/guide.
 //@import "light_wrap.wgsl" as lw
 
-override WRAP_GAIN: f32 = 0.0;
-override WRAP_DEPTH_THRESH: f32 = 0.12;
-override WRAP_INNER_PX: f32 = 2.0;
-override WRAP_OUTER_PX: f32 = 6.0;
-override WRAP_BETA: f32 = 0.55;
-override WRAP_THRESH: f32 = 0.25;
-override WRAP_CAP: f32 = 8.0;
-override WRAP_CHROMA_SPREAD: f32 = 0.0;
-override WRAP_TINT_R: f32 = 1.0;
-override WRAP_TINT_G: f32 = 1.0;
-override WRAP_TINT_B: f32 = 1.0;
-override WRAP_FAR_SKY: f32 = 0.0;
-override WRAP_PROJ_A: f32 = 1.001001;
-override WRAP_PROJ_B: f32 = -0.1001001;
-override WRAP_CLEAR_Z: f32 = 1.0;
-override WRAP_DEPTH_MODE: u32 = 0u;
 
 // Strict @group(3) handle-only bindings; per-entry naga::compact retains only live handles:
 //   *_depth  -> {0: Src, 1: DepthTex, 4: Dst}
 //   *_linear -> {0: Src, 2: GuideTex, 4: Dst}
 //   *_vis64  -> {0: Src, 3: VisTex,   4: Dst}
+// 0=wrap_gain, 1=wrap_depth_thresh, 2=wrap_inner_px, 3=wrap_outer_px, 4=wrap_beta, 5=wrap_thresh, 6=wrap_cap, 7=wrap_chroma_spread, 8=wrap_tint_r, 9=wrap_tint_g, 10=wrap_tint_b, 11=wrap_far_sky, 12=wrap_proj_a, 13=wrap_proj_b, 14=wrap_clear_z, 15=wrap_depth_mode
+@group(1) @binding(5) var<storage, read> WrapControls: array<f32>;
 @group(3) @binding(0) var Src: texture_2d<f32>;
 @group(3) @binding(1) var DepthTex: texture_depth_2d;
 @group(3) @binding(2) var GuideTex: texture_2d<f32>;
@@ -33,20 +19,20 @@ override WRAP_DEPTH_MODE: u32 = 0u;
 
 fn lw_stage_cfg() -> LightWrapCfg {
   return LightWrapCfg(
-    WRAP_GAIN,
-    WRAP_DEPTH_THRESH,
-    WRAP_INNER_PX,
-    WRAP_OUTER_PX,
-    WRAP_BETA,
-    WRAP_THRESH,
-    WRAP_CAP,
-    WRAP_CHROMA_SPREAD,
-    vec3f(WRAP_TINT_R, WRAP_TINT_G, WRAP_TINT_B),
-    WRAP_FAR_SKY,
-    WRAP_PROJ_A,
-    WRAP_PROJ_B,
-    WRAP_CLEAR_Z,
-    WRAP_DEPTH_MODE,
+    WrapControls[0],
+    WrapControls[1],
+    WrapControls[2],
+    WrapControls[3],
+    WrapControls[4],
+    WrapControls[5],
+    WrapControls[6],
+    WrapControls[7],
+    vec3f(WrapControls[8], WrapControls[9], WrapControls[10]),
+    WrapControls[11],
+    WrapControls[12],
+    WrapControls[13],
+    WrapControls[14],
+    u32(WrapControls[15]),
   );
 }
 
@@ -59,7 +45,7 @@ fn stage_light_wrap_linear(@builtin(global_invocation_id) gid: vec3u) {
     return;
   }
   let px = vec2i(gid.xy);
-  if !(WRAP_GAIN > 0.0) {
+  if !(WrapControls[0] > 0.0) {
     textureStore(Dst, px, vec4f(0.0));
     return;
   }
@@ -74,7 +60,7 @@ fn stage_light_wrap_depth(@builtin(global_invocation_id) gid: vec3u) {
     return;
   }
   let px = vec2i(gid.xy);
-  if !(WRAP_GAIN > 0.0) {
+  if !(WrapControls[0] > 0.0) {
     textureStore(Dst, px, vec4f(0.0));
     return;
   }
@@ -92,7 +78,7 @@ fn apply_light_wrap_linear(@builtin(global_invocation_id) gid: vec3u) {
   }
   let px = vec2i(gid.xy);
   let src_px = textureLoad(Src, px, 0);
-  if !(WRAP_GAIN > 0.0) {
+  if !(WrapControls[0] > 0.0) {
     textureStore(Dst, px, src_px);
     return;
   }
@@ -109,7 +95,7 @@ fn apply_light_wrap_depth(@builtin(global_invocation_id) gid: vec3u) {
   }
   let px = vec2i(gid.xy);
   let src_px = textureLoad(Src, px, 0);
-  if !(WRAP_GAIN > 0.0) {
+  if !(WrapControls[0] > 0.0) {
     textureStore(Dst, px, src_px);
     return;
   }
@@ -126,7 +112,7 @@ fn apply_light_wrap_vis64(@builtin(global_invocation_id) gid: vec3u) {
   }
   let px = vec2i(gid.xy);
   let src_px = textureLoad(Src, px, 0);
-  if !(WRAP_GAIN > 0.0) {
+  if !(WrapControls[0] > 0.0) {
     textureStore(Dst, px, src_px);
     return;
   }

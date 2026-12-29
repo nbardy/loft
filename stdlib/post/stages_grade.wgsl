@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Standalone Wave 3 pointwise linear HDR grading stages (zero template holes, branchless).
 
-override EXPOSURE_EV: f32 = 0.0;
-override GRADE_GAMMA: f32 = 1.14;
-override GRADE_PIVOT: f32 = 0.34;
-override SHADOW_COOL: f32 = 0.28;
-override VIBRANCE_AMT: f32 = 0.12;
+// 0=exposure_ev, 1=grade_gamma
+@group(1) @binding(5) var<storage, read> PrintControls: array<f32>;
+const GRADE_PIVOT: f32 = 0.34;
+const SHADOW_COOL: f32 = 0.28;
+const VIBRANCE_AMT: f32 = 0.12;
 
 fn grade_luma(c: vec3f) -> f32 {
   return dot(c, vec3f(0.2126, 0.7152, 0.0722));
@@ -13,7 +13,7 @@ fn grade_luma(c: vec3f) -> f32 {
 
 // Stage 1: Linear scene-referred exposure trim in EV stops.
 fn stage_exposure(p: vec4f) -> vec4f {
-  return vec4f(max(p.rgb, vec3f(0.0)) * exp2(EXPOSURE_EV), p.a);
+  return vec4f(max(p.rgb, vec3f(0.0)) * exp2(PrintControls[0]), p.a);
 }
 
 // Stage 2: Branchless pivot-anchored linear contrast + cool steel shadow density.
@@ -22,7 +22,7 @@ fn stage_grade_linear(p: vec4f) -> vec4f {
   let rgb = max(p.rgb, vec3f(0.0));
   let y = max(grade_luma(rgb), 0.0);
   let pivot = max(GRADE_PIVOT, 1e-3);
-  let gamma = select(1.0, GRADE_GAMMA, GRADE_GAMMA > 0.0);
+  let gamma = select(1.0, PrintControls[1], PrintControls[1] > 0.0);
   let dark = 1.0 - smoothstep(pivot * 0.55, pivot * 2.4, y);
   let rel = max(y, 1e-4) / pivot;
   let target_y = pivot * pow(rel, gamma);

@@ -18,6 +18,8 @@
 // SOFTWARE.
 //@import "../core/frame_uniform.wgsl" as core
 
+// 0=search_radius
+@group(1) @binding(5) var<storage, read> HorizonControls: array<f32>;
 @group(1) @binding(0) var AaaGuide: texture_2d<f32>;
 @group(1) @binding(1) var DepthHalfRd: texture_2d<f32>;
 @group(1) @binding(2) var DepthQuarterRd: texture_2d<f32>;
@@ -27,7 +29,6 @@
 @group(2) @binding(1) var DepthQuarterWr: texture_storage_2d<rgba16float, write>;
 @group(2) @binding(2) var DepthEighthWr: texture_storage_2d<rgba16float, write>;
 
-override SEARCH_RADIUS: f32 = 1.3;
 
 @vertex fn screen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
     return vec4f(array(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0))[i], 0.0, 1.0);
@@ -36,7 +37,7 @@ override SEARCH_RADIUS: f32 = 1.3;
 // become solid near-depth walls at coarse levels.
 fn reduce_depth(depth: vec4f) -> f32 {
     let far = max(max(depth.x, depth.y), max(depth.z, depth.w));
-    let w = clamp(vec4f(1.0) - (vec4f(far) - depth) / (0.5 * SEARCH_RADIUS), vec4f(0.0), vec4f(1.0)) * sign(depth);
+    let w = clamp(vec4f(1.0) - (vec4f(far) - depth) / (0.5 * HorizonControls[0]), vec4f(0.0), vec4f(1.0)) * sign(depth);
     return dot(w, depth) / max(dot(w, vec4f(1.0)), 1e-5);
 }
 fn stored_depth(z: f32) -> f32 {
@@ -130,7 +131,7 @@ fn representative(q: vec2i) -> vec2i {
         let a = (f32(slice) + random.x) * 1.57079633;
         let axis = vec2f(cos(a), sin(a));
         let delta = dx * axis.x + dy * axis.y;
-        let reach = clamp(SEARCH_RADIUS / max(length(delta), 1e-5), 2.0, 96.0);
+        let reach = clamp(HorizonControls[0] / max(length(delta), 1e-5), 2.0, 96.0);
         let tangent = normalize(delta - v * dot(v, delta));
         for (var side = 0; side < 2; side++) {
             let s = select(-1.0, 1.0, side == 1);
@@ -149,7 +150,7 @@ fn representative(q: vec2i) -> vec2i {
                 if z <= 0.0 { continue; }
                 let d = core::loft_ray(vec2f(tap) + 0.5) * z - origin;
                 let len = max(length(d), 1e-5);
-                let influence = 1.0 - smoothstep(0.3 * SEARCH_RADIUS, SEARCH_RADIUS, len);
+                let influence = 1.0 - smoothstep(0.3 * HorizonControls[0], HorizonControls[0], len);
                 hcos = max(hcos, mix(open, dot(v, d) / len, influence));
             }
             let c = clamp(hcos, -1.0, 1.0);

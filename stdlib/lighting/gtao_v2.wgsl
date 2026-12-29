@@ -4,20 +4,12 @@
 // `naga::compact` strips unused bindings and overrides automatically.
 //@import "../core/frame_uniform.wgsl" as core
 
+// 0=radius, 1=strength, 2=gi_bounce, 3=sky_r, 4=sky_g, 5=sky_b, 6=ground_r, 7=ground_g, 8=ground_b, 9=neighbor_weight
+@group(1) @binding(5) var<storage, read> GtaoControls: array<f32>;
 @group(1) @binding(0) var HdrRd: texture_2d<f32>;
 @group(1) @binding(1) var VisRd: texture_2d<u32>;
 @group(1) @binding(2) var GtaoV2Hdr: texture_2d<f32>;
 
-override RADIUS: f32 = 0.25;
-override STRENGTH: f32 = 0.72;
-override GI_BOUNCE: f32 = 0.28;
-override SKY_R: f32 = 0.34;
-override SKY_G: f32 = 0.44;
-override SKY_B: f32 = 0.62;
-override GROUND_R: f32 = 0.24;
-override GROUND_G: f32 = 0.17;
-override GROUND_B: f32 = 0.12;
-override NEIGHBOR_WEIGHT: f32 = 1.0;
 
 @vertex
 fn vs_gtao(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -74,7 +66,7 @@ fn gtao_v2_color(pos: vec4<f32>) -> vec4<f32> {
   let ray_dx = core::loft_ray(pos.xy + vec2<f32>(1.0, 0.0)) - rd;
   let right = normalize(ray_dx - view * dot(ray_dx, view));
   let up = normalize(cross(view, right));
-  let radius = max(RADIUS, 1e-3);
+  let radius = max(GtaoControls[0], 1e-3);
   let rad_px = clamp(radius / max(length(ray_dx) * center.w, 1e-5), 3.0, 32.0);
   let ign = fract(52.9829189 * fract(dot(vec2<f32>(px), vec2<f32>(0.06711056, 0.00583715))));
   let jitter = fract(52.9829189 * fract(dot(vec2<f32>(px) + vec2<f32>(17.0, 31.0), vec2<f32>(0.06711056, 0.00583715))));
@@ -119,12 +111,12 @@ fn gtao_v2_color(pos: vec4<f32>) -> vec4<f32> {
   }
   let hdr_pos = max(hdr.rgb, vec3<f32>(0.0));
   let hot = smoothstep(1.2, 3.0, dot(hdr_pos, vec3<f32>(0.2126, 0.7152, 0.0722)));
-  let visibility = mix(mix(1.0, ao, clamp(STRENGTH, 0.0, 1.0)), 1.0, hot);
-  let sky = vec3<f32>(SKY_R, SKY_G, SKY_B);
-  let ground = vec3<f32>(GROUND_R, GROUND_G, GROUND_B);
+  let visibility = mix(mix(1.0, ao, clamp(GtaoControls[1], 0.0, 1.0)), 1.0, hot);
+  let sky = vec3<f32>(GtaoControls[3], GtaoControls[4], GtaoControls[5]);
+  let ground = vec3<f32>(GtaoControls[6], GtaoControls[7], GtaoControls[8]);
   let gi = mix(ground, sky, 0.5 + 0.5 * n.y) * (0.28 + 0.72 * visibility) * (1.0 - hot);
   let albedo = hdr_pos / (vec3<f32>(1.0) + hdr_pos);
-  return vec4<f32>(max(hdr.rgb * visibility + albedo * gi * max(GI_BOUNCE, 0.0), vec3<f32>(0.0)), hdr.a);
+  return vec4<f32>(max(hdr.rgb * visibility + albedo * gi * max(GtaoControls[2], 0.0), vec3<f32>(0.0)), hdr.a);
 }
 
 @fragment
@@ -159,7 +151,7 @@ fn fs_gtao_blit(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
       let rgb = textureLoad(GtaoV2Hdr, q, 0).rgb;
       let lq = dot(max(rgb, vec3<f32>(0.0)), rec709);
       // Reduce neighbor contribution for fine relief already filtered in the material.
-      let kernel = max(0.0, NEIGHBOR_WEIGHT) * select(0.25, 0.55, x == 0 || y == 0);
+      let kernel = max(0.0, GtaoControls[9]) * select(0.25, 0.55, x == 0 || y == 0);
       let w = kernel * select(0.15, 1.0, h.x == hit.x)
             * exp(-abs(d - z) * inv_depth_width - abs(lq - lum) * inv_luma_width);
       sum += w * rgb;

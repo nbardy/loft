@@ -4,9 +4,9 @@
 // crystal block (Beer-Lambert absorption + TIR bevel) exercising `stdlib/materials/glass.wgsl`.
 //@import "../../stdlib/materials/glass.wgsl" as glass
 
-override SAMPLES: u32 = 16u;
-override DISPERSION_ON: u32 = 1u;
-override MAX_BOUNCES: u32 = 8u;
+const SAMPLES: u32 = 16u;
+const DISPERSION_ON: u32 = 1u;
+const MAX_BOUNCES: u32 = 8u;
 
 @group(3) @binding(0) var BeautyOut: texture_storage_2d<rgba16float, write>;
 @group(3) @binding(1) var GuideOut: texture_storage_2d<rgba16float, write>;

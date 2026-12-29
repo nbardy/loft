@@ -221,7 +221,7 @@ fn ser_shade_metal(
 }
 
 // Pass the comparison switch as a function argument. This keeps boolean
-// expressions out of the Metal pipeline override specialization step.
+// expressions out of the Metal pipeline parameter specialization step.
 @compute @workgroup_size(8, 8)
 fn render_serenity_optics(@builtin(global_invocation_id) gid: vec3u) {
   render_serenity_optics_at(gid,true);

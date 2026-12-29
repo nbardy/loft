@@ -2,6 +2,8 @@
 // Standalone Wave 3 branchless DRT (OpenDRT v1.1 / AgX Punchy / ACES) & Swapchain finish stages.
 //@import "optics.wgsl" as opt
 
+// 3=drt_contrast, 5=vignette_amt, 6=agx_punch
+@group(1) @binding(5) var<storage, read> PrintControls: array<f32>;
 struct PixelCtx {
   coord: vec2u,
   uv: vec2f,
@@ -9,18 +11,15 @@ struct PixelCtx {
   time: f32,
 }
 
-override DRT_CONTRAST: f32 = 1.15;
-override DRT_PEAK_NITS: f32 = 100.0;
-override AGX_PUNCH: f32 = 1.24;
-override VIGNETTE_AMT: f32 = 0.10;
-override DITHER_SEED: u32 = 17u;
+const DRT_PEAK_NITS: f32 = 100.0;
+const DITHER_SEED: u32 = 17u;
 
 // Branchless OpenDRT v1.1 Michaelis-Menten (exact match to optics_opendrt for m > 0, 0 branches).
 fn stage_opendrt(p: vec4f) -> vec4f {
   let rgb = max(p.rgb, vec3f(0.0));
   let m = max(rgb.r, max(rgb.g, rgb.b));
   let hdr_ratio = max(DRT_PEAK_NITS * 0.01, 1.0);
-  let k = clamp(DRT_CONTRAST, 0.5, 2.5);
+  let k = clamp(PrintControls[3], 0.5, 2.5);
   let grey_disp = clamp(0.18 * pow(hdr_ratio, 0.13) / hdr_ratio, 0.005, 0.5);
   let s_scale = 0.18 * (pow(grey_disp, -1.0 / k) - 1.0);
   let ts_in = (m * m) / (m + 0.003);
@@ -37,7 +36,7 @@ fn stage_opendrt(p: vec4f) -> vec4f {
 
 // Branchless scene-linear AgX Punchy (returns display-linear [0, 1], 0 branches).
 fn stage_agx_punchy(p: vec4f) -> vec4f {
-  return vec4f(opt::optics_agx_punchy(p.rgb, AGX_PUNCH), p.a);
+  return vec4f(opt::optics_agx_punchy(p.rgb, PrintControls[6]), p.a);
 }
 
 // Branchless ACES Narkowicz (returns display-linear [0, 1], 0 branches).
@@ -52,7 +51,7 @@ fn stage_aces_narkowicz(p: vec4f) -> vec4f {
 fn stage_finish_swapchain(p: vec4f, ctx: PixelCtx) -> vec4f {
   let ndc = ctx.uv * 2.0 - vec2f(1.0);
   let edge = smoothstep(0.15, 1.65, dot(ndc, ndc));
-  let lin = max(p.rgb, vec3f(0.0)) * (1.0 - saturate(VIGNETTE_AMT) * edge);
+  let lin = max(p.rgb, vec3f(0.0)) * (1.0 - saturate(PrintControls[5]) * edge);
   let srgb = saturate(opt::optics_srgb_encode(lin) + vec3f(opt::optics_tpdf_dither(vec2f(ctx.coord) + vec2f(0.5), DITHER_SEED)));
   return vec4f(opt::optics_srgb_decode(srgb), 1.0);
 }

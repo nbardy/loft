@@ -226,6 +226,34 @@ fn granite_chart_weights(ng: vec3f) -> vec3f {
     return w/dot(w,vec3f(1));
 }
 
+// The quarry supplies its geometric normal in the undisturbed surface
+// frame and its signed displacement in metres. The dressed face keeps
+// less of the original joint lip. Leave the mineral's intrinsic r^4 alone.
+fn granite_compose_unfolded(obs: ContinuumTexel, ng: vec3f, dressed: bool, quarry_m: f32) -> ContinuumTexel {
+    let weight = select(.62, .43, dressed);
+    let up = vec3f(0,0,1);
+    let base = normalize(mix(up, ng, weight));
+    let mu = obs.slope_height_r4.xy;
+    let axis = base.xy / (1. + base.z);
+    // Unnormalized RNM rotation of (-mu,1). Reject an overturned chip
+    // before dividing by its projected area.
+    let z = base.z + dot(base.xy, mu);
+    var t = obs;
+    t.slope_height_r4.z += weight * quarry_m;
+    if z <= .05 { return t; }
+    let slope = (mu - base.xy * (1. + dot(axis, mu))) / z;
+    // Linearize the perspective divide about the mean. The Jacobian must
+    // act on covariance, not on the outer product of the rotated mean.
+    let v = axis + slope;
+    let j = mat2x2f(vec2f(1,0) - v * base.x, vec2f(0,1) - v * base.y) * (1. / z);
+    let c = obs.second_mask.xyz - mu.xxy * mu.xyy;
+    let cov = j * mat2x2f(c.xy, c.yz) * transpose(j);
+    t.slope_height_r4 = vec4f(slope, t.slope_height_r4.zw);
+    t.second_mask = vec4f(slope.xxy * slope.xyy + vec3f(cov[0].x, .5*(cov[0].y+cov[1].x), cov[1].y),
+                          obs.second_mask.w);
+    return t;
+}
+
 fn granite_mineral_chart(q: vec2f,width: f32,state: ContinuumState) -> ContinuumTexel {
     let gain = bitcast<f32>(state.gain_bits);
     let unresolved = smoothstep(.0035,.009,width);

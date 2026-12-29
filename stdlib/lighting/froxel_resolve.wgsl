@@ -4,8 +4,9 @@
 // Per-entry `naga::compact` strips unused bindings between `integrate` and `composite`.
 //@import "../core/frame_uniform.wgsl" as core
 
-override FAR: f32 = 40.0;
 
+// 0=far
+@group(1) @binding(5) var<storage, read> FroxelControls: array<f32>;
 @group(1) @binding(0) var FroxelCells: texture_2d<f32>;
 @group(1) @binding(1) var FroxelLutRd: texture_2d<f32>;
 @group(1) @binding(2) var AaaGuide: texture_2d<f32>;
@@ -15,9 +16,9 @@ override FAR: f32 = 40.0;
 const froxel_grid = vec2i(80, 45);
 const froxel_slices = 32;
 
-// Evaluate derived override expression inside functions (WGSL forbids `const X = f(OVERRIDE)`).
+// Evaluate derived parameter expression inside functions (WGSL forbids `const X = f(OVERRIDE)`).
 fn froxel_log_extent() -> f32 {
-    return log2(1.0 + FAR);
+    return log2(1.0 + FroxelControls[0]);
 }
 
 fn froxel_depth_face(k: i32) -> f32 {
@@ -76,7 +77,7 @@ fn froxel_plane(uv: vec2f, k: i32) -> vec4f {
 @fragment fn composite(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     let p = vec2i(pixel.xy);
     let ray_depth = textureLoad(AaaGuide, p, 0).w;
-    let z = clamp(select(FAR, ray_depth * dot(core::loft_ray(pixel.xy), froxel_forward()), ray_depth > 0.0), 0.0, FAR);
+    let z = clamp(select(FroxelControls[0], ray_depth * dot(core::loft_ray(pixel.xy), froxel_forward()), ray_depth > 0.0), 0.0, FroxelControls[0]);
     let k = min(31, i32(log2(z + 1.0) * 32.0 / froxel_log_extent()));
     let f = (z - froxel_depth_face(k)) / (froxel_depth_face(k + 1) - froxel_depth_face(k));
     let uv = pixel.xy / vec2f(core::frame.size.xy);

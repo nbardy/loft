@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+use wgsl "check_portrait_optics.wgsl" as probe
+schedule Main {
+  pass lens writes [Swapchain] {
+    draw(probe::vs_head_tri, probe::fs_optics, vertices: 3, cull: none)
+  }
+}

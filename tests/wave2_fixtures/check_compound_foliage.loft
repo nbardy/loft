@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+use wgsl "check_compound_foliage.wgsl" as flora
+
+struct FloraRow { a: v4, b: v4 }
+
+schedule Main {
+  table(Flora, row: FloraRow, capacity: 512)
+
+  pass grow_foliage on load writes [Flora as FloraOut] {
+    dispatch(flora::grow_foliage_cs, 8)
+  }
+  pass draw_foliage reads [Flora as FloraRead] writes [Swapchain] {
+    draw(flora::vs_foliage, flora::fs_foliage, vertices: 512, cull: none, blend: opaque)
+  }
+}

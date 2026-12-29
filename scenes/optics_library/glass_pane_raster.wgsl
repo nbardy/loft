@@ -11,12 +11,12 @@
 //@import "../../stdlib/materials/edge_optics_frag.wgsl" as eof
 //@import "../../stdlib/materials/glass.wgsl" as glass
 
-override ROD_GAIN: f32 = 1.0;
-override REFRACT_ON: u32 = 1u;
-override FROST_DENSITY: f32 = 0.65;
-override PANE_THICKNESS_M: f32 = 0.08;
-override GLASS_ND: f32 = 1.62;
-override GLASS_VD: f32 = 36.0;
+const ROD_GAIN: f32 = 1.0;
+const REFRACT_ON: u32 = 1u;
+const FROST_DENSITY: f32 = 2.5;
+const PANE_THICKNESS_M: f32 = 0.135;
+const GLASS_ND: f32 = 1.7847;
+const GLASS_VD: f32 = 25.76;
 
 @group(3) @binding(0) var OpaqueColor: texture_2d<f32>;
 @group(3) @binding(1) var SceneDepth: texture_depth_2d;

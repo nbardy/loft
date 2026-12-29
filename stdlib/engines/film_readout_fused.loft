@@ -2,6 +2,7 @@
 # Fused Camera Sensor Readout & Display Meta-Engine (0 LOC in crates/, 0 template holes).
 # Companion to `film_readout.loft`: isolates 5x5 CoC aperture filter as a neighborhood barrier,
 # then fuses exposure + OpenDRT + vignette/dither into 1 Swapchain fragment pass.
+use stdlib::core::stage_controls::{stage_controls}
 use wgsl "film_readout_stages.wgsl" as sensor
 
 pub schedule sensor_preview_fused(
@@ -13,12 +14,15 @@ pub schedule sensor_preview_fused(
   contrast = 1.15,
   vignette = 0.08,
 ) {
+  stage_controls(SensorControls,
+    focus, pupil, fov, exposure_ev,
+    contrast, vignette, 1.06)
   fuse {
-    let resolved = src_hdr |> sensor::stage_coc_resolve(FOCUS_M: focus, PUPIL_M: pupil, FOV_RAD: fov)
+    let resolved = src_hdr |> sensor::stage_coc_resolve
     Swapchain = resolved
-      |> sensor::stage_sensor_exposure(EXPOSURE_EV: exposure_ev)
-      |> sensor::stage_sensor_opendrt(DRT_CONTRAST: contrast)
-      |> sensor::stage_sensor_present(VIGNETTE_AMT: vignette)
+      |> sensor::stage_sensor_exposure
+      |> sensor::stage_sensor_opendrt
+      |> sensor::stage_sensor_present
   }
 }
 
@@ -30,10 +34,13 @@ pub schedule sensor_develop_fused(
   toe_gamma = 1.06,
   contrast = 1.15,
 ) {
+  stage_controls(SensorControls,
+    4.0, 0.02, 0.785398, exposure_ev,
+    contrast, 0.08, toe_gamma)
   fuse {
     dst_hdr = src_hdr
-      |> sensor::stage_sensor_exposure(EXPOSURE_EV: exposure_ev)
-      |> sensor::stage_sensor_toe(TOE_GAMMA: toe_gamma)
-      |> sensor::stage_sensor_opendrt(DRT_CONTRAST: contrast)
+      |> sensor::stage_sensor_exposure
+      |> sensor::stage_sensor_toe
+      |> sensor::stage_sensor_opendrt
   }
 }

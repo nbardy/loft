@@ -36,6 +36,9 @@ fn rand(k:u32)->f32 {
     return f32((a>>22u)^a)/4294967296.;
 }
 fn polar(a:f32)->vec2f {return vec2f(cos(a),sin(a));}
+const GA_COS=-.737368878;
+const GA_SIN=.675490294;
+fn ga_next(v:vec2f)->vec2f {return vec2f(v.x*GA_COS-v.y*GA_SIN,v.x*GA_SIN+v.y*GA_COS);}
 fn horizontal(d:vec2f,y:f32)->vec3f {return vec3f(d.x,y,d.y);}
 fn quad(i:u32)->vec2f {
     let k=i%6u;

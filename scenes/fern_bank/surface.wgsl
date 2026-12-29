@@ -156,29 +156,63 @@ fn trace_relief(base:vec3f,n:vec3f,v:vec3f,light:vec3f,key:u32,fp:f32,amount:f32
     let fade=1.-smoothstep(.005,.009,fp);
     return Relief(q,grad,mix(1.,shade,fade),1.-min(.57,bowl*.88)*fade);
 }
+fn clast_transmission(p:vec3f,n:vec3f,skip:u32,j:u32)->f32 {
+    if clast_id(j)==skip {return 1.;}
+    let a=Deposits[DEPOSITS+j];
+    let x=a.pos.xyz-p;
+    let q=dot(x,x);
+    let axes=a.axis.xyz;
+    let bound=max(axes.x,axes.z);
+    let b2=bound*bound;
+    if q>36.*b2 || q<.00000007 {return 1.;}
+    let nd=dot(n,x);
+    if nd<=-bound && q>b2 {return 1.;}
+    let inv_dist=inverseSqrt(q);
+    let dist=q*inv_dist;
+    let d=x*inv_dist;
+    let local=transpose(yaw_matrix(a.pos.w))*d;
+    let axial=local/axes;
+    let r=inverseSqrt(dot(axial,axial));
+    let area=sqrt(axes.x*axes.y*axes.z/r);
+    let radius=mix(r,area,smoothstep(1.,3.4,dist/r));
+    let block=sphere_occlusion(clamp(nd*inv_dist,-1.,1.),min(1.,radius*inv_dist));
+    return 1.-block*(1.-smoothstep(3.25,6.,dist/bound));
+}
 // Approximate each ellipsoid by its radial support at contact and
 // projected-area radius at a distance. The cap integral itself is exact
 // for a sphere. Multiplying transmissions assumes independent overlaps.
 fn sand_visibility(p:vec3f,n:vec3f,skip:u32)->f32 {
-    if p.z< -5.749 || p.z>3.376 || p.y< -1.947 {return 1.;}
+    if p.z<-5.48 || p.z>3.376 || p.y<-1.947 || p.y>3.20 || p.x<-2.46 || p.x>5.92 {return 1.;}
     var visible=1.;
-    for(var j=0u;j<192u;j++){
-        if clast_id(j)==skip {continue;}
-        let a=Deposits[DEPOSITS+j];
-        let x=a.pos.xyz-p;
-        let q=dot(x,x);
-        let axes=a.axis.xyz;
-        let bound=max(axes.x,axes.z);
-        if q>36.*bound*bound || q<.00000007 {continue;}
-        let d=x*inverseSqrt(q);
-        let local=transpose(yaw_matrix(a.pos.w))*d;
-        let axial=local/axes;
-        let r=inverseSqrt(dot(axial,axial));
-        let area=sqrt(axes.x*axes.y*axes.z/r);
-        let far=sqrt(q)/r;
-        let radius=mix(r,area,smoothstep(1.,3.4,far));
-        let block=sphere_occlusion(clamp(dot(n,d),-1.,1.),min(1.,radius*inverseSqrt(q)));
-        visible*=1.-block*(1.-smoothstep(3.25,6.,sqrt(q)/bound));
+    if p.x>=1.50 && p.x<=4.29 && p.z>=-3.60 && p.z<=-.20 {
+        for(var j=0u;j<5u;j++){visible*=clast_transmission(p,n,skip,j);}
+    }
+    if p.x>=1.33 && p.x<=5.42 && p.z>=-2.30 && p.z<=1.13 {
+        for(var j=5u;j<14u;j++){visible*=clast_transmission(p,n,skip,j);}
+    }
+    if (p.x>=-.32 && p.x<=5.42 && p.z>=-5.48 && p.z<=1.22) ||
+       (p.x>=-2.46 && p.x<=-.04 && p.z>=-3.61 && p.z<=3.46) {
+        for(var j=14u;j<32u;j++){visible*=clast_transmission(p,n,skip,j);}
+    }
+    // Small clasts (j=32..159) partition into two disjoint banks:
+    // left bank (j%5==3) vs right bar (j%5!=3).
+    if p.x>=-1.85 && p.x<=-.65 && p.z>=-3.00 && p.z<=2.85 {
+        for(var j=33u;j<160u;j+=5u){visible*=clast_transmission(p,n,skip,j);}
+    } else if p.x>=.29 && p.x<=5.92 && p.z>=-4.87 && p.z<=.61 {
+        for(var j=32u;j<160u;j++){
+            if j%5u==3u {continue;}
+            visible*=clast_transmission(p,n,skip,j);
+        }
+    }
+    // Four sorted gravel lanes (j=160..191, 8 clasts per lane).
+    let lanes=array<vec2f,4>(vec2f(1.462,-.479),vec2f(.902,-1.92),
+        vec2f(.139,-2.462),vec2f(1.252,1.13));
+    for(var lane=0u;lane<4u;lane++){
+        let lc=lanes[lane];
+        if abs(p.x-lc.x)<=2.10 && abs(p.z-lc.y)<=2.38 {
+            let base=160u+lane*8u;
+            for(var k=0u;k<8u;k++){visible*=clast_transmission(p,n,skip,base+k);}
+        }
     }
     return visible;
 }
@@ -535,15 +569,20 @@ fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,tag:u32,quality:u32)->Ill
     let sh=incident_probe(p+n*separation);
     let w=probe_mix(p);
     var d=sunlight();
-    let solar=sun_path(p,n,pixel,quality)*m.local_sun;
-    var sun=solar.w;
-    var tint=solar.rgb;
+    let is_wet=wilderness() && p.y<level() && sample_mode()!=CLAY;
+    let wet=select(0.,smoothstep(0.,.012,level()-p.y),is_wet);
+    var sun=0.;
+    var tint=vec3f(0.);
+    if wet<1. {
+        let solar=sun_path(p,n,pixel,quality)*m.local_sun;
+        sun=solar.w;
+        tint=solar.rgb;
+    }
     var beam=key_rgb();
     var indirect_tint=vec3f(1.);
     var underwater=vec3f(0.);
-    if wilderness() && p.y<level() && sample_mode()!=CLAY {
+    if is_wet {
         let depth=level()-p.y;
-        let wet=smoothstep(0.,.012,depth);
         let refraction=ripple_focus(p,d,depth,pixel,clock_s());
         let flat=-refract(-d,UP,1./WATER_IOR);
         let refracted=normalize(mix(flat,refraction.light,Controls[8].y));
@@ -559,12 +598,13 @@ fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,tag:u32,quality:u32)->Ill
         indirect_tint=exp(-depth*DOWNWELLING);
     }
     let nl=dot(m.normal,d);
-    let front=max(0.,nl)*smoothstep(-.14,.08,dot(n,d));
+    let nd_mesh=dot(n,d);
+    let front=max(0.,nl)*smoothstep(-.14,.08,nd_mesh);
     let back=max(0.,-nl);
     let key=m.body*front+m.transmission*back;
     let diffuse=angular(sh,m.normal,p,w)*m.body;
     var through=vec3f(0.);
-    if thin {
+    if thin && any(m.transmission>vec3f(0.)) {
         // Against a cliff the two sides of a leaf see different spaces.
         let back_light=incident_probe(p-n*separation);
         through=m.transmission*angular(back_light,-m.normal,p,w);
@@ -575,20 +615,27 @@ fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,tag:u32,quality:u32)->Ill
     let rough=mix(m.rough,m.water_rough,m.film);
     let reflected=glossy(sh,reflect(-v,mirror_n),p,w,rough);
     let f0=select(.034,.027,thin);
-    let aspect=select(1.,1.+.51*Controls[7].z,thin);
-    let spec=ggx(m.normal,d,v,max(.21,m.rough),f0,f.across,aspect);
-    let coat=ggx(m.water_normal,d,v,max(.145,m.water_rough),.021,f.across,mix(1.,aspect,.32));
-    let finish=mix(spec,coat,m.film);
+    var finish=0.;
+    let spec_vis=smoothstep(-.05,.115,nd_mesh);
+    if sun>0. && spec_vis>0. {
+        let aspect=select(1.,1.+.51*Controls[7].z,thin);
+        var spec=0.;
+        if m.film<1. {spec=ggx(m.normal,d,v,max(.21,m.rough),f0,f.across,aspect);}
+        var coat=0.;
+        if m.film>0. {coat=ggx(m.water_normal,d,v,max(.145,m.water_rough),.021,f.across,mix(1.,aspect,.32));}
+        finish=mix(spec,coat,m.film)*spec_vis;
+    }
     let edge=fifth(1.-saturate(dot(m.normal,v)));
     let air_side=(f0+max(0.,1.-m.rough-f0)*edge)*(1.-.62*m.rough*m.rough);
     let ambient_spec=mix(air_side,sheen,m.film)*reflected;
     let energy=1.-mix(f0,mix(.022,sheen,.72),m.film);
-    let direct=beam*sun*(key*energy+finish*smoothstep(-.05,.115,dot(n,d)));
+    let direct=beam*sun*(key*energy+finish);
     var indirect=m.cavity*(diffuse+through)*energy+ambient_spec;
     // Keep the probe gather coherent across a leaf straddling the surface.
     // Diverging here on interpolated height lost positions and flat tags
-    // on the dry side in Metal. The submerged weight vanishes in air.
-    if wilderness() && thin && sample_mode()!=CLAY {
+    // on the dry side in Metal. Keep a 0.5 m buffer above level() so
+    // straddling leaves remain coherent while dry upper canopy skips it.
+    if wilderness() && thin && sample_mode()!=CLAY && p.y<level()+.5 {
         let h=max(0.,level()-p.y);
         let li=below_plane(p,h,d);
         let mat=window_fill(li,m.normal)*m.body+window_fill(li,-m.normal)*m.transmission;

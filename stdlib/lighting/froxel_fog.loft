@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Frustum volumes after Wronski, SIGGRAPH 2014. Linear HDR, world metres.
+use stdlib::core::stage_controls::{stage_controls}
 use wgsl "froxel_resolve.wgsl" as froxel
 use stdlib::lighting::xegtao::{AaaGuide}
 use stdlib::lighting::ibl_octa::{OpaqueLit,OctaRadiance}
@@ -13,14 +14,16 @@ target FroxelCells: rgba16f 80x1440
 target FroxelLut: rgba16f 80x1440
 
 pub schedule froxel_fog(medium,sun,lamp,far = 40.0,anisotropy = 0.48) {
+  stage_controls(FroxelControls,
+    far)
   pass inject_froxels reads [FrameUniform,OctaRadiance] writes [FroxelCells] {
     draw("froxel_fog.wgsl","screen","inject",vertices: 3,cull: none,
       medium: medium,sunlight: sun,lamplight: lamp,far: far,g: anisotropy,lut: "FroxelLut",dest: "FogWrite")
   }
-  pass integrate_columns reads [FrameUniform, FroxelCells] writes [FroxelLut as FroxelLutWr] {
-    dispatch(froxel::integrate, [10, 6, 1], FAR: far)
+  pass integrate_columns reads [FroxelControls, FrameUniform, FroxelCells] writes [FroxelLut as FroxelLutWr] {
+    dispatch(froxel::integrate, [10, 6, 1])
   }
-  pass fog_over_opaque reads [FrameUniform, AaaGuide, OpaqueLit, FroxelLut as FroxelLutRd] writes [ColorHdr] {
-    draw(froxel::screen, froxel::composite, vertices: 3, cull: none, FAR: far)
+  pass fog_over_opaque reads [FroxelControls, FrameUniform, AaaGuide, OpaqueLit, FroxelLut as FroxelLutRd] writes [ColorHdr] {
+    draw(froxel::screen, froxel::composite, vertices: 3, cull: none)
   }
 }

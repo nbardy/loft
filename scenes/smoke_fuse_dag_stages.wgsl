@@ -10,8 +10,8 @@ struct PixelCtx {
   time: f32,
 }
 
-override EXPOSURE_EV: f32 = 0.25;
-override HALO_GAIN: f32 = 0.35;
+const EXPOSURE_EV: f32 = 0.25;
+const HALO_GAIN: f32 = 0.35;
 
 @group(3) @binding(0) var BeautyOut: texture_storage_2d<rgba16float, write>;
 @group(3) @binding(1) var Src: texture_2d<f32>;

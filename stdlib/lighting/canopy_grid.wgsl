@@ -80,3 +80,19 @@ fn cg_sky(g: CgLight, n: vec3f) -> f32 {
 fn cg_indirect_irradiance(g: CgLight, n: vec3f, sky_rgb: vec3f) -> vec3f {
     return g.bounce + sky_rgb * cg_sky(g, n);
 }
+
+// Scale the floor by the opening so a sealed cell remains dark.
+fn cg_sky_soft(g: CgLight, n: vec3f, floor_gain: f32) -> f32 {
+    return clamp(0.55 * g.opening + 0.85 * dot(rc_safe_norm(n), g.moment),
+                 floor_gain * g.opening, 1.0);
+}
+
+fn cg_sample_biased(
+    bounce_tex: texture_2d<f32>, open_tex: texture_2d<f32>, sm: sampler,
+    p_world: vec3f, n_geo: vec3f, bias_m: f32,
+) -> CgLight {
+    // Total displacement in metres (e.g. CG_PITCH for a trunk). Suppress the
+    // built-in half-cell shift so zero bias samples the blade centre exactly.
+    let p = p_world + bias_m * rc_safe_norm(n_geo);
+    return cg_sample(bounce_tex, open_tex, sm, p, vec3f(0));
+}

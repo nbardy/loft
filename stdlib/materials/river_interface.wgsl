@@ -28,13 +28,13 @@ fn ri_contact_ao(xz: vec2f, center: vec2f, radius: vec2f) -> f32 {
     return 1.0 - 0.52 * exp(-t) * (1.0 - smoothstep(2.0, 4.0, t));
 }
 
-// Multiply dry albedo by 1 - 0.58*W once. Only the exposed side has an air coat.
+// Multiply dry albedo by 1 - 0.58*W once. Feather the air coat across the waterline.
 fn ri_wet_shelf(h_above_water: f32, grain: f32, spray: f32, connected: f32) -> vec3f {
     let tide = cw_sat(connected);
     let pore = cw_sat(grain);
     let h_mod = h_above_water + (pore - 0.5) * 0.09;
     let wet = max(cw_sat(spray), tide * (1.0 - smoothstep(0.10, 0.34, h_mod)));
-    let coat = tide * step(0.0, h_above_water) * (1.0 - smoothstep(0.08, 0.22, h_mod));
+    let coat = tide * smoothstep(-0.005, 0.025, h_above_water) * (1.0 - smoothstep(0.08, 0.22, h_mod));
     return vec3f(wet, coat, 0.06 + 0.06*pore);
 }
 
@@ -161,8 +161,10 @@ fn ri_eval_field(w_tex: texture_2d<f32>, xz: vec2f, origin: vec2f, pitch: f32, m
 fn ri_caustic(w_tex: texture_2d<f32>, bed_p: vec3f, n_bed: vec3f, l_sun: vec3f,
               origin: vec2f, pitch: f32, mean_y: f32, mean_grad_z: f32, foot_m: f32) -> f32 {
     let l = l_sun * inverseSqrt(max(dot(l_sun,l_sun), 1e-12));
+    if (l.y <= 0.0) { return 0.0; }
     let bed = ri_eval_field(w_tex, bed_p.xz, origin, pitch, mean_y, mean_grad_z);
-    if (l.y <= 0.0 || bed.valid == 0.0 || bed.h <= bed_p.y) { return 0.0; }
+    // A missing refracted path leaves the site's direct light at unit gain.
+    if (bed.valid == 0.0 || bed.h <= bed_p.y) { return 1.0; }
     let eta = CW_ETA_AIR_TO_WATER;
     let flat = refract(-l, vec3f(0,1,0), eta);
     var delta = (bed.h-bed_p.y) * flat.xz / flat.y;
@@ -175,7 +177,7 @@ fn ri_caustic(w_tex: texture_2d<f32>, bed_p: vec3f, n_bed: vec3f, l_sun: vec3f,
         let c = dot(l,n);
         let b = sqrt(1.0 - eta*eta*(1.0-c*c));
         let t = -eta*l + (eta*c-b)*n;
-        if (w.valid == 0.0 || h <= 0.0 || c <= 0.0 || t.y >= -1e-4) { return 0.0; }
+        if (w.valid == 0.0 || h <= 0.0 || c <= 0.0 || t.y >= -1e-4) { return 1.0; }
         let d = t.xz / -t.y;
         let residual = delta + h*d;
         var jac = identity;
@@ -188,11 +190,11 @@ fn ri_caustic(w_tex: texture_2d<f32>, bed_p: vec3f, n_bed: vec3f, l_sun: vec3f,
         }
         let det = determinant(jac);
         if (pass_id == 1) {
-            if (dot(n_bed,t) >= 0.0) { return 0.0; }
+            let face = smoothstep(-0.02, 0.08, -dot(n_bed,t));
             let s2 = 0.013 + 0.0096*h*h;
             let k = min(4.0, sqrt((1.0+s2)/(det*det+s2)));
             let eps = max(0.006, 0.5*foot_m);
-            let trust = (1.0-smoothstep(eps, 3.0*eps, length(residual))) * smoothstep(0.0, 0.12, det);
+            let trust = (1.0-smoothstep(eps, 3.0*eps, length(residual))) * smoothstep(0.0, 0.12, det) * face;
             return mix(1.0, k, trust * (1.0-smoothstep(0.015, 0.05, foot_m)));
         }
         var rhs = residual;
@@ -203,7 +205,7 @@ fn ri_caustic(w_tex: texture_2d<f32>, bed_p: vec3f, n_bed: vec3f, l_sun: vec3f,
         let step_q = mat2x2f(jac[1].y,-jac[0].y,-jac[1].x,jac[0].x)*rhs / determinant(jac);
         delta -= step_q * min(1.0, 0.12/max(length(step_q), 1e-6));
     }
-    return 0.0;
+    return 1.0;
 }
 
 fn ri_fall_pos(lip_p: vec3f, lip_vel: vec3f, tau: f32) -> vec3f {

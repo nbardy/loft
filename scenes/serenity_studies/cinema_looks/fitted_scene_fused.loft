@@ -6,12 +6,7 @@
 # into 1 Swapchain fragment pass without modifying `fitted_scene.loft` or `display.wgsl`.
 use stdlib::engines::forward_film::{forward_film}
 use self::fitted_scene::{SceneDepth}
-use wgsl "serenity_fuse_stages.wgsl" as ser override {
-  HALO_GAIN: 0.24,
-  HALO_THRESH: 0.42,
-  LOOK_MIX: 0.72,
-  VIGNETTE_AMT: 0.10,
-}
+use wgsl "serenity_fuse_stages.wgsl" as ser
 
 target DevelopedFused: rgba16f view
 
@@ -19,7 +14,7 @@ pub schedule print_scene_fused(plate_a, plate_b) {
   forward_film(plate_a, plate_b, SceneDepth, Lens, DevelopedFused)
   fuse {
     let dev_lin = DevelopedFused |> ser::stage_srgb_to_linear
-    let halo = dev_lin |> ser::stage_vision3_halation
+    let halo = dev_lin |> ser::stage_fitted_halation
     Swapchain = (dev_lin + halo)
       |> ser::stage_nocturnal_terminator_look
       |> ser::stage_serenity_finish

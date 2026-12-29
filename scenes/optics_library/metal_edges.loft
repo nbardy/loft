@@ -11,7 +11,7 @@ target Wrapped: rgba16f view
 
 schedule Main {
   pass trace_metal reads [FrameUniform] writes [Beauty as BeautyOut, Guide as GuideOut] {
-    dispatch(me::render_metal_edges, Beauty, AA_STRENGTH: 1.0, CAM_SHIFT_PX: 0.0, SHOW_OCCLUDER: 1u)
+    dispatch(me::render_metal_edges, Beauty)
   }
   light_wrap_linear(
     Beauty,

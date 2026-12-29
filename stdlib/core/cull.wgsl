@@ -4,13 +4,14 @@ struct Inst { lo: vec3<f32>, kind: u32, hi: vec3<f32>, row: u32 }
 @group(1) @binding(1) var<storage, read_write> draw_args: array<atomic<u32>>;
 @group(1) @binding(2) var<storage, read_write> visible: array<u32>;
 @group(1) @binding(3) var<storage, read> bases: array<u32>;
-override loft_draw_words: u32 = 4u;
 
 // Every row of every kind: frustum-test its derived AABB and bound the indirect draw.
 @compute @workgroup_size(64) fn cull(@builtin(global_invocation_id) g: vec3<u32>) {
   if frame.cold.x == LOFT_NONCE { return; }
   let i = g.x;
   if i >= arrayLength(&insts) { return; }
+  // DrawArgs has one record per kind. Indexed records add base_vertex.
+  let loft_draw_words = arrayLength(&draw_args) / max(1u, arrayLength(&bases));
   let b = insts[i];
   var outside = 0x3fu;
   for (var c = 0u; c < 8u; c++) {

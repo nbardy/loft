@@ -3,7 +3,7 @@
 // A 10 ms shutter spans about 72 mm at impact. The same instant
 // drives the curtain, its optical depth, reflection and impact foam.
 // Wind, bed lighting and the longer waves stay at the centre time.
-fn spray_time()->f32 {return clock_s()+Sample[0].w;}
+fn spray_time()->f32 {return clock_s()+Controls[9].w;}
 fn spillway()->Plunge {return Plunge(LIP,FALL_WIDTH,THROW_M,level());}
 fn spray_sources(p:vec3f,d:vec3f)->vec3f {
     let facing=max(0.,dot(sunlight(),d));
@@ -46,7 +46,7 @@ fn stream_in_air(background_rgb:vec3f,e:vec3f,d:vec3f,limit:f32,step_m:f32,pixel
     var tr=1.;
     var light=vec3f(0.);
     for(var i=0u;i<count;i++){
-        let p=e+d*(enter+(f32(i)+.5+.81*Sample[0].y)*dt);
+        let p=e+d*(enter+(f32(i)+.5+.81*Controls[9].y)*dt);
         let density=plunge_density(a,p,spray_time(),pixel);
         let total=dot(density,vec3f(1.));
         if total<.003 {continue;}
@@ -66,7 +66,7 @@ fn reflected_uv(p:vec3f)->vec2f {
     let clip=mirror_clip(vec3f(p.x,2.*level()-p.y,p.z));
     return .5+vec2f(.5,-.5)*clip.xy/max(.001,clip.w);
 }
-fn river_mirror(p:vec3f,d:vec3f,t:f32)->vec3f {
+fn river_mirror(p:vec3f,d:vec3f,t:f32,fresnel:f32)->vec3f {
     let dims=vec2f(frame.size.xy);
     let origin=vec3f(eye().x,2.*level()-eye().y,eye().z);
     let forward=eye_direction()*vec3f(-1,1,-1);
@@ -134,6 +134,7 @@ fn river_mirror(p:vec3f,d:vec3f,t:f32)->vec3f {
         reflected=max(vec3f(0.),mix(reflected,found,horizon));
     }
     let surface=mix(reflected,fallback,blend);
+    if fresnel<.03 {return surface;}
     let pixel=(t+length_m)*extent().x*2./dims.x;
     // The camera-to-pool segment is integrated after Fresnel. Include
     // the far leg here as well, so the bright air beside the cataract
@@ -145,38 +146,47 @@ fn river_mirror(p:vec3f,d:vec3f,t:f32)->vec3f {
 fn moist_air(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
     let dist=min(24.,t);
     let density=Controls[5].w;
-    if density<=0. {return rgb;}
+    if density<=0. || dist<=0. {return rgb;}
     let count=u32(clamp(ceil(dist/.232),12.,84.));
     let dt=dist/f32(count);
     var tr=1.;
     var add=vec3f(0.);
     let g=.53;
     let phase=(1.-g*g)*pow(1.+g*g-2.*g*dot(d,sunlight()),-1.5);
+    let k_phase=key_rgb()*phase;
+    let lvl=level();
+    let sky_z=Controls[5].z;
+    let crown=vec3f(.255,.376,.247);
     // Shift the entire quadrature between lens samples. The central
     // sample is an unjittered midpoint rule. No per-pixel white noise.
-    let start=.5+.926*Sample[0].x;
+    let start=.5+.926*Controls[9].x;
+    let q0=on_shadow_map(e+d*(dt*start));
+    let dq=on_shadow_map(e+d*(dt*(start+1.)))-q0;
     for(var j=0u;j<count;j++){
-        let p=e+d*(dt*(f32(j)+start));
+        let fj=f32(j);
+        let p=e+d*(dt*(fj+start));
         // The spray follows the channel. Wind bends its upper part
         // toward the crown, leaving the banks outside the densest air.
-        let shear=p.x-LIP.x-.147*max(0.,p.y-level()-.38);
+        let shear=p.x-LIP.x-.147*max(0.,p.y-lvl-.38);
         let spray=exp(-.589*shear*shear-.161*(p.z-LIP.z)*(p.z-LIP.z));
-        let humid=.00061+.00074*exp(-.81*max(p.y-level(),0.));
-        let gorge=smoothstep(2.1,7.34,p.y)*exp(-.221*p.x*p.x);
+        let humid=.00061+.00074*exp(-.81*max(p.y-lvl,0.));
+        var gorge=0.;
+        if p.y>2.1 {gorge=smoothstep(2.1,7.34,p.y)*exp(-.221*p.x*p.x);}
         let upper=smoothstep(1.758,4.93,p.y)*smoothstep(2.93,8.13,-p.z);
-        let plume=exp(-.378*shear*shear);
-        let cloud=upper*plume;
+        var cloud=0.;
+        if upper>0. {cloud=upper*exp(-.378*shear*shear);}
         let sigma=density*(humid+.037*spray+.004*gorge+.031*cloud);
-        let q=on_shadow_map(p);
+        let a=1.-exp(-sigma*dt);
+        if a<.0001 {continue;}
+        let q=q0+dq*fj;
         let visibility=.5*(beam_transmission(q+vec3f(.00063,-.00034,.0))+beam_transmission(q-vec3f(.00063,-.00034,.0)));
         // The upper gorge sees reflected foliage as well as sky. The
         // low cloud above the impact pool still sees the pale spray.
-        let crown=vec3f(.255,.376,.247);
-        let sky=outside(p,UP)*(.097+.184*spray)+crown*cloud*Controls[5].z*.236;
-        let source=sky+(.346+.323*cloud)*key_rgb()*phase*visibility;
-        let a=1.-exp(-sigma*dt);
+        let sky=outside(p,UP)*(.097+.184*spray)+crown*cloud*sky_z*.236;
+        let source=sky+(.346+.323*cloud)*k_phase*visibility;
         add+=tr*a*source;
         tr*=1.-a;
+        if tr<.004 {break;}
     }
     return rgb*tr+add;
 }

@@ -11,7 +11,7 @@ target Wrapped: rgba16f view
 
 schedule Main {
   pass trace_glass reads [FrameUniform] writes [Beauty as BeautyOut, Guide as GuideOut] {
-    dispatch(pl::render_prism_lens, Beauty, SAMPLES: 16u, DISPERSION_ON: 1u)
+    dispatch(pl::render_prism_lens, Beauty)
   }
   light_wrap_linear(
     Beauty,

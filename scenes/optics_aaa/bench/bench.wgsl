@@ -12,8 +12,8 @@
 @group(3) @binding(5) var Means: texture_2d<f32>;
 @group(3) @binding(6) var GuideIn: texture_2d<f32>;
 
-override SPP: u32 = 96u;
-override ONLY_CAUSTIC: u32 = 0u;
+const SPP: u32 = 96u;
+const ONLY_CAUSTIC: u32 = 0u;
 
 const CUT = vec3f(31.,26.,57.);
 const UP = vec3f(0.,1.,0.);

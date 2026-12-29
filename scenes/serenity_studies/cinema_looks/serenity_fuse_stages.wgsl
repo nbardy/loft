@@ -15,15 +15,15 @@ struct PixelCtx {
   time: f32,
 }
 
-override EXPOSURE_EV: f32 = 0.15;
-override SHIP_GAMMA: f32 = 1.18;
-override SHADOW_COOL: f32 = 0.42;
-override HALO_GAIN: f32 = 0.28;
-override HALO_THRESH: f32 = 0.85;
-override DRT_CONTRAST: f32 = 1.16;
-override LOOK_MIX: f32 = 0.72;
-override VIGNETTE_AMT: f32 = 0.10;
-override GRAIN_SEED: u32 = 2026u;
+const EXPOSURE_EV: f32 = 0.15;
+const SHIP_GAMMA: f32 = 1.18;
+const SHADOW_COOL: f32 = 0.42;
+const HALO_GAIN: f32 = 0.28;
+const HALO_THRESH: f32 = 0.85;
+const DRT_CONTRAST: f32 = 1.16;
+const LOOK_MIX: f32 = 0.72;
+const VIGNETTE_AMT: f32 = 0.10;
+const GRAIN_SEED: u32 = 2026u;
 
 @group(3) @binding(0) var PlateOut: texture_storage_2d<rgba16float, write>;
 @group(3) @binding(1) var Src: texture_2d<f32>;
@@ -234,6 +234,15 @@ fn stage_ship_stage_a(p: vec4f) -> vec4f {
 // Keeps `.a = 0.0` so `(base + halo).a == base.a`.
 @compute @workgroup_size(8, 8)
 fn stage_vision3_halation(@builtin(global_invocation_id) gid: vec3u) {
+  ser_halation(gid, HALO_THRESH, HALO_GAIN);
+}
+
+@compute @workgroup_size(8, 8)
+fn stage_fitted_halation(@builtin(global_invocation_id) gid: vec3u) {
+  ser_halation(gid, 0.42, 0.24);
+}
+
+fn ser_halation(gid: vec3u, threshold: f32, gain: f32) {
   let dst_dims = textureDimensions(Dst);
   if gid.x >= dst_dims.x || gid.y >= dst_dims.y {
     return;
@@ -249,12 +258,12 @@ fn stage_vision3_halation(@builtin(global_invocation_id) gid: vec3u) {
       let w = exp(-length(off) / 1.85);
       let sample_px = clamp(px + vec2i(dx, dy), vec2i(0), max_px);
       let raw = textureLoad(Src, sample_px, 0).rgb;
-      accum = accum + opt::optics_halation_energy(raw, HALO_THRESH, 16.0) * w;
+      accum = accum + opt::optics_halation_energy(raw, threshold, 16.0) * w;
       w_sum = w_sum + w;
     }
   }
   let energy = accum / max(w_sum, 1e-6);
-  let halo = opt::optics_halation_tint(energy, HALO_GAIN, 0.24, 0.03);
+  let halo = opt::optics_halation_tint(energy, gain, 0.24, 0.03);
   textureStore(Dst, px, vec4f(halo, 0.0));
 }
 
