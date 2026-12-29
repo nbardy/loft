@@ -16,6 +16,8 @@ import sys
 
 import numpy as np
 
+from fit_groom import fit_groom
+
 
 ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = ROOT / "out/expedition_8h_heads"
@@ -702,12 +704,27 @@ def bake(asset_root=ROOT):
     for s, (name, age) in enumerate(SUBJECTS):
         record = manifest["archetypes"][s]
         entry = record["archive"]
-        raw = (clay / f"{name}.delta_i8.bin").read_bytes()
+        delta = clay / f"{name}.delta_i8.bin"
+        if delta.is_file():
+            raw = delta.read_bytes()
+            body = archive(source / "aaa_hero_unified/tables", raw, s)
+        else:
+            # Packaged roots may omit the loose deltas and training tables.
+            # Verify both the complete payload and its original LFTD1 prefix
+            # before rebuilding the geometry, lids and support planes.
+            package = clay.parent / "archives" / f"s{s}.bin"
+            body = package.read_bytes()
+            report = json.loads((clay.parent / "bare_clay_h_g3_manifest.json").read_text())
+            hero = report["heroes"][s]
+            require(report["source_gnm_sha256"] == GNM_SHA and report["subject_abi_version"] == ABI
+                    and hero["subject"] == s and hero["name"] == name and digest(body) == hero["sha256"]
+                    and len(body) == hero["archive_bytes"] < 512000, f"s{s}: invalid package {package}")
+            print(f"Using verified hero archive {package}", file=sys.stderr)
+            raw = body[:HEADER.size + 3*N]
         has_tusks = s == 3
         require(record["subject_id"] == s and record["name"] == name
                 and record["has_tusks"] is has_tusks and digest(raw) == entry["raw_sha256"],
                 f"s{s}: identity, tusks or archive digest mismatch")
-        body = archive(source / "aaa_hero_unified/tables", raw, s)
         p, expr, drape, pose = expand(body, s, template, basis, g, tri, mirror)
         require(np.all((cross_products(p, tri)*ref).sum(1) > 0), f"s{s}: flipped base mesh")
         base.append(p)
@@ -772,6 +789,7 @@ def bake(asset_root=ROOT):
         report["heroes"].append(dict(subject=s, name=SUBJECTS[s][0], age=SUBJECTS[s][1],
                                      has_tusks=s == 3, drape_max_mm=peak, tiers=tiers,
                                      archive_bytes=len(body), sha256=digest(body)))
+    packed["GroomRoots"] = fit_groom(geom, topo, report["heroes"])
     for name, data in packed.items():
         (OUTPUT / "tables" / f"{name}.bin").write_bytes(data)
         report["tables"][name] = dict(bytes=len(data), sha256=digest(data))

@@ -104,17 +104,23 @@ fn hh2_triangle_audit(i: u32) -> vec4f {
     let i = u32(p.y)*textureDimensions(Z).x+u32(p.x);
     if hh2_audit()==5u { return hh2_triangle_audit(i); }
     if hh2_audit()==3u {
-        // Keep coil coverage separate from tiled fibers. The first blue
+        // Keep swept and coiled coverage separate from tiled fibers. The first blue
         // sample reports bin failure and the remainder tests the volume.
         var blue = 0.;
         if i==0u {
             // A skipped bake also leaves both error counters at zero.
-            // Require roots and either solid segments or volume deposits.
-            let empty = BinStats[8]==0u || (BinStats[9]==0u && (BinStats[7]==0u || BinStats[1]==0u));
-            blue = select(0.,1.,empty || BinStats[3]!=0u || BinStats[5]!=0u || BinStats[10]!=0u);
+            // Every style needs both bound roots and a populated medium.
+            let empty = BinStats[8]==0u || BinStats[9]==0u || (hh2_subject()!=1u && (BinStats[7]==0u || BinStats[1]==0u));
+            let expected = array<u32,5>(24,0,0,36,0)[hh2_subject()];
+            let failed = BinStats[11]!=expected || BinStats[12]!=0u || BinStats[13]!=0u || BinStats[14]>12000u;
+            blue = select(0.,1.,empty || failed || BinStats[3]!=0u || BinStats[5]!=0u || BinStats[10]!=0u);
         }
         else if i<=arrayLength(&HairVolume) { blue = select(0.,1.,(HairVolume[i-1u]>>24u)!=0u); }
-        return vec4f(textureLoad(Fibers,p,0).a,textureLoad(Coils,p,0).a,blue,1);
+        // One bit per red pixel survives half floats and sRGB without
+        // truncating the integer CDFs. This corner is outside the bust.
+        var coverage = textureLoad(Fibers,p,0).a;
+        if p.x<32 && p.y<48 { coverage=f32((BinStats[u32(p.y)]>>u32(p.x))&1u); }
+        return vec4f(coverage,textureLoad(Coils,p,0).a,blue,1);
     }
     let bg = textureLoad(Z,p,0)>=1.;
     let diffuse = textureLoad(Plate,p,0).rgb;

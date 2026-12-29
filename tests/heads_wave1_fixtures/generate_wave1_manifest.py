@@ -2,6 +2,7 @@
 
 uv run --offline --with numpy tests/heads_wave1_fixtures/generate_wave1_manifest.py --cycle1
 uv run --offline --with numpy --with pillow tests/heads_wave1_fixtures/generate_wave1_manifest.py --cycle1 --check-rgba PATH_TO_RENDER_DIRECTORY
+Append --require-4080s to verify all 20 GPU timings against the Super target.
 """
 
 import argparse
@@ -30,15 +31,21 @@ def jobs(phase=False, cycle=False):
             yield shot(s, f"clay_{yaw}", clay=1, yaw=yaw)
         if not phase:
             yield shot(s, "clay_expression", clay=1, yaw=20, expr=1)
+    # The shared lens starts at 22° and 82°. Test the actual 45°
+    # and 90° silhouettes without changing other lens consumers.
+    views = (("front", 0), ("three_quarter", 23), ("profile", 8), ("low_rim", 0))
     for s in range(5):
-        for angle, name in enumerate(("front", "three_quarter", "profile", "low_rim")):
-            yield shot(s, name, angle=angle, profile=True)
+        for angle, (name, yaw) in enumerate(views):
+            yield shot(s, name, angle=angle, yaw=yaw, profile=True)
         for crop, name in enumerate(("eye", "hairline", "oral"), 1):
             yield shot(s, name, crop=crop, expr=int(phase and crop==3))
         if phase:
             yield shot(s, "skin", crop=4)
         else:
             yield shot(s, "oral_expression", crop=3, expr=1)
+    if not phase:
+        for s in range(5):
+            yield shot(s, "groom", audit=3)
     if not cycle:
         return
     for s in range(5):
@@ -60,13 +67,14 @@ def jobs(phase=False, cycle=False):
     yield shot(1, "widths", crop=4, audit=2)
 
 
-def check_rgba(directory, phase=False, cycle=False):
+def check_rgba(directory, phase=False, cycle=False, require_4080s=False):
     from PIL import Image
 
     expected = list(jobs(phase, cycle))
-    if cycle:
-        from check_cycle1 import score, verify_receipt
-        optical = verify_receipt(directory, expected)
+    if cycle or require_4080s:
+        from check_cycle1 import profile, score, verify_receipt
+        wave = "c1" if cycle else "p1" if phase else "w1"
+        optical = verify_receipt(directory, expected, wave)
 
     def pixels(path):
         with Image.open(path) as image:
@@ -83,12 +91,18 @@ def check_rgba(directory, phase=False, cycle=False):
         if "clay=1" in job["set"] and "audit=0" in job["set"]:
             require(raw[::4] == raw[1::4] == raw[2::4], f"non-neutral clay: {path}")
             require(min(raw[::4]) < max(raw[::4]), f"empty clay plate: {path}")
+        if not phase and not cycle and job["angle"] == "groom":
+            from check_cycle1 import groom_probes, linear
+            groom_probes(int(key[1]), lambda label: linear(path))
+        if require_4080s and not cycle and job["also_profile"]:
+            params = dict(setting.split("=", 1) for setting in job["set"])
+            profile(directory / (job["id"]+"_profile.json"), int(params["subject"]), job["angle"], True)
         # A passing triangle map is identical across poses by construction.
         if "audit=5" not in job["set"]:
             require(checksum not in hashes.values(), f"duplicate view or inactive control: {path}")
         hashes[job["id"]] = checksum
     if cycle:
-        score(directory, optical)
+        score(directory, optical, require_4080s)
     print(json.dumps(hashes, indent=2))
 
 
@@ -96,12 +110,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--asset-root", type=Path, default=ROOT)
     parser.add_argument("--check-rgba", type=Path, metavar="DIRECTORY")
+    parser.add_argument("--require-4080s", action="store_true", help="require uncontended RTX 4080 SUPER profiles with --check-rgba")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--phase1", action="store_true", help="55 native Phase 1 reference views")
     mode.add_argument("--cycle1", action="store_true", help="Phase 1 plus paired raw and numerical RTX probes")
     args = parser.parse_args()
+    if args.require_4080s and not args.check_rgba:
+        parser.error("--require-4080s needs --check-rgba DIRECTORY")
     if args.check_rgba:
-        check_rgba(args.check_rgba, args.phase1, args.cycle1)
+        check_rgba(args.check_rgba, args.phase1, args.cycle1, args.require_4080s)
         return
     report = bake(args.asset_root)
     wave = "c1" if args.cycle1 else "p1" if args.phase1 else "w1"

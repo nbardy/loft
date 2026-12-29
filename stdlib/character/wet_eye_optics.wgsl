@@ -701,6 +701,67 @@ fn weye_softbox(ray: vec3f, lamp: WEYE_Light, blur: f32) -> vec3f {
     return weye_incident(lamp)*(smoothstep(0.0,.25,z)*(.9*core*core_hot+.1*halo)/projected);
 }
 
+// One lash distribution for both the aperture shadow and visible ribbons.
+// X is in group units. Shear the chart before testing group membership,
+// and invert that same shear when constructing a point on a ribbon.
+const WEYE_UPPER_GROUPS = 37u;
+const WEYE_LOWER_GROUPS = 23u;
+const WEYE_UPPER_LASHES = 3u*WEYE_UPPER_GROUPS;
+const WEYE_LASHES = WEYE_UPPER_LASHES+2u*WEYE_LOWER_GROUPS;
+const WEYE_LASH_STEPS = 6u;
+const WEYE_LASH_OFFSET = 0.33;
+
+fn weye_closure(eye: WEYE_Eye) -> f32 {
+    // A narrow canthus alone is no blink.
+    let mid = weye_lids(eye,0.5);
+    return 1.0-saturate((mid.y-mid.x)/max(0.64*eye.radius_mm,0.001));
+}
+
+// Group shear, signed distance beyond the lid and forward reach in mm.
+fn weye_lash_path(upper: bool, blink: f32, t: f32) -> vec3f {
+    let curl = select(0.22+0.27*t,-0.29+0.57*t-1.12*blink,upper);
+    let reach = select(3.3,5.6,upper)*t;
+    return vec3f(0.36*t,reach*curl,reach);
+}
+
+fn weye_lash_fan(group: u32, i: u32, count: u32, t: f32) -> vec2f {
+    let center = 0.5+0.21*(weye_hash(group)-0.5);
+    let noise = weye_hash(group*3u+i+73u);
+    let dx = (f32(i)+0.5)/f32(count)-0.5;
+    let at = center+dx*(0.86-0.61*t)+0.14*(noise-0.5);
+    let length_gate = 1.0-smoothstep(0.66+0.24*noise,0.80+0.24*noise,t);
+    return vec2f(at,length_gate);
+}
+
+fn weye_lash_point(eye: WEYE_Eye, seed: u32, lash: u32, t: f32) -> vec4f {
+    let upper = lash<WEYE_UPPER_LASHES;
+    let local = select(lash-WEYE_UPPER_LASHES,lash,upper);
+    let count = select(2u,3u,upper);
+    let groups = f32(select(WEYE_LOWER_GROUPS,WEYE_UPPER_GROUPS,upper));
+    let group = local/count;
+    let fan = weye_lash_fan(seed+group,local%count,count,t);
+    let path = weye_lash_path(upper,weye_closure(eye),t);
+    let u = (f32(group)+fan.x-0.5*path.x)/(groups-path.x);
+    let side = select(WEYE_LOWER,WEYE_UPPER,upper);
+    // Natural anatomical lash envelope: short/delicate near inner canthus,
+    // sweeping outward toward the temple with fine tapered tips (no comb teeth).
+    let env = smoothstep(0.03,0.34,u)*(1.0-0.22*smoothstep(0.86,1.0,u));
+    let scale = select(0.56,0.92,upper)*env;
+    let jitter = (weye_hash(seed+lash*11u+19u)-0.5)*0.48*t;
+    let sweep = ((u-0.30)*select(0.62,0.82,upper)+jitter)*path.z*scale;
+    var point: vec3f;
+    if t==0.0 {
+        // The shelf turns sideways at the canthi. A vertical offset
+        // alone leaves both outermost clumps hanging off the tear film.
+        point = weye_rim(eye,vec2f(u,0.5),side);
+    } else {
+        let root = weye_margin(eye,u,side);
+        point = root+vec3f(sweep,side*(WEYE_LASH_OFFSET+path.y*scale),WEYE_LID_MM+path.z*scale);
+    }
+    let radius = select(0.014,0.025,upper)*(1.0-0.82*t)*fan.y*smoothstep(0.01,0.16,u);
+    return vec4f(eye.center_mm+weye_gnm_axes(eye.center_mm.x>0.0)*point,radius);
+}
+
 // Seven sections of the curved lash curtain. Project from the actual
 // surface point to the roots, then follow the light through the tips.
 // Root clumps stay on the live splines as the fissure compresses.
@@ -710,39 +771,32 @@ fn weye_lash_coverage(eye: WEYE_Eye, p: vec3f, ray: vec3f, fp: f32, seed: u32) -
     let y = weye_lids(eye,(p.x-eye.span_mm.x)/span);
     let upper = p.y+2.0*slope.y > 0.5*(y.x+y.y);
     let side = select(-1.0,1.0,upper);
-    let groups = select(23.0,37.0,upper);
+    let groups = f32(select(WEYE_LOWER_GROUPS,WEYE_UPPER_GROUPS,upper));
     let strands = select(2u,3u,upper);
     let root = vec2f(p.x,select(y.x,y.y,upper));
     let dz = weye_front(eye,root)+WEYE_CONTACT_MM+WEYE_LID_MM-p.z;
-    // Estimate closure at midspan. A narrow canthus alone is no blink.
-    let mid = weye_lids(eye,0.5);
-    let blink = 1.0-saturate((mid.y-mid.x)/max(0.64*eye.radius_mm,0.001));
-    let reach = select(3.3,5.6,upper);
+    let blink = weye_closure(eye);
     let width = sqrt(0.045*0.045+fp*fp/6.0);
     var opacity = 0.0;
-    for (var j = 0; j < 7; j++) {
-        let t = f32(j)/6.0;
-        let path = dz+reach*t;
+    for (var j = 0u; j <= WEYE_LASH_STEPS; j++) {
+        let t = f32(j)/f32(WEYE_LASH_STEPS);
+        let guide = weye_lash_path(upper,blink,t);
+        let path = dz+guide.z;
         if (path < 0.0) { continue; }
         let q = p.xy+path*slope;
         let u = (q.x-eye.span_mm.x)/span;
         if (u <= 0.0 || u >= 1.0) { continue; }
         let lids = weye_lids(eye,u);
-        let curl = select(0.22+0.27*t,-0.29+0.57*t-1.12*blink,upper);
-        let gap = side*(q.y-select(lids.x,lids.y,upper))-0.33-reach*t*curl;
+        let gap = side*(q.y-select(lids.x,lids.y,upper))-WEYE_LASH_OFFSET-guide.y;
         let offset = gap/(0.25+0.22*t+fp);
         if (abs(offset)>3.6) { continue; }
         let band = weye_bell(offset);
-        let x = u*groups-0.36*t*(u-0.5);
+        let x = u*groups-guide.x*(u-0.5);
         let group = u32(max(0.0,floor(x)))+seed;
-        let center = 0.5+0.21*(weye_hash(group)-0.5);
         var cover = 0.0;
         for (var i = 0u; i < strands; i++) {
-            let noise = weye_hash(group*3u+i+73u);
-            let dx = (f32(i)+0.5)/f32(strands)-0.5;
-            let at = center+dx*(0.86-0.61*t)+0.14*(noise-0.5);
-            let length_gate = 1.0-smoothstep(0.66+0.24*noise,0.80+0.24*noise,t);
-            cover += length_gate*weye_bell((fract(x)-at)*span/(width*groups));
+            let fan = weye_lash_fan(group,i,strands,t);
+            cover += fan.y*weye_bell((fract(x)-fan.x)*span/(width*groups));
         }
         opacity = max(opacity,band*cover*0.045/width);
     }
@@ -896,7 +950,7 @@ fn weye_rim(eye: WEYE_Eye, uv: vec2f, side: f32) -> vec3f {
     let span = mix(0.055,0.125,saturate((y.y-y.x)/9.416));
     let turn = smoothstep(1.0-span,1.0,uv.x)-1.0+smoothstep(0.0,span,uv.x);
     let axis = vec2f(sin(1.57079633*turn),side*max(0.0,cos(1.57079633*turn)));
-    let xy = a.xy + axis*(0.33*t*t+0.66*s+3.31*s*s);
+    let xy = a.xy + axis*(WEYE_LASH_OFFSET*t*t+0.66*s+3.31*s*s);
     let z = mix(a.z+WEYE_LID_MM*(t+t*t*(1.0-t))+bow,weye_front(eye,xy)+0.86,s*s);
     return vec3f(xy,z-0.038*weye_pore(uv,side));
 }
