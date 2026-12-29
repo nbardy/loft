@@ -81,6 +81,12 @@ fn launch_controls() -> v4 { [fang_m,clod_share,shell_wear,throat_growth] }
 param plume_roll: f = 0 in 0..1
 param pearl: f = 0 in 0..1
 param patina: f = 0 in 0..1
+# Fraction of cross-grooves that follow a branching muscle fold.
+param oblique: f = 0 in 0..1
+# Fraction of the exposed lip with a dry cuticle and sand residue.
+param lip_wear: f = 0 in 0..1
+fn branching() -> f { oblique }
+fn worn_edge() -> f { lip_wear }
 param bank_break: f = 0 in 0..1
 fn bank_fracture() -> f { bank_break }
 fn pearl_light() -> f { pearl }
@@ -1247,7 +1253,7 @@ schedule Main {
     dispatch(empty_air::clear_air,3840)
   }
   pass drift reads [FrameUniform,SandHistory,BurrowSpine,SandPatch,Flights,Backwash,Detour,SkinTrace,Sling] writes [DustDensity,AirGrains,Brush] {
-    dispatch("transit.wgsl","transit",1152,decay: clod_decay,powder: powder,pocket: "pocket.wgsl",detour: "detour.wgsl",phase: "phase.wgsl",mass: "cloud_mass.wgsl",stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,current: current,
+    dispatch("transit.wgsl","transit",1152,decay: clod_decay,lip_wear: worn_edge,powder: powder,pocket: "pocket.wgsl",detour: "detour.wgsl",phase: "phase.wgsl",mass: "cloud_mass.wgsl",stage: stage,valves: valves,clouds: fog_settings,feeding: feeding,current: current,
       separation: separation,disperse: "disperse.wgsl",drag: "../../stdlib/physics/sand_drag.wgsl",
       surge: surge,path_shift: "path_shift.wgsl",knots: "../../stdlib/physics/sand_knots.wgsl",suspend: "suspend.wgsl",
       path: "../../stdlib/motion/burrow.wgsl",score: "score.wgsl",plume: plume,outer: outer_box,grid: "voxel.wgsl",
@@ -1521,7 +1527,7 @@ schedule Main {
       stops: stops,mode: mode,stage: stage,valves: valves,finish: finish,margins: margins,rings: shell_rings,bands: bands,
       score: "score.wgsl",camera: "camera.wgsl",projection: "projection.wgsl",sun: "sun.wgsl",
       core: "../../stdlib/materials/continuum.wgsl",tissue: "../../stdlib/materials/continuum_tissue.wgsl",
-      noise: "../../stdlib/noise/value3.wgsl",surface: "shade.wgsl",bank_colour: bank_colour,dust_controls: dust_controls,patina: hide_detail,wet_enamel: enamel_water,flank: flank,bed: "ground_height.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,shell_wear: mantle_wear,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,
+      noise: "../../stdlib/noise/value3.wgsl",surface: "shade.wgsl",bank_colour: bank_colour,dust_controls: dust_controls,patina: hide_detail,oblique: branching,lip_wear: worn_edge,powder: powder,wet_enamel: enamel_water,flank: flank,bed: "ground_height.wgsl",band: "band.wgsl",peristalsis: "../../stdlib/motion/peristalsis.wgsl",pump: pump,profiles: profiles,structure: structure,hood: hood,arch_support: arch_support,shell_wear: mantle_wear,rugae: "rugae.wgsl",helix: helix,thread_shape: thread_shape,
       clouds: fog_settings,plume: plume,outer: outer_box,grid: "voxel.wgsl",volume: "volume.wgsl",feeding: feeding,current: current,lighting: lighting)
   }
   table(ProbeHits,row: ProbeSample,capacity: 147456)

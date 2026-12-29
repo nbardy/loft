@@ -23,9 +23,12 @@ fn stage_settings()->vec4f{return {{STAGE}}();}
 // This is a second observation of Sling, never a second withdrawal.
 struct Stain { attached:atomic<u32>,trace:atomic<u32> }
 @group(1) @binding(10) var<storage,read_write> Brush:array<Stain>;
-fn brush_mark(i:u32,k:u32,loose:bool) {
-    if loose {atomicAdd(&Brush[i].trace,k);}
-    else {atomicAdd(&Brush[i].attached,k);}
+// Split the integer receipt once. Wet residue exchanges labels
+// continuously after release, even for a four-cell footprint.
+fn brush_mark(i:u32,k:u32,dry:f32) {
+    let residue=u32(round(f32(k)*dry));
+    if residue>0u {atomicAdd(&Brush[i].trace,residue);}
+    if k>residue {atomicAdd(&Brush[i].attached,k-residue);}
 }
 fn rub(latch:vec4f,t:f32,age:f32,mass:f32) {
     let film={{POWDER}}();
@@ -39,10 +42,12 @@ fn rub(latch:vec4f,t:f32,age:f32,mass:f32) {
     let b=count-a;
     let left=u32(round(f32(a)*(1.-latch.y)));
     let other=u32(round(f32(b)*(1.-latch.y)));
-    brush_mark(i,left,age>0.);
-    brush_mark(j,a-left,age>0.);
-    brush_mark(i+80u,other,age>0.);
-    brush_mark(j+80u,b-other,age>0.);
+    let exposure=min(.16,max(.001,.5*film.y));
+    let dry=mix(select(0.,1.,age>0.),smoothstep(0.,exposure,age),{{LIP_WEAR}}());
+    brush_mark(i,left,dry);
+    brush_mark(j,a-left,dry);
+    brush_mark(i+80u,other,dry);
+    brush_mark(j+80u,b-other,dry);
 }
 
 {{POCKET}}

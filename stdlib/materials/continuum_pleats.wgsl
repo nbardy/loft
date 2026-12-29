@@ -1,5 +1,5 @@
 // Closed 49.152 metre tissue chart. A phase is (d/dx, d/dy, value).
-// All slopes are per metre. The cross-cuts have exactly 128 periods.
+// All slopes are per metre. All windings make whole turns around x.
 struct PleatField { slope:vec2f, trench:f32, lost:f32 }
 fn pleat_noise(uv:vec2f,period:vec2i,key:u32)->vec3f {
     let t=tissue_field(uv,period,key);
@@ -22,7 +22,7 @@ fn pleat_band(p:vec3f,env:vec3f,foot:f32,inv:mat2x2f)->PleatField {
 }
 // profile.xy is the interval along the chart. Its last two components
 // give the amount of longitudinal release and added cross hatching.
-fn pleat_profile(chart:vec2f,foot:f32,inv:mat2x2f,anchor:f32,settings:vec4f,warp:vec2f,profile:vec4f,seed:u32)->PleatField {
+fn branching_pleats(chart:vec2f,foot:f32,inv:mat2x2f,anchor:f32,settings:vec4f,warp:vec2f,profile:vec4f,seed:u32,oblique:f32)->PleatField {
     let cycle=6.28318530718/49.152;
     let uv=chart/49.152;
     let key=continuum_hash(seed+8137u);
@@ -85,8 +85,30 @@ fn pleat_profile(chart:vec2f,foot:f32,inv:mat2x2f,anchor:f32,settings:vec4f,warp
     // The envelope has a derivative even when the relief under it
     // is locally flat. Omitting it makes a visible line at the bend.
     let branches=cross_weight.x*twig+vec3f(0.,cross_weight.y*twig.z,0.);
-    let b=pleat_band(fine+2.97*broad+1.67*breakage,branches,foot,inv);
+    var b=pleat_band(fine+2.97*broad+1.67*breakage,branches,foot,inv);
+    if oblique>0. {
+        // Two scales follow the same unwrapped muscle. Using phase
+        // after atan2 with fractional winding would leave a seam.
+        // The branch envelopes exchange height and its derivative.
+        let axis=vec3f(cycle,0.,angle);
+        let base=muscle*(6.28318530718/settings.y);
+        let braid=13.*axis+.18*base+1.31*broad+.42*tip;
+        let w=.5+.5*sin(braid.z);
+        let change=.5*cos(braid.z)*braid.xy*branches.z;
+        let high=pleat_band(1.41*base+31.*axis+2.17*breakage,
+                            w*branches+vec3f(change,0.),foot,inv);
+        let low=pleat_band(2.27*base-47.*axis+3.24*broad+.93*tip,
+                           (1.-w)*branches-vec3f(change,0.),foot,inv);
+        // Sum the variance of the unresolved, decorrelated slopes.
+        let scale=.74*oblique;
+        b=PleatField((1.-oblique)*b.slope+scale*(high.slope+low.slope),
+                     (1.-oblique)*b.trench+scale*(high.trench+low.trench),
+                     (1.-oblique)*(1.-oblique)*b.lost+scale*scale*(high.lost+low.lost));
+    }
     return PleatField(-settings.x*(a.slope+b.slope),a.trench+b.trench,settings.x*settings.x*(a.lost+b.lost));
+}
+fn pleat_profile(chart:vec2f,foot:f32,inv:mat2x2f,anchor:f32,settings:vec4f,warp:vec2f,profile:vec4f,seed:u32)->PleatField {
+    return branching_pleats(chart,foot,inv,anchor,settings,warp,profile,seed,0.);
 }
 fn pleat_field(chart:vec2f,foot:f32,inv:mat2x2f,anchor:f32,settings:vec4f,warp:vec2f,seed:u32)->PleatField {
     return pleat_profile(chart,foot,inv,anchor,settings,warp,vec4f(0.,1.,0.,0.),seed);

@@ -392,14 +392,17 @@ fn mantle_finish(under:Tissue,map:SkinMap,n:vec3f,along:vec3f,front:vec2f,
     let blood=saturate((.78*stem+.57*fork)*smoothstep(-.21,.25,bend.z+.32*plate.z));
     let thin=saturate(.72+.69*stock.z-.45*bend.z+.35*lip-.46*bed)
              *(1.-smoothstep(3.8,10.5,depth));
-    let water=scale*saturate(lining_finish().w*finish_settings().y)
+    var water=scale*saturate(lining_finish().w*finish_settings().y)
              *saturate(.18+.62*lip+.52*thin-.51*draw.z*coarse-.37*blood);
+    let worn={{LIP_WEAR}}()*lip;
+    let shelter=smoothstep(-.13,.30,-bend.z+.58*plate.z+.44*draw.z);
+    water*=mix(1.,.17+.83*shelter,worn);
     let blush=mix(under.base,vec3f(.51,.117,.099),.27*thin+.21*lip);
     let living=blush*exp(-blood*vec3f(.49,1.07,.71))*(1.+.32*draw.z*coarse);
     let colour=mix(horn,living,scale)*(1.+(.16+.19*exposure)*fine*thread.z);
     // Alter only the light that crossed the wall. Thick tongues and
     // unlit gaps retain their shadow even next to a glassy wet fold.
-    let through=mix(vec3f(1.),vec3f(1.11,1.51,2.85),thin)
+    let through=mix(vec3f(1.),mix(vec3f(1.11,1.51,2.85),vec3f(1.,.97,.89),{{LIP_WEAR}}()),thin)
                 *exp(-vec3f(.84,1.67,1.18)*blood);
     let t=normalize(along-n*dot(n,along));
     let b=cross(t,n);
@@ -417,7 +420,11 @@ fn mantle_finish(under:Tissue,map:SkinMap,n:vec3f,along:vec3f,front:vec2f,
     let power=(26./175.)*dot(variance,vec2f(dot(pull[0],pull[0]),dot(pull[1],pull[1])));
     let dry_rough=clamp(.47*under.rough+.336+.11*bed+.087*seam-.218*polish,.29,.86);
     let rough=mix(mix(dry_rough,under.rough,scale),.183,water);
-    let spread=continuum_fold_residual_variance(mix(under.rough,rough,amount),power*grip*grip*amount*amount);
+    // The dry rim retains unresolved cuticle slopes even if the
+    // water in a neighbouring fold has smoothed the coarse normal.
+    let lip_wear=worn*(1.-water)*(.6+.4*(1.-shelter));
+    let spread=continuum_fold_residual_variance(mix(under.rough,rough,amount),
+        power*grip*grip*amount*amount+.026*lip_wear*amount*amount);
     let skin=Tissue(saturate(mix(under.base,colour,amount)),normalize(n-g.x*t-g.y*b),
                     min(1.,spread),max(under.moisture,amount*water));
     return Patina(skin,mix(vec3f(1.),through,amount*scale),amount*water);
@@ -805,6 +812,8 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     if ch==45. {return vec4f(glands,1.);}
     if ch==46. {return vec4f(liquid,1.);}
     let pleat={{PLEAT}}();
+    let oblique={{OBLIQUE}}();
+    let mucosa_base=skin.base;
     // The flexing valve roll changes at every step. Anchor only the
     // phase of the small creases to its original material azimuth.
     if ch==78. || ch==79. {
@@ -814,9 +823,9 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         let code=select(pow((label+.055)/1.055,vec2f(2.4)),label/12.92,label<=vec2f(.04045));
         let uv=material_address(cell+vec2f(.5,416.5),true).xy;
         let unit_map=mat2x2f(1.,0.,0.,1.);
-        let tap=pleat_profile(uv,0.,unit_map,rest_valves().z,pleat,{{BREAKS}}(),{{FOLD_PROFILE}}(),seed);
+        let tap=branching_pleats(uv,0.,unit_map,rest_valves().z,pleat,{{BREAKS}}(),{{FOLD_PROFILE}}(),seed,oblique);
         if ch==78. {return vec4f(code,.5*tap.trench,1.);}
-        let fall=pleat_profile(uv,.48,unit_map,rest_valves().z,pleat,{{BREAKS}}(),{{FOLD_PROFILE}}(),seed);
+        let fall=branching_pleats(uv,.48,unit_map,rest_valves().z,pleat,{{BREAKS}}(),{{FOLD_PROFILE}}(),seed,oblique);
         let spread=continuum_fold_residual_variance(.23,fall.lost)-.23;
         return vec4f(.5+.42*tap.slope,spread,1.);
     }
@@ -824,7 +833,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     let folded=saturate(pleat.x/.028)*pleat_gate;
     var hollow=0.;
     if folded>0. {
-        let relief=pleat_profile(chart,foot,inv,rest_valves().z,pleat,{{BREAKS}}(),{{FOLD_PROFILE}}(),seed);
+        let relief=branching_pleats(chart,foot,inv,rest_valves().z,pleat,{{BREAKS}}(),{{FOLD_PROFILE}}(),seed,oblique);
         skin=continuum_pleats(skin,n,f.tangent,inv,relief,pleat_gate);
         hollow=relief.trench;
         if ch==77. {return vec4f(pleat_gate*vec3f(.67*hollow,5.*relief.lost,.35+.91*relief.slope.y),1.);}
@@ -872,7 +881,10 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
             let held=exp(-fall*fall)*(1.-smoothstep(8.,13.,lift));
             let sand=rim_load*rising*(.46+.2*leading+.17*up)*held;
             dose+=sand;
-            dry_load+=sand;
+            // Convert a display dose back to the same thickness
+            // unit that turn_film stores before mixing wet fractions.
+            let mass=-log(max(.001,1.-sand/max(.001,{{POWDER}}().x)))/9.43;
+            dry_load+=mix(sand,mass,{{LIP_WEAR}}());
         }
     }
     if dose>0. {
@@ -965,7 +977,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         doubled=cover.x*sleeve*brim.fall*lap;
     }
     let path_loss=exp(-3.24*(covered+doubled)-.98*scratched*(1.-.87*folded)-1.15*hood.y*brim.seam*sleeve
-        -folded*min(3.,pleat.x*53.)*hollow);
+        -folded*min(3.,pleat.x*53.)*hollow*(1.-.36*oblique));
     let trans=control.w*red_return*(1.-.91*coating)*path_loss*tissue_filter;
     let glow=vec3f(1.47,.42,.076)*grazing*max(0.,dot(n,l)+.37)*vis;
     let indirect=sky+bounce+inner*vec3f(.23,.046,.022)*max(0.,N.y+.26);
@@ -1011,7 +1023,10 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         if ch==33. {return vec4f(cheek,1.);}
         let film=gloss_map();
         let coated=saturate(inner+lip+tooth);
-        let outward_path=exit_layer(mat.base,pigment,glands.y+.41*glands.z,film.z*coated*(1.-tooth));
+        // A pleat darkens the incident light and lengthens the
+        // transmission path. Do not apply its pigment again at exit.
+        let exit_base=mix(mat.base,mucosa_base,oblique*pleat_gate*(1.-coating));
+        let outward_path=exit_layer(exit_base,pigment,glands.y+.41*glands.z,film.z*coated*(1.-tooth));
         let emerging=(subsurface+cheek)*outward_path*path_loss*transfer*mix(vec3f(1.),pad_filter,inner)*tissue_filter;
         let substrate_light=mat.base*(broad+direct)+emerging;
         var measured=substrate_light+spec*direct*1.8+rim+(sheen+sheen_wet)*sqrt(max(0.,lit.sky.w));
@@ -1148,7 +1163,9 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         let t=frame.eye.w;
         let edge=.46*(rub-.5)+.13*(fleck-.5)+.12*cos(6.*a+.71*s);
         let strip=1.-smoothstep(2.17,3.11,t+edge+.014*(p.y-31.));
-        let cover=strip*(1.-.65*inner)*(1.-smoothstep(3.,8.,depth)*inner);
+        // A traced sand film already follows this part of the roll.
+        let cover=strip*(1.-.65*inner)*(1.-smoothstep(3.,8.,depth)*inner)
+            *(1.-{{LIP_WEAR}}()*saturate(inner+lip));
         if wind_detail().z>.5 {
             // Dust caught on the skin inherits the existing irradiance.
             beauty=mix(beauty,beauty*vec3f(1.18,.92,.72),cover);
