@@ -31,6 +31,24 @@ def export_luts(port, folder, p):
                 f.write(" ".join(f"{((q>>j)&1023)/1023:.8f}" for j in (0,10,20))+"\n")
 
 
+def export_skin(folder, live):
+    """Unlit Continuum transfer maps, in metres on the 192 m mantle."""
+    if live["action"] != 7 or live.get("cuticle_detail", 0) <= 0:
+        raise ValueError("The packed chart is for a Saltwind crossing with cuticle detail")
+    settings = dict(seed=live["seed"], cuticle_detail=live["cuticle_detail"],
+                    fiber_breaks=live.get("fiber_breaks", 0), papillae=live.get("papillae", .91),
+                    veins=live.get("veins", .786), creases=live.get("creases", .863),
+                    saliva=live.get("saliva", .94))
+    size = "2048x4096"
+    with warm(folder, "scenes/salt_maw/studio.loft", size) as port:
+        for ch, name in enumerate(("Colour", "Normal", "Surface"), 10):
+            file = f"{name}.png"
+            answer = post(port, "/render", dict(size=size, out=file, live=settings | dict(channel=ch)))
+            if answer["status"] != "ok" or answer["metrics"]["warnings"] or not (folder / file).exists():
+                raise RuntimeError((name, answer))
+            print("Baked", file, flush=True)
+
+
 def expose(port, folder, live, shot, i, size, count, view):
     name = f"{shot['name']}-{i:04}"
     target = folder/(name+".png")
@@ -90,7 +108,10 @@ def main():
     cli.add_argument("--count",type=int)
     cli.add_argument("--pose", type=int, nargs="+",
                      help="Export meshes, bank clearance and cameras at these zero-based film frames")
+    cli.add_argument("--skin", action="store_true", help="Bake packed Continuum maps for the posed mantle")
     args = cli.parse_args()
+    if args.skin and not args.pose:
+        cli.error("--skin needs --pose")
     if args.pose and (args.names or args.check or args.first or args.count or min(args.pose)<0):
         cli.error("Use --pose with absolute frame numbers and no shot selection")
     plan = json.loads(args.plan.read_text())
@@ -100,6 +121,8 @@ def main():
     if receipt.exists() and json.loads(receipt.read_text())!=plan:
         raise ValueError("New cut needs a separate output folder")
     receipt.write_text(json.dumps(plan,indent=2)+"\n")
+    if args.skin:
+        export_skin(folder, plan["live"])
     size = plan["size"]
     shots = {q["name"]:q for q in plan["shots"]}
     with warm(folder, SCENE, size) as port:

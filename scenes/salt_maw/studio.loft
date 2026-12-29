@@ -9,7 +9,9 @@ param rig: f = 0 in 0..3
 param seed: f = 19 in 1..65535
 param detail: f = 1 in 0..1
 # 9 stores bits 31..8 of linear direct GGX luminance in RGB order.
-param channel: f = 0 in 0..9
+# 10–12 bake a 2:1 tall mantle chart for the Cycles pose. Base colour
+# uses sRGB, normal and roughness/moisture are untransformed bytes.
+param channel: f = 0 in 0..12
 # Set chart_m to the station of the selected swatch. The portrait
 # looks across the lip around 10 m and into the palate near 14 m.
 param chart_m: f = 2.64 in -192..38

@@ -6,6 +6,7 @@
 
 Inputs are Shell, BedCut and ViewFrame from negative.py --pose. Homogeneous
 materials isolate actual geometry, form shadows and bounced light.
+Use --skin for the Loft material atlas with a Principled wet coating.
 No air, loose grains, Loft surface nodes, shutter blur or film stock.
 """
 
@@ -23,12 +24,14 @@ parser.add_argument("source", type=Path)
 parser.add_argument("k", type=int)
 parser.add_argument("--samples", type=int, default=24)
 parser.add_argument("--width", type=int, default=1280)
-parser.add_argument("--neutral", action="store_true")
+choice = parser.add_mutually_exclusive_group()
+choice.add_argument("--neutral", action="store_true")
+choice.add_argument("--skin", action="store_true", help="Pack the unlit maps exported by negative.py --skin")
 parser.add_argument("--rake", action="store_true")
 parser.add_argument("--save-blend", action="store_true", help="Also save an editable posed scene")
 arg = parser.parse_args()
 src = arg.source.resolve()
-stamp = f"cycles-{arg.k}" + ("-neutral" if arg.neutral else "") + ("-rake" if arg.rake else "")
+stamp = f"cycles-{arg.k}" + ("-skin" if arg.skin else "") + ("-neutral" if arg.neutral else "") + ("-rake" if arg.rake else "")
 plan = json.loads((src / "plan.json").read_text())
 at = arg.k
 if at < 0 or arg.width % 2 or arg.width < 2 or arg.samples < 1:
@@ -136,6 +139,65 @@ dune = matter("Sand", (0.57, 0.299, 0.132), 0.85)
 neutral = matter("Grey card", (0.22, 0.22, 0.22), 0.64)
 
 
+def read_skin():
+    maps = {}
+    for name in ("Colour", "Normal", "Surface"):
+        path = src / (name + ".png")
+        if not path.is_file():
+            parser.error(f"Missing {path}. Include --skin when capturing the pose.")
+        image = bpy.data.images.load(str(path))
+        if tuple(image.size) != (2048, 4096):
+            parser.error(f"Invalid chart size for {path}")
+        image.colorspace_settings.name = "sRGB" if name == "Colour" else "Non-Color"
+        image.pack()
+        maps[name] = image
+    return maps
+
+
+def place_skin(material, maps):
+    tree = material.node_tree
+    link = tree.links.new
+    shader = tree.nodes.get("Principled BSDF")
+    shader.location = (245, 325)
+    tree.nodes.get("Material Output").location = (600, 325)
+
+    def add(kind, at):
+        node = tree.nodes.new("ShaderNode" + kind)
+        node.location = at
+        return node
+
+    uv = add("UVMap", (-1050, 60))
+    uv.uv_map = "Mantle"
+    sources = {}
+    for at, (label, image) in enumerate(maps.items()):
+        sample = add("TexImage", (-788, 488 - at * 332))
+        sample.image = image
+        link(uv.outputs["UV"], sample.inputs["Vector"])
+        sources[label] = sample.outputs["Color"]
+    link(sources["Colour"], shader.inputs["Base Color"])
+    unpack = add("NormalMap", (-308, 132))
+    unpack.uv_map = "Mantle"
+    link(sources["Normal"], unpack.inputs["Color"])
+    link(unpack.outputs["Normal"], shader.inputs["Normal"])
+    link(unpack.outputs["Normal"], shader.inputs["Coat Normal"])
+    split = add("SeparateColor", (-364, -205))
+    link(sources["Surface"], split.inputs["Color"])
+    link(split.outputs["Red"], shader.inputs["Roughness"])
+    glaze = add("Math", (-125, -255))
+    glaze.operation = "MULTIPLY"
+    glaze.inputs[1].default_value = 0.28
+    link(split.outputs["Green"], glaze.inputs[0])
+    link(glaze.outputs[0], shader.inputs["Coat Weight"])
+    shader.inputs["Coat IOR"].default_value = 1.34
+    shader.inputs["Coat Roughness"].default_value = .24
+
+
+if arg.skin:
+    charts = read_skin()
+    for material in (hide, lip, lining):
+        place_skin(material, charts)
+
+
 def clip_bank(vertices, triangles, uv, clearance):
     """Clip each terrain triangle to Loft's linearly interpolated BedCut >= 0."""
     if np.all(clearance >= 0):
@@ -196,7 +258,17 @@ def grids(name, offset, nx, ny, count, palette, wrapped=False):
             pitch * np.minimum(rows, 400)
             + arc * np.clip((rows - 400.0) / 16.0, 0, 1)
             + 0.16875 * np.maximum(0.0, rows - 416)
-        ) / (length + 9.0 + arc + 27.0)
+        )
+        if arg.skin:
+            # Same piecewise pitch as studio.wgsl. Keep the original
+            # rest UVs for painting and all non-packed materials.
+            delta = uv[:, 1] - length + 15.12
+            mantle = uv.copy()
+            mantle[:, 1] = .453125 + delta / np.where(delta < 0, 393.216, 98.304)
+            if mantle.min() < 0 or mantle.max() > 1:
+                raise ValueError("Skin outside the packed atlas")
+            mantle = mantle[triangles.ravel()]
+        uv[:, 1] /= length + 9.0 + arc + 27.0
     else:
         uv[:, 1] = rows / ny
     if name == "Bank":
@@ -223,6 +295,9 @@ def grids(name, offset, nx, ny, count, palette, wrapped=False):
     mesh.update(calc_edges=True)
     layer = mesh.uv_layers.new(name="Rest", do_init=False)
     layer.uv.foreach_set("vector", uv.ravel())
+    if arg.skin and name == "Valves":
+        layer = mesh.uv_layers.new(name="Mantle", do_init=False)
+        layer.uv.foreach_set("vector", mantle.ravel())
     mount(mesh)
 
 
@@ -246,6 +321,7 @@ bpy.ops.render.render(write_still=True)
             samples=arg.samples,
             width=arg.width,
             neutral=arg.neutral,
+            skin=arg.skin,
             rake=arg.rake,
             lens=cam.lens,
             shift=shift.tolist(),

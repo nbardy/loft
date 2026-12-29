@@ -126,11 +126,52 @@ fn direct(p:vec3f,n:vec3f,v:vec3f,mat:Tissue,rake:bool,solid:bool,finite:bool)->
 @vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
     return vec4f(array(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);
 }
+// Bake the undeformed Continuum stack in tangent space. A complete
+// turn is 2048 texels. Below row 352 the axial pitch opens by four.
+// Change pitch at a mesh row, or interpolating UVs across that row
+// moves the material when a valve bends. The switch is below the collar.
+fn mantle_atlas(uv:vec2f,texel:f32,channel:u32)->vec4f {
+    let h=uv.y-.90625;
+    let pitch=select(4.,1.,h>=0.);
+    let chart=vec2f(uv.x*49.152,-15.12+49.152*h*pitch);
+    let edge=smoothstep(6.8,9.45,chart.y);
+    let inside=smoothstep(10.23,11.67,chart.y);
+    let rim=edge*(1.-inside);
+    let base=mix(mix(vec3f(.185,.083,.042),vec3f(.34,.095,.042),edge),
+                 vec3f(.37,.046,.032),inside);
+    let n=vec3f(0.,0.,1.);
+    let t=vec3f(1.,0.,0.);
+    // The material basis uses cross(t,n), pointing down this chart.
+    // Cycles decodes the stored normal in positive texture V.
+    let inv=mat2x2f(1.,0.,0.,-1.);
+    let span=mat2x2f(texel,0.,0.,-pitch*texel);
+    let seed=ContinuumStatus[0].seed;
+    let d={{DRESSING}}();
+    let fp=pitch*texel;
+    var skin=tissue_finish(chart,fp,n,t,inv,.54*rim+.86*inside,.12*(1.-edge)+.38*rim,base,1.,seed);
+    if edge>0. {
+        skin=continuum_mucosa_filtered(skin,chart,fp,n,t,inv,inside,rim,
+                  {{LINING}}(),seed,saturate(d.y)).finish;
+    }
+    if d.y>0. {
+        let map=SkinMap(chart,inv,fp,texel,span);
+        skin=dress_mantle(skin,map,n,t,n,vec2f(0.),skin.moisture,d.y,d.z,seed).skin;
+    }
+    if channel==10u {return vec4f(skin.base,1.);}
+    let data=select(vec3f(skin.rough,skin.moisture,0.),.5+.5*skin.n,channel==11u);
+    // Exact UNORM data through the sRGB print attachment.
+    let code=round(255.*saturate(data))/255.;
+    return vec4f(select(code/12.92,pow((code+.055)/1.055,vec3f(2.4)),code>vec3f(.04045)),1.);
+}
 @fragment fn specimen_shot(@builtin(position) pixel:vec4f)->@location(0) vec4f {
     let size=vec2f(frame.size.xy);
     let uv=(pixel.xy-.5*size)*vec2f(1,-1)/size.x;
     let setting={{SETUP}}();
     let options={{CONTROLS}}();
+    if options.x>=10. {
+        let atlas=vec2f(pixel.x,size.y-pixel.y)/size.x;
+        return mantle_atlas(atlas,49.152/size.x,u32(options.x));
+    }
     let solid=options.y<.5;
     let scale=setting.y*.001;
     let fp=scale/size.x;
