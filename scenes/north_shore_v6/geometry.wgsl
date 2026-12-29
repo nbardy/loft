@@ -116,23 +116,47 @@ fn water_site(uv:vec2f)->vec3f {
     let z=mix(-19.,6.5,uv.y);let x=creek(z)+(uv.x-.5)*5.3;
     return vec3f(x,creek_wave(vec2f(x,z)).x,z);
 }
-// The 112 shrine-rock latitude bands resolve both walls of the cleft. This mesh
-// subsequently supplies the rooting triangles for shoots and crevice ferns.
+// Intersect each chart direction with a convex set of fracture planes. Wide
+// feet continue into the bank instead of turning back under a moss overhang.
 fn mantle_point(rock:u32,uv:vec2f)->vec3f {
-    let p=rock_point(rock,uv);let center=rock_shape(rock).xyz;
-    let outward=safeunit((p-center)*vec3f(.70,1.45,1.));
-    let cap=smoothstep(.54,.71,uv.y);
-    let bed=grain3(p*6.8+vec3f(2.3,.9,4.2));
-    let tufts=grain3(p*14.6+.91*bed);
-    let grain=.62*grain3(p*5.7)+.26*grain3(p*12.3+3.2)+.12*grain3(p*27.6);
-    let facet=.5-abs(2.*grain-1.);
-    let joint=p.y-center.y-.13+.082*(p.x-center.x)+.065*(grain3(p*3.8)-.5);
-    // Two bevels break at the bedding plane; soften their corners over 7 mm.
-    let bevel=sqrt(joint*joint+.007*.007);
-    let cut=clamp((.111-bevel)/.083,0.,1.)*smoothstep(.23,.82,outward.z);
-    let shelf=select(0.,.093*face_mat(uv),rock==0u);
-    let rise=.054*(facet-.25)-.123*cut+shelf+cap*(.051*(smoothstep(.24,.77,bed)-.45)+.018*(tufts-.5));
-    return p+outward*rise;
+    let r=rock_shape(rock);
+    let t=clamp(uv.y,0.,1.);let pole=t==0. || t==1.;
+    let u=select(fract(uv.x),0.,pole);
+    // Creek foam follows the shared obstacle profile. Close the two tiny
+    // latitude rings at a common vertex without changing the waterline.
+    if rock==1u || rock==3u || rock==7u {
+        let p=rock_point(rock,vec2f(u,t));
+        return select(p,vec3f(r.x,p.y,r.z),pole);
+    }
+    let lat=PI*(t-.5);let ring=circle(TURN*u)*select(cos(lat),0.,pole);
+    let d=vec3f(ring.x,sin(lat),ring.y);
+    let rake=.16-.39*rnd(rock);
+    let x=d.x+rake*d.z;let z=d.z-.72*rake*d.x;
+    let walls=max(abs(x)+.06*d.y,abs(z)+.115*d.y);
+    let corners=max(abs(.54*x+.77*z),abs(.74*x-.66*z)+.046*x);
+    let crown=d.y+.084*x+.057*z;
+    let shoulder=max(.64*abs(x)+.56*d.y,.63*abs(z)+.63*d.y);
+    let split=max(.47*x+.46*z+.57*d.y,-.54*x+.47*z+.54*d.y);
+    let bound=max(max(walls,corners),max(max(crown,-.76*d.y),max(shoulder,split)));
+    let axes=r.w*vec3f(1.16+.47*rnd(rock),.66+.21*rnd(rock+14u),.83+.33*rnd(rock+35u));
+    let q=d*axes/bound;
+    let p=r.xyz+q;
+    let bed=grain3(p*3.8+.47*f32(rock));
+    let moss=smoothstep(.57,.74,t);
+    // Shallow flaking follows the slant of the stone. Vary its reach
+    // along the face so that no cut runs all the way around the rock.
+    let layers=grain3(vec3f(p.x,4.*p.y+.57*p.x,p.z)*3.1+.36*bed);
+    let relief=r.w*(.091*(bed-.5)+.053*(layers-.5)+.019*(grain3(p*10.6)-.5));
+    let tuft=moss*min(1.,2.*r.w)*(.047+.035*(grain3(p*7.3)-.5));
+    var stone=p+d*(relief+tuft);
+    if rock==0u {
+        stone+=d*(.024*face_mat(vec2f(u,t)));
+        // The pedestal's lowest open ring is radius .43 at floor minus
+        // 9 mm. Seat the entire ring before easing into the sloping cap.
+        let seat=smoothstep(.47,.79,length(q.xz));
+        if d.y>0. {stone.y=mix(shrine_floor()+.006,stone.y,seat);}
+    }
+    return stone;
 }
 fn surface_vertex(kind:u32,id:u32,cell:u32,c:vec2f,uv:vec2f)->Vertex {
     let du=vec2f(.0007,0);let dv=du.yx;
@@ -145,13 +169,14 @@ fn surface_vertex(kind:u32,id:u32,cell:u32,c:vec2f,uv:vec2f)->Vertex {
     }
     case 1u,2u,3u: {
         let rock=id+array<u32,3>(0u,1u,4u)[kind-1u];
-        // Sample a one-cell secant so the shading normal follows the resolved
-        // wall of the undercut, including where the chart reverses slope.
+        // A one-cell secant bevels the ridges. At a welded pole the
+        // circumferential secant vanishes, so use the cap normal there.
         let step_uv=.5/vec2f(CHARTS[kind].yz);
         let dx=vec2f(step_uv.x,0);let dy=vec2f(0,step_uv.y);
         let n=cross(mantle_point(rock,uv+dy)-mantle_point(rock,uv-dy),
                     mantle_point(rock,uv+dx)-mantle_point(rock,uv-dx));
-        return vertex(mantle_point(rock,uv),n,uv,STONE,rock);
+        let normal=select(n,UP*sign(uv.y-.5),uv.y==0. || uv.y==1.);
+        return vertex(mantle_point(rock,uv),normal,uv,STONE,rock);
     }
     case 4u: {return boulder(id+8u,uv);}
     case 5u: {
@@ -191,7 +216,17 @@ fn surface_vertex(kind:u32,id:u32,cell:u32,c:vec2f,uv:vec2f)->Vertex {
         let p=water_site(edge);return vertex(vec3f(p.x,mix(-2.,p.y,uv.y),p.z),n,uv,WATER,1u);
     }
     case 14u: {let p=shrub_surface(cane(id),0u,0u,uv);return vertex(p.p,p.normal,uv,BARK,id+4096u);}
-    case 15u: {return grow_vertex(65312u+cell,c);}
+    case 15u: {
+        // The fallen cedar follows the cut bank. A broadside log across the
+        // whole channel reads as a flat black bar in the reflected sky.
+        let a=vec2f(-3.53,-3.76);let b=vec2f(-2.36,-7.86);
+        let axis=mix(a,b,uv.y);
+        let h=mix(terrain(a),terrain(b),uv.y)+.14-.14*sin(PI*uv.y);
+        let angle=TURN*uv.x;let across=normalize(vec2f(a.y-b.y,b.x-a.x));
+        let n=cos(angle)*vec3f(across.x,0,across.y)+sin(angle)*UP;
+        let r=(.26-.105*uv.y)*(.94+.06*cos(5.*angle));
+        return vertex(vec3f(axis.x,h,axis.y)+r*n,n,uv,CEDAR,150u);
+    }
     case 16u: {
         let v=trunk(8u+id,uv);return Vertex(v.p+vec3f(-.8,0,-26.),v.n,uv,v.tag);
     }
@@ -251,24 +286,39 @@ fn spray_site(i:u32)->Patch {
         let a=twig(i,vec2f(.5,0));let b=twig(i,vec2f(.5,1));let r=twig(i,vec2f(1.,0));
         if distance(a.p,b.p)<.03 {var dead:Patch;return dead;}
         origin=a.p;let delta=b.p-a.p;
-        let horizontal=length(delta.xz);let length_m=max(.1,length(delta));
+        let length_m=max(.1,length(delta));
         family=u32(mat_id(a.tag)==SPRAY);
         // Pitch the whole spray, then let its axis bend down under its own weight.
         along=normalize(delta+UP*(.27*length_m));
         side=normalize(r.p-a.p-along*dot(r.p-a.p,along));
         // The inherited twig chart points left on some limbs. Gravity remains world-down.
         if dot(cross(along,side),UP)<0. {side=-side;}
-        scale=vec3f(max(.10,distance(r.p,a.p)*2.),length_m,length_m);
+        // The low maple and the crossing bough form a broken silhouette
+        // in front of the distant boles. Leave space below the crossing.
+        let branch_id=i/8u;
+        let width=select(1.,1.32,branch_id/7u==4u || branch_id==7u);
+        scale=vec3f(max(.10,distance(r.p,a.p)*2.)*width,length_m,length_m);
     }else if i==5376u+47u {
-        // The front fissure has its own rhizome. A stalk rooted on the crown
+        // The front ledge has its own rhizome. A stalk rooted on the crown
         // sinks behind the convex moss shoulder before it reaches this face.
         let foot=crevice_support(vec2f(.3983,.7083));
         origin=foot.p+.001*foot.n;along=normalize(vec3f(-.118,-.956,.270));
         side=normalize(cross(UP,along));scale=vec3f(.80,.83,.83);
         family=2u;variant=3u;organ=47u;
     }else if i<6144u {
-        let id=i-5376u;let root=fern_root(id/12u);
+        let id=i-5376u;var root=fern_root(id/12u);
 
+        // Repeat rhizomes along the banks, keeping each whorl rooted in
+        // one place. Their overlapping arcs break up the bare soil edge.
+        let clump=id/12u;
+        if clump>=5u && clump<14u {
+            let site=array<vec3f,9>(
+                vec3f(-2.41,.84,1.09),vec3f(1.53,1.81,.92),
+                vec3f(-3.08,-.85,1.15),vec3f(1.91,-1.04,1.27),
+                vec3f(-3.18,-2.28,1.35),vec3f(-2.16,-5.25,1.12),
+                vec3f(.23,-4.10,.74),vec3f(2.58,.45,1.32),vec3f(-1.80,2.46,.90))[clump-5u];
+            root=vec4f(ground_point(site.xy)-UP*.014,site.z);
+        }
         let a=f32(id%12u)*2.399963+TURN*rnd(id/12u+17u);let age=frond_age(id);
         var dir=vec3f(cos(a),0,sin(a));
         if id/12u==3u {
@@ -292,7 +342,7 @@ fn spray_site(i:u32)->Patch {
             dir=normalize(radial*cos(turn)+cross(UP,radial)*sin(turn));
             span=(.36+.17*rnd(id+91u))*mix(.83,1.,age);
             if id==49u {
-                // An upturned crozier clears the undercut, then leans across the dark stone.
+                // An upturned crozier clears the shoulder, then leans across the dark stone.
                 dir=normalize(vec3f(-.60,0,.80));span=.66;
             }
         }
@@ -456,7 +506,7 @@ fn timber_site(i:u32)->Patch {
     let side=normalize(cross(UP,foot.n));let axis=cross(foot.n,side);
     let splinter=snag_site && chart.y>.42;
     var p=instance(foot.p-.001*foot.n,side,axis,foot.n,vec3f(.4+.93*rnd(i+73u),size*select(1.,.52,splinter),size),RIBBON,HEART,i);
-    p.p[0].w=f32(idx);return p;
+    p.p[0].w=f32(idx);p.n[2].w=pack_uv(uv);return p;
 }
 fn wake_site(i:u32)->Patch {
     var empty:Patch;let j=i-WAKE;let rock=j/48u;let r=rock_shape(rock);

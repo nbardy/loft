@@ -5,6 +5,20 @@ const MOSS_COUNT=196608u;
 const CAPACITY=524288u;
 const EMPTY=0xffffffffu;
 const UP=vec3f(0,1,0);
+// Keep the sun disk aligned in the visibility bake and both cameras.
+fn sun_axis()->vec3f {return normalize(vec3f(-.42,.84,-.39));}
+fn sun_ray(k:u32)->vec3f {
+    let s=sun_axis();let tangent=normalize(cross(UP,s));
+    return normalize(s+.042*(tangent*select(-1.,1.,k%2u==0u)+cross(s,tangent)*select(-1.,1.,k>=2u)));
+}
+fn oct_xy(n:vec3f)->vec2f {
+    let q=n/max(1.e-10,abs(n.x)+abs(n.y)+abs(n.z));
+    return select(q.xy,(1.-abs(q.yx))*select(vec2f(-1),vec2f(1),q.xy>=vec2f(0)),q.z<0.);
+}
+fn oct_normal(xy:vec2f)->vec3f {
+    let z=1.-abs(xy.x)-abs(xy.y);
+    return safeunit(vec3f(xy+select(vec2f(1),vec2f(-1),xy>=vec2f(0))*max(-z,0.),z));
+}
 const PROTO_PATCHES=512u;
 const TWIG=40u;
 const NEEDLE=41u;

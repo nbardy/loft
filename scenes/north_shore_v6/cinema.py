@@ -95,8 +95,8 @@ def main():
     p.add_argument("--png", action="store_true", help="Save denoised.png instead of default denoised.webp (q95)")
     p.add_argument("--keep-intermediates", action="store_true", help="Keep raw plane_*.png and *.pfm OIDN buffers")
     args = p.parse_args()
-    if not 1 <= args.batch <= 32 or not 1 <= args.spp <= 256:
-        p.error("batch must be 1..32 and spp 1..256 (Sobol sequence length)")
+    if not 1 <= args.batch <= 32 or not 1 <= args.spp <= 65535:
+        p.error("batch must be 1..32 and spp 1..65535 (16-bit film count)")
     if shutil.which("oidnDenoise") is None:
         p.error("Place oidnDenoise on PATH for the guided HDR pass")
     work = args.work.resolve()

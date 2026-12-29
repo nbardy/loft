@@ -26,37 +26,82 @@ fn water_optics(p:vec3f)->vec3f {
     let b=mix(textureLoad(CreekSurface,vec2i(q.x,one.y),0),textureLoad(CreekSurface,one,0),f.x);
     let wave=mix(a,b,f.y);
     let phase=dot(p.xz,vec2f(161.,103.))+1.4*sin(16.*p.z)+frame.eye.w*2.;
-    let ripple=.00019*cos(phase)*vec2f(161.,103.+22.4*cos(16.*p.z));
+    let ripple=.000073*cos(phase)*vec2f(161.,103.+22.4*cos(16.*p.z));
     let cell=p.xz*136.+.21*vec2f(sin(67.*p.z),sin(54.*p.x));
     let ring=1.-smoothstep(.044,.17,abs(length(fract(cell)-.5)-.34));
     return vec3f(wave.xy+ripple,wave.z*(.32+.68*ring));
 }
 {{RAYS}}
-fn sky(d:vec3f)->vec3f {
-    let gaps=smoothstep(.36,.62,fb(d.xz*13./max(.21,.54+d.y)+vec2f(0,3))+.16*d.y);
-    let horizon=smoothstep(-.11,.19,d.y);let clear=vec3f(.94,1.06,1.18);
-    let sunbreak=smoothstep(.64,.97,dot(d,normalize(vec3f(-.35,.82,-.51))));
-    // A cloud-bright break along the creek lights the glass along the reflected direction.
-    let opening=smoothstep(.855,1.105,dot(d,normalize(vec3f(-.19,.63,-.75)))+.29*fb(d.xz*7.3));
-    return opening*vec3f(3.16,3.48,3.83)+mix(vec3f(.026,.044,.031),clear*(1.15+1.72*sunbreak+.56*max(d.y,0.)),horizon*mix(.08+.92*gaps,1.,smoothstep(.2,.76,d.y)));
+// Red is depleted first. Extinction applies to both the sun and the eye.
+// Suspended particles scatter the diffuse sky into a camera segment. The
+// constant-source integral vanishes at zero depth and saturates in deep water.
+fn creek_transmittance(metres:f32)->vec3f {
+    return exp(-max(0.,metres)*vec3f(1.08,.48,.59));
+}
+fn creek_scatter(tr:vec3f)->vec3f {
+    return vec3f(.019,.111,.079)*(1.-tr);
+}
+
+// Project the solar disc, incoming sky directions and suspended droplets
+// onto the same opening in the crown. Positions and radii are in metres.
+const CROWN_HEIGHT=8.7;
+const CLEARING_CENTER=vec2f(-3.32,-3.76);
+const CLEARING_RADIUS=vec2f(1.53,1.94);
+fn crown_gap(q:vec2f)->f32 {
+    let r=length((q-CLEARING_CENTER)/CLEARING_RADIUS);
+    // Hanging foliage interrupts only the rim. A clear core keeps the key on
+    // the fern and the front of the plinth instead of mottling every surface.
+    let edge=r+.38*(fb(q*1.37)-.5)*smoothstep(.22,.85,r);
+    let core=1.-smoothstep(.18,1.12,edge);
+    // A narrow torn edge of the crown admits broken light across the
+    // cut bank. Project it through the very same aperture as the key.
+    let notch=length((q-vec2f(-5.71,-2.77))/vec2f(1.28,1.85));
+    let lace=smoothstep(.30,.64,fb(q*2.41));
+    return max(core,.21*lace*(1.-smoothstep(.18,1.12,notch)));
+}
+fn clearing(p:vec3f)->f32 {
+    let sun=sun_axis();
+    return crown_gap(p.xz+sun.xz*((CROWN_HEIGHT-p.y)/sun.y));
+}
+fn sun_flux(gap:f32)->vec3f {return vec3f(10.6,8.37,4.65)*(.012+gap);}
+fn foam_surface(n:vec3f)->SurfaceClosure {
+    return surface_closure(n,vec3f(.77,.82,.80),.85,1.,0.,0.,0.);
 }
 fn sky_at(origin:vec3f,d:vec3f)->vec3f {
-    var radiance=sky(d);
-    if d.y>.085 {
-        // The opening above the creek is also visible to reflected and indirect rays.
-        let t=(8.7-origin.y)/d.y;
-        if t>0. {
-            let q=origin.xz+t*d.xz;
-            let radius=length((q-vec2f(-2.8,-5.8))/vec2f(4.3,7.6));
-            let gap=1.-smoothstep(.49,1.19,radius+.25*(fb(q*.53)-.5));
-            radiance+=gap*vec3f(2.13,2.28,2.44);
-        }
+    // Above the modelled branches a second storey filters the broad skylight.
+    // A miss at grazing elevation sees distant trees, even along a reflection.
+    let horizon=smoothstep(-.09,.32,d.y);
+    let distant=vec3f(.046,.089,.075);
+    let canopy=fb(8.6*d.xz/(.64+max(0.,d.y))+.19*origin.xz);
+    let leaf=smoothstep(.22,.79,canopy);
+    let diffuse=vec3f(.56,.70,.78)*(.51+.57*leaf)*(.74+.37*max(0.,d.y));
+    var L=mix(distant,diffuse,horizon);
+    if d.y>.035 && origin.y<CROWN_HEIGHT {
+        let q=origin.xz+d.xz*((CROWN_HEIGHT-origin.y)/d.y);
+        // Give broken sky above the upstream water a longer, cooler reflection.
+        let edge=(q.x-creek(q.y))*.29;
+        let bend=exp(-edge*edge)*smoothstep(6.,13.,-q.y)*(1.-smoothstep(17.,27.,-q.y));
+        L+=bend*vec3f(.40,.66,.72)*(.32+.68*leaf);
+        L+=crown_gap(q)*vec3f(2.72,2.94,3.03);
     }
-    return radiance;
+    return L;
 }
-fn aerial_transmittance(dist:f32)->f32 {return exp(-.010*max(0.,dist-12.));}
-fn fog(p:vec3f,c:vec3f,dist:f32)->vec3f {
-    return mix(vec3f(.255,.294,.31),c,aerial_transmittance(dist));
+// The air is clear close to the lens. Mist collects over the shaded upstream
+// bend, separating overlapping trees without a grey veil over the near bank.
+fn creek_air(origin:vec3f,d:vec3f,dist:f32)->vec4f {
+    let ds=min(dist,38.)/12.;var tr=1.;var glow=vec3f(0);
+    for(var i=0u;i<12u;i++){
+        let p=origin+((f32(i)+.5)*ds)*d;
+        let dx=p.x-creek(p.z);
+        let low=exp(-.088*dx*dx)*(1.-smoothstep(1.4,6.8,p.y));
+        let bend=smoothstep(2.3,9.5,-p.z);
+        let damp=low*(.16+.84*bend);
+        let fog=exp(-ds*(.004+.054*damp));
+        let ambient=mix(vec3f(.037,.064,.068),vec3f(.149,.255,.232),damp);
+        let shaft=vec3f(.63,.48,.25)*clearing(p);
+        glow+=tr*(1.-fog)*(ambient+shaft);tr*=fog;
+    }
+    return vec4f(glow,tr);
 }
 // The length of screen-Y's world-space row is cot(vertical FOV / 2).
 // Use full film height even when tracing a native crop of that film.
@@ -252,15 +297,16 @@ fn shade_material(id:u32,m:u32,p:vec3f,n0:vec3f,uv:vec2f,v:vec3f,fp:f32,finish:p
             // Preserve a quiet mineral fabric over the much larger chipped planes.
             let fabric=grain3(p*168.)-.5;
             col*=1.+.055*fabric*(1.-smoothstep(.001,.006,fp));
-            let cool=vec3f(.212,.235,.24)*(.80+.30*broad);
-            col=mix(col,cool,select(.06,.36,lamp));
+            let cool=vec3f(.224,.219,.197)*(.80+.30*broad);
+            col=mix(col,cool,select(.06,.22,lamp));
             let lichen=smoothstep(.64,.79,grain3(p*26.)+.10*(broad-.5));
             col=mix(col,vec3f(.251,.268,.204),.25*lichen);
             if !peb && !lamp {
-                let center=rock_shape(organ).xyz;
-                let seam=p.y-center.y-.13+.082*(p.x-center.x)+.065*(grain3(p*3.8)-.5);
-                let damp=(1.-smoothstep(.014,.13,abs(seam)))*smoothstep(.13,.86,n0.z);
-                col*=.85-.35*damp;
+                // Contact shadow comes from the displaced geometry. Let moisture
+                // follow the waterline instead of painting a ring through the rock.
+                let damp=1.-smoothstep(.025,.34,p.y-creek_wave(p.xz).x+.05*(broad-.5));
+                let grain=grain3(vec3f(p.x,3.*p.y+.47*p.x,p.z)*9.);
+                col*=mix(vec3f(.95,.85,.72),vec3f(.61,.60,.51),damp)*(.81+.38*grain);
             }
             if peb {col*=mix(vec3f(.48,.55,.59),vec3f(1.13,1.08,.92),rnd(organ+88u));}
         }
@@ -269,7 +315,7 @@ fn shade_material(id:u32,m:u32,p:vec3f,n0:vec3f,uv:vec2f,v:vec3f,fp:f32,finish:p
     if cover>0. {
         let moss=box_map(2u,coord,n0,v,fp);
         let fresh=.69*grain3(p*4.8+.53*broad)+.31*grain3(p*16.);
-        let velvet=moss.color*mix(vec3f(.69,.82,.62),vec3f(1.28,1.09,.73),smoothstep(.31,.69,fresh))*moss.sky;
+        let velvet=moss.color*mix(vec3f(.49,.75,.71),vec3f(1.09,1.04,.66),smoothstep(.31,.69,fresh))*moss.sky;
         col=mix(col,velvet*select(.76,.93,lamp),cover);grad=mix(grad,moss.tilt,cover);width4=mix(width4,moss.width4,cover);
     }
     let bent=relief_normal(n0,grad,v);
@@ -278,7 +324,7 @@ fn shade_material(id:u32,m:u32,p:vec3f,n0:vec3f,uv:vec2f,v:vec3f,fp:f32,finish:p
     (*finish).velvet=.31*cover;
     if m==STONE && cover<1. {
         let bank=1.-smoothstep(.8,2.25,abs(p.x-creek(p.z)));
-        let level=.095+max(0.,-p.z-4.)*.044-.027*tanh((p.z+.55)*3.);
+        let level=creek_wave(p.xz).x;
         let film=bank*(1.-cover)*(1.-smoothstep(.05,.47,p.y-level-.10*(broad-.5)));
         if film>.001 {
             var coat=openpbr_defaults();
@@ -322,12 +368,6 @@ fn forest_eval(s:SurfaceClosure,finish:ForestFinish,v:vec3f,l:vec3f)->vec3f {
     let alpha=max(vec2f(.001),vec2f(s.rough*s.rough));
     // OpenPBR energy-preserving rough diffuse and dielectric GGX share the sheet's front budget.
     return nl*((1.-s.coat)*eval_eon_diffuse(wo,wi,s.body,.31)+s.coat*eval_multiscatter_ggx(wo,wi,alpha,s.f0,vec3f(1)));
-}
-fn direct_approx(id:u32,p:vec3f,s:SurfaceClosure,finish:ForestFinish,v:vec3f)->vec3f {
-    let hemi=.48+.52*s.n.y;let upper=vec3f(.63,.73,.79)*hemi+vec3f(.14,.18,.11);
-    let back=vec3f(.18,.21,.12)+vec3f(.69,.80,.83)*(1.-hemi);
-    return surface_sky(s,v,upper,back,upper)*(.69+.31*open_sky(p))+
-        forest_eval(s,finish,v,normalize(vec3f(-.69,.73,.19)))*vec3f(2.65,2.32,1.73)*(.44+.56*open_sky(p));
 }
 fn lantern_nee(p:vec3f,s:SurfaceClosure,finish:ForestFinish,v:vec3f,xi:vec2f)->vec3f {
     let delta=firelight()-p;let rr=dot(delta,delta);if rr>4. {return vec3f(0);}

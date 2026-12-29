@@ -1,5 +1,5 @@
 // Joe–Kuo Sobol direction numbers, first 8 bits of 48 dimensions.
-// A digital shift is constant per pixel and dimension across all 256 paths.
+// Each 256-path net gets its own digital shift. Keep the original first net.
 const SOBOL=array<vec2u,48>(
     vec2u(0x10204080u,0x01020408u),
     vec2u(0xf0a0c080u,0xffaacc88u),
@@ -50,7 +50,9 @@ const SOBOL=array<vec2u,48>(
     vec2u(0x3060c080u,0x479e2478u),
     vec2u(0xb0e0c080u,0x1bee9c78u));
 fn sobol(index:u32,dim:u32,scramble:u32)->f32 {
-    let gray=index^(index>>1u);let dirs=SOBOL[dim];var shift=scramble^(dim*2654435761u);
+    // Without the block salt paths 256..511 replay 255..0 in reverse.
+    let i=index&255u;let gray=i^(i>>1u);let dirs=SOBOL[dim];
+    var shift=scramble^(dim*2654435761u)^((index>>8u)*0x85ebca6bu);
     shift=(shift^(shift>>16u))*0x7feb352du;shift=(shift^(shift>>15u))*0x846ca68bu;shift^=shift>>16u;
     for(var bit=0u;bit<8u;bit++){
         if ((gray>>bit)&1u)!=0u {shift^=((dirs[bit>>2u]>>(8u*(bit%4u)))&255u)<<24u;}
