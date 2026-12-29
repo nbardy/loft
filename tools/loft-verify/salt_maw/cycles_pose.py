@@ -4,7 +4,7 @@
 # ///
 """Reconstruct a frozen Salt Maw pose with an editable Cycles light rig.
 
-Inputs are the two raw buffers from negative.py --pose. Homogeneous
+Inputs are Shell, BedCut and ViewFrame from negative.py --pose. Homogeneous
 materials isolate actual geometry, form shadows and bounced light.
 No air, loose grains, Loft surface nodes, shutter blur or film stock.
 """
@@ -40,6 +40,15 @@ for shot in plan["shots"]:
     at -= shot["frames"]
 else:
     parser.error("Frame beyond end of film")
+cut_path = src / f"BedCut-{arg.k}.bin"
+if not cut_path.is_file() or cut_path.stat().st_size != 257 * 193 * 4:
+    parser.error(
+        f"Missing or incomplete {cut_path}. Re-export frame {arg.k} with "
+        f'negative.py "{src / "plan.json"}" "{src}" --pose {arg.k}'
+    )
+bed_cut = np.fromfile(cut_path, dtype="<f4")
+if not np.isfinite(bed_cut).all():
+    parser.error(f"Non-finite bank clearance in {cut_path}")
 nodes = np.fromfile(src / f"Shell-{arg.k}.bin", dtype="<f4").reshape(220826, 8)
 view = np.fromfile(src / f"ViewFrame-{arg.k}.bin", dtype="<f4").reshape(6, 4)
 assert np.isfinite(nodes[:200322]).all() and np.isfinite(view).all()
@@ -127,6 +136,44 @@ dune = matter("Sand", (0.57, 0.299, 0.132), 0.85)
 neutral = matter("Grey card", (0.22, 0.22, 0.22), 0.64)
 
 
+def clip_bank(vertices, triangles, uv, clearance):
+    """Clip each terrain triangle to Loft's linearly interpolated BedCut >= 0."""
+    if np.all(clearance >= 0):
+        return vertices, triangles, uv
+    field = clearance[triangles]
+    whole = (field >= 0).all(axis=1)
+    crossing = ~whole & (field > 0).any(axis=1)
+    points = np.column_stack((vertices, uv)).astype(float)
+    edges = {}
+    boundary = []
+    pieces = []
+    for tri in triangles[crossing]:
+        polygon = []
+        for a, b in zip(tri, (tri[1], tri[2], tri[0])):
+            da, db = float(clearance[a]), float(clearance[b])
+            if da >= 0:
+                polygon.append(a)
+            # A vertex exactly on the cut is already part of the polygon.
+            # Only strict sign changes need a new point shared by both faces.
+            if da * db < 0:
+                edge = (min(a, b), max(a, b))
+                if edge not in edges:
+                    edges[edge] = len(points) + len(boundary)
+                    t = da / (da - db)
+                    boundary.append(points[a] + t * (points[b] - points[a]))
+                polygon.append(edges[edge])
+        for i in range(1, len(polygon) - 1):
+            pieces.append((polygon[0], polygon[i], polygon[i + 1]))
+    faces = triangles[whole]
+    if boundary:
+        points = np.vstack((points, boundary))
+        faces = np.vstack((faces, np.asarray(pieces, dtype="i")))
+    # Leave no loose vertices filling the aperture in the editable mesh.
+    used, indices = np.unique(faces.ravel(), return_inverse=True)
+    points = points[used].astype("f4")
+    return points[:, :3], indices.reshape(-1, 3).astype("i"), points[:, 3:]
+
+
 def grids(name, offset, nx, ny, count, palette, wrapped=False):
     width = nx + 1
     stride = width * (ny + 1)
@@ -136,9 +183,7 @@ def grids(name, offset, nx, ny, count, palette, wrapped=False):
     triangles = (face[:, None] + np.array([[0, width, 1, 1, width, width + 1]], dtype="i")).reshape(
         -1, 3
     )
-    # Keep two distinct UVs at the joined seam. Assign coordinates to
-    # loops before welding the final column to the first in position.
-    local = triangles.ravel() % stride
+    local = np.arange(len(vertices), dtype="i") % stride
     uv = np.empty((local.size, 2), dtype="f4")
     uv[:, 0] = (local % width) / nx
     rows = (local // width).astype(float)
@@ -154,6 +199,12 @@ def grids(name, offset, nx, ny, count, palette, wrapped=False):
         ) / (length + 9.0 + arc + 27.0)
     else:
         uv[:, 1] = rows / ny
+    if name == "Bank":
+        vertices, triangles, uv = clip_bank(vertices, triangles, uv, bed_cut)
+        if not len(triangles):
+            return
+    # Keep distinct loop UVs before welding the two ends of a wrapped grid.
+    uv = uv[triangles.ravel()]
     if wrapped:
         triangles[triangles % width == nx] -= nx
     mesh = bpy.data.meshes.new(name)

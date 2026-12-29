@@ -65,13 +65,13 @@ def expose(port, folder, live, shot, i, size, count, view):
 
 
 def export_pose(port, folder, plan, frame):
-    """The shutter centre, including the deformed bank and final world camera."""
+    """The shutter centre, including the bank's signed clearance and final world camera."""
     i = frame
     for shot in plan["shots"]:
         if i < shot["frames"]:
             t = shot["start"]+(i+.5)*(shot["end"]-shot["start"])/shot["frames"]
             live = plan["live"] | shot["lens"] | dict(samples=1, subpixel=0, subframe=1)
-            for name in ("Shell", "ViewFrame"):
+            for name in ("Shell", "BedCut", "ViewFrame"):
                 data = buffer(port, name, live=live, t=t)
                 (folder / f"{name}-{frame}.bin").write_bytes(data)
             return
@@ -89,7 +89,7 @@ def main():
     cli.add_argument("--first",type=int,default=0)
     cli.add_argument("--count",type=int)
     cli.add_argument("--pose", type=int, nargs="+",
-                     help="Export meshes and cameras at these zero-based film frames")
+                     help="Export meshes, bank clearance and cameras at these zero-based film frames")
     args = cli.parse_args()
     if args.pose and (args.names or args.check or args.first or args.count or min(args.pose)<0):
         cli.error("Use --pose with absolute frame numbers and no shot selection")
