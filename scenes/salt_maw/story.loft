@@ -865,6 +865,8 @@ struct Reaction { nose: v4, back: v4, bore: v4, geometry: v4 }
 struct Mote { p: v4, d: v4 }
 struct Beam { source: u, shade: u }
 struct Trace { a: u, b: u, c: u, d: u }
+# Two quantities in 1/4096 m³, then the momentum at detachment.
+struct Carriage { taken: u, shed: u, east: u, south: u, lift: u }
 struct ProbeSample { origin: v4, sight: v4, hit: v4, light: v4 }
 struct Lamp { source:v4, once:v4, twice:v4 }
 struct SurfaceLight { sky:v4, body:v4, ground:v4, second:v4, through:v4, outgoing:v4 }
@@ -1125,6 +1127,7 @@ schedule Main {
   table(Slide,row: PrintRow,capacity: 961536)
   table(Landed,row: PrintRow,capacity: 315)
   table(ClodMass,row: PrintRow,capacity: 961536)
+  table(OnSkin,row: Carriage,capacity: 961536)
   table(Chambers,row: PrintRow,capacity: 961536)
   table(Parcels,row: PrintRow,capacity: 961536)
   table(Released,row: PrintRow,capacity: 313)
@@ -1136,7 +1139,7 @@ schedule Main {
   table(Support,row: Setting,capacity: 445440)
   table(Roof,row: Setting,capacity: 445440)
   table(Compression,row: Setting,capacity: 445440)
-  table(BiteStamp,row: Setting,capacity: 46)
+  table(BiteStamp,row: Setting,capacity: 47)
   table(BiteLoad,row: Setting,capacity: 313)
   # Predict once, then rebuild from the corrected stroke. reset_slide
   # clears all additive budgets so only the final discharge survives.
@@ -1150,7 +1153,7 @@ schedule Main {
         lag: "../../stdlib/motion/inertia_sample.wgsl",follow: "follow_tip.wgsl",flex: flex,profiles: profiles,
         structure: structure,hood: hood,arch_support: arch_support,shell_wear: mantle_wear,rugae: "rugae.wgsl",horn: "horn.wgsl",helix: helix,thread_shape: thread_shape,dentition: dentition)
     }
-    pass reset_slide reads [FrameUniform,BiteStamp as FlightStamp] writes [Shove,Slide,Landed,Driver,ClodMass] {
+    pass reset_slide reads [FrameUniform,BiteStamp as FlightStamp] writes [Shove,Slide,Landed,Driver,ClodMass,OnSkin] {
       dispatch(clear_slide::clear,7512)
     }
     pass move_flanks reads [FrameUniform,BiteStamp as FlightStamp,SkinTrace] writes [Shove,Driver] {
@@ -1167,8 +1170,8 @@ schedule Main {
     pass count_clods reads [FrameUniform,BiteStamp as FlightStamp,Quota,Parcels] writes [Issued,Released] {
       dispatch(tally::sum_air,1)
     }
-    pass throw_sand reads [FrameUniform,BiteStamp as FlightStamp,Shove,Chambers,Issued,SandHistory,Driver,SkinTrace,Parcels,Released] writes [Flights,Slide,Landed,Sling,ClodMass] {
-      dispatch("leap_spray.wgsl","cast_spray",1152,pocket: "pocket.wgsl",scarp: "scarp.wgsl",noise: "../../stdlib/noise/value3.wgsl",
+    pass throw_sand reads [FrameUniform,BiteStamp as FlightStamp,Shove,Chambers,Issued,SandHistory,Driver,SkinTrace,Parcels,Released] writes [Flights,Slide,Landed,Sling,ClodMass,OnSkin] {
+      dispatch("leap_spray.wgsl","cast_spray",1152,horn: "horn.wgsl",pocket: "pocket.wgsl",scarp: "scarp.wgsl",noise: "../../stdlib/noise/value3.wgsl",
         deposit: "deposit.wgsl",sample: "../../stdlib/physics/sand_sample.wgsl",disperse: "disperse.wgsl",
         drag: "../../stdlib/physics/sand_drag.wgsl")
     }
@@ -1202,7 +1205,7 @@ schedule Main {
       dispatch("../../stdlib/motion/inertia.wgsl","follow",3,samples: 313,hz: 24,step: step_spring_exact)
     }
   }
-  pass settle_fines reads [FrameUniform,FlightStamp,Chambers,Shove,SandPatch,ClodMass] writes [GroundFlow] {
+  pass settle_fines reads [FrameUniform,FlightStamp,Chambers,Shove,SandPatch,ClodMass,OnSkin] writes [GroundFlow] {
     dispatch(settling::solve,1)
   }
   # Five sections on each of 144 teeth through the last release plus
@@ -1225,7 +1228,7 @@ schedule Main {
   }
   table(AirIssue,row: Setting,capacity: 40064)
   table(AirFeed,row: Setting,capacity: 40064)
-  pass bin_discharge reads [FrameUniform,FlightStamp,Crossing,Chambers,Shove,ClodMass] writes [AirIssue] {
+  pass bin_discharge reads [FrameUniform,FlightStamp,Crossing,Chambers,Shove,ClodMass,OnSkin] writes [AirIssue] {
     dispatch(discharge::collect,313)
   }
   pass feed_curl reads [FrameUniform,FlightStamp,AirIssue] writes [AirFeed] {

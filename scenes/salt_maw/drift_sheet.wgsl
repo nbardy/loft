@@ -11,6 +11,8 @@ struct Push {units:u32,east:u32,south:u32,lift:u32}
 @group(1) @binding(2) var<storage,read> Shove:array<Push>;
 @group(1) @binding(3) var<storage,read> SandPatch:array<vec2f>;
 @group(1) @binding(4) var<storage,read> ClodMass:array<u32>;
+struct Carriage { taken:u32, shed:u32, east:i32, south:i32, lift:i32 }
+@group(1) @binding(5) var<storage,read> OnSkin:array<Carriage>;
 @group(2) @binding(0) var<storage,read_write> GroundFlow:array<vec4f>;
 var<workgroup> datum:array<f32,3072>;
 var<workgroup> active_sheet:u32;
@@ -54,11 +56,16 @@ fn incoming(i:u32,k:u32,c:f32,axis:vec2f)->vec3f {
             if south>0u {q+=incoming(prev,prev+64u,c,vec2f(0.,-1.));}
             // Solid clasts carry their own optical depth until they
             // crush. Only loose grains seed the suspended tracer.
-            let units=Chambers[j]-select(Chambers[j-1u],0u,i==0u)-ClodMass[j];
+            let load=OnSkin[j];
+            let units=Chambers[j]-select(Chambers[j-1u],0u,i==0u)-ClodMass[j]-load.taken;
             if units>0u {
                 let p=Shove[j];
                 let launch=vec2f(bitcast<vec2i>(vec2u(p.east,p.south)))/(16.*max(1.,f32(p.units)));
                 q+=vec3f(1.,.76*launch)*(f32(units)/4096.);
+            }
+            if load.shed>0u {
+                let impulse=vec2f(f32(load.east),f32(load.south))/16.;
+                q+=vec3f(f32(load.shed),.76*impulse)/4096.;
             }
             let span=vec2f(f32(east+west),f32((south+north)/64u));
             let slope=vec2f(height_at(i+east,b)-height_at(i-west,b),

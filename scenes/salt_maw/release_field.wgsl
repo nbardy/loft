@@ -9,6 +9,8 @@ struct Passage { curve:vec4f,socket:vec4f,cut:vec4f,load:vec4f,beat:vec4f,bearin
 @group(1) @binding(3) var<storage,read> Chambers:array<u32>;
 @group(1) @binding(4) var<storage,read> Shove:array<Kick>;
 @group(1) @binding(5) var<storage,read> ClodMass:array<u32>;
+struct Carriage { taken:u32, shed:u32, east:i32, south:i32, lift:i32 }
+@group(1) @binding(6) var<storage,read> OnSkin:array<Carriage>;
 var<workgroup> volume:array<atomic<u32>,128>;
 var<workgroup> vertical:array<atomic<u32>,128>;
 var<workgroup> spread:array<atomic<u32>,128>;
@@ -29,8 +31,9 @@ var<workgroup> rebuild:u32;
     for(var i=lane;i<3072u;i+=128u){
         let j=tick*3072u+i;
         let before=select(0u,Chambers[j-min(i,1u)],i>0u);
-        let loose=Chambers[j]-before-ClodMass[j];
-        if loose==0u {continue;}
+        let load=OnSkin[j];
+        let loose=Chambers[j]-before-ClodMass[j]-load.taken;
+        if loose+load.shed==0u {continue;}
         let p=bed.xy+bed.z*(vec2f(f32(i%64u),f32(i/64u))-vec2f(31.5,23.5));
         let far_bank=abs(p.x-b)<abs(p.x-a);
         let d=p-vec2f(select(a,b,far_bank),0.);
@@ -45,7 +48,15 @@ var<workgroup> rebuild:u32;
         let v=vec3f(f32(push.east),f32(push.south),f32(push.lift))/(16.*max(1.,f32(push.units)));
         let motion=clamp(vec2f(v.z,dot(v.xy,u)),vec2f(0.),vec2f(64.));
         let momentum=vec2u(round(motion*(16.*f32(loose))));
-        atomicAdd(&volume[bin],loose);
+        // Detached sand has its own direction. Project before adding
+        // positive fluxes, so one inward stream cannot cancel a plume.
+        if load.shed>0u {
+            let carried=vec2f(f32(load.lift),dot(vec2f(f32(load.east),f32(load.south)),u));
+            let flux=vec2u(round(clamp(carried,vec2f(0.),vec2f(1024.*f32(load.shed)))));
+            atomicAdd(&vertical[bin],flux.x);
+            atomicAdd(&spread[bin],flux.y);
+        }
+        atomicAdd(&volume[bin],loose+load.shed);
         atomicAdd(&vertical[bin],momentum.x);
         atomicAdd(&spread[bin],momentum.y);
     }

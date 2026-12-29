@@ -17,7 +17,46 @@ struct Push { units:u32,east:u32,south:u32,lift:u32 }
 @group(1) @binding(11) var<storage,read_write> ClodMass:array<atomic<u32>>;
 @group(1) @binding(12) var<storage,read> Parcels:array<u32>;
 @group(1) @binding(13) var<storage,read> Released:array<u32>;
+struct Carriage {
+    taken:atomic<u32>, shed:atomic<u32>,
+    east:atomic<i32>, south:atomic<i32>, lift:atomic<i32>,
+}
+@group(1) @binding(14) var<storage,read_write> OnSkin:array<Carriage>;
 {{POCKET}}
+{{HORN}}
+
+// Keep traction at its measured value. Capture uses the groove on the
+// sheltered side of the moving crest, at the grain's own material address.
+fn grip_at(latch:vec4f,tick:u32,pitch:f32)->f32 {
+    let face=u32(latch.x);
+    let i=8720u*tick+face;
+    let k=i+1u-select(0u,80u,face%80u==79u);
+    let c=mix(mix(SkinTrace[i].w,SkinTrace[k].w,latch.y),
+              mix(SkinTrace[i+80u].w,SkinTrace[k+80u].w,latch.y),latch.z);
+    let row=f32(face/80u)+latch.z;
+    let turn=(f32(face%80u)+latch.y)/80.;
+    let chart=9.+min(0.,row-100.)*(4.*201./400.)+max(0.,row-100.)*(.66*3.14159265/8.);
+    let relief=mantle_layers(vec2f(49.152*turn,chart));
+    let shoulder=4.*c*(1.-c);
+    let pocket=saturate(.62*shoulder+.19*c+relief.z*pitch/max(.001,FlightStamp[42].y));
+    return pocket;
+}
+
+// Only local, disjoint packets can be delayed. A midpoint sample can
+// straddle two donors in a saturated tick, so those grains leave freely.
+fn on_release(cell:u32,units:u32,p:vec3f,t:f32,v:vec3f){
+    let grid=FlightStamp[0];
+    let site=floor((p.xz-grid.xy)/grid.z+vec2f(32.,24.));
+    let here=vec2u(clamp(site,vec2f(0.),vec2f(63.,47.)));
+    let tick=clamp(u32(ceil(t*12.)),cell/3072u,312u);
+    let row=tick*3072u+64u*here.y+here.x;
+    let charge=vec3i(round(v*(16.*f32(units))));
+    atomicAdd(&OnSkin[cell].taken,units);
+    atomicAdd(&OnSkin[row].shed,units);
+    atomicAdd(&OnSkin[row].east,charge.x);
+    atomicAdd(&OnSkin[row].south,charge.z);
+    atomicAdd(&OnSkin[row].lift,charge.y);
+}
 {{NOISE}}
 {{DEPOSIT}}
 {{SCARP}}
@@ -217,13 +256,21 @@ fn crush(site:vec2f,t:u32,share:u32) {
         velocity.y=max(.18,velocity.y);
     }
     let pocket=FlightStamp[42];
+    let height=FlightStamp[46].x;
+    let carry=height>0. && FlightStamp[3].w>6.5 && FlightStamp[45].y>0. && cohesion==0.;
+    var delay=false;
     if has_face && pocket.x>0. && pocket.y>0. {
         let face=(key&16383u)-1u;
-        let crest=SkinTrace[address.x*8720u+face].w;
+        let latch=vec4f(f32(face),a.yz,age);
+        var crest=SkinTrace[address.x*8720u+face].w;
+        if carry {
+            let budget=Released[address.x]-Released[address.x-1u];
+            let local=budget>=Parcels[3072u*address.x+3071u];
+            crest=select(0.,grip_at(latch,address.x,height),local);
+        }
         let select_clod=rnd(h+8u);
         let grip=select(pocket.x,sqrt(pocket.x),solid);
         if select_clod<grip*smoothstep(.036,.61,crest) {
-            let latch=vec4f(f32(face),a.yz,age);
             var prior=carried_at(latch,address.x-1u,offset);
             for(var j=address.x;j<min(312u,address.x+17u);j++) {
                 let point=carried_at(latch,j,offset);
@@ -240,6 +287,7 @@ fn crush(site:vec2f,t:u32,share:u32) {
                     let u=(along_ridge(latch,when+.036,offset)-along_ridge(latch,when-.036,offset))/.072;
                     if p.y>contact_height(p.xz,radius)+.05 && when>age && u.y>0. {
                         Sling[i]=latch;
+                        delay=carry;
                         xyz=p;
                         age=when;
                         let bite=clamp(.42+.24*crest+.23*FlightStamp[41].z,0.,.96);
@@ -259,6 +307,8 @@ fn crush(site:vec2f,t:u32,share:u32) {
     let ratio=dot(velocity,velocity)/(19.62*head);
     velocity*=inverseSqrt(sqrt(1.+ratio*ratio));
     let wind=select(vec3f(FlightStamp[1].x,0.,FlightStamp[1].y),vec3f(0),solid);
+    // Deposit momentum after the same speed limit as the visible grain.
+    if delay {on_release(cell,share,xyz,age,velocity);}
     let release=split_age(i,kind,velocity.y);
     // Find the first downward crossing, including flight over the toe.
     // Bracket from the launch, since a wind-bent path can cross a crest.

@@ -52,6 +52,12 @@ def audit(folder, plan_file):
                           clod_fraction=float(debit.sum()/4096/track[-1,18]))
             (folder/"solid_release.json").write_text(json.dumps((debit/4096).tolist()))
 
+        # The two dust tracers start when the skin loses the packet.
+        # Landing and the bed ledger still start at the original withdrawal.
+        from check_drawdown import shed_volume
+        stamp=read(port,"FlightStamp").reshape(-1,4)
+        lag,_=shed_volume(stamp,raw_tables[4],read(port,"Sling").reshape(-1,4))
+        issued=issued+lag.cumsum()/4096
         drift=np.max(np.abs(volume+settled-issued))/max(1.,issued[-1])
         # A balanced but frozen tracer could also pass the budget. For
         # a closed grid with uniform residence time the exact total is

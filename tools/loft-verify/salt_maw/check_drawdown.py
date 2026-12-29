@@ -73,6 +73,31 @@ def _angular_bounds(ticks, jet, support, issue, frame, tips, lo, hi):
     return lower / 1048576, upper / 1048576
 
 
+def shed_volume(stamp, flights, latch):
+    """Independent delayed dust from visible grains, in integer volume units."""
+    delayed = (stamp[46, 0] > 0 and stamp[3, 3] > 6.5 and
+               stamp[45, 1] > 0 and stamp[44, 1] == 0)
+    if not delayed:
+        return np.zeros(313, dtype="i8"), {}
+    mask = latch[:, 3] > 0
+    riding = flights[mask]
+    units = np.rint(riding[:, 9].astype(float) * (1360/96)).astype("i8")
+    first = riding[:, 8].astype(int)
+    last = np.maximum(first, np.ceil(12*riding[:, 3]).astype(int)).clip(max=312)
+    hist = lambda tick: np.bincount(tick, weights=units, minlength=313).astype("i8")
+    change = hist(last) - hist(first)
+    # Check spatial transfer as well. Clipped indices address the nearest
+    # boundary cell of the closed tracer, irrespective of the landing grid.
+    origin = stamp[0, :2]
+    place = ((riding[:, [0, 2]] - origin) / stamp[0, 2] + np.array([32, 24], "f4"))
+    x, y = np.floor(place).astype(int).T
+    target = last * 3072 + 64*y.clip(0, 47) + x.clip(0, 63)
+    chart = latch[mask]
+    rim = chart[:, 0] >= 8000
+    return change, dict(units=units, start=hist(first), target=target, rim=rim,
+                        lag=riding[:, 3]-chart[:, 3], velocity=riding[:, 4:7])
+
+
 def check_cover(source):
     # source() supplies every buffer at the same 24 Hz half step.
     # Frame 18 in the 1.25 s opening is inside the first wall failure.
@@ -87,6 +112,9 @@ def check_cover(source):
     feed = source("AirFeed").reshape(313, 2, 64, 4).astype(float)
     released = source("Chambers", "<u4").reshape(313, -1)[:, -1].astype("i8")
     solid = source("ClodMass", "<u4").reshape(313, -1).sum(axis=1, dtype="i8")
+    stamp = source("FlightStamp").reshape(-1, 4)
+    lag, packets = shed_volume(stamp, source("Flights").reshape(-1, 12),
+                               source("Sling").reshape(-1, 4))
     cell = .72
     dt = 1 / 24
     offset, east, south, eaten = np.moveaxis(cover, 3, 0)
@@ -214,7 +242,7 @@ def check_cover(source):
             np.linalg.norm(lip[:, 1, :3], axis=1), 1, atol=1e-5),
         "complete rim projection": np.all(spokes[..., 0] > 0) and np.allclose(
             spokes[..., 2:], footprint, atol=2e-5) and np.ptp(spokes[..., 1]) > .1,
-        "loose volume in sectors": np.array_equal(per_tick, released - solid),
+        "loose volume in sectors": np.array_equal(per_tick, released - solid + lag),
         "two distinct banks": np.all(issue[..., 0].sum(axis=(0, 2)) > 0),
         "causal feed": residual < .00015 and (feed >= 0).all(),
     }
@@ -227,6 +255,33 @@ def check_cover(source):
                   cover_cell_error_m=error, cover_min_m=offset.min(), cover_max_m=offset.max(),
                   fastest_edge_mps=speed, feed_residual=residual,
                   launch_loose_m3=issue[:, 0, :, 0].sum(), entry_loose_m3=issue[:, 1, :, 0].sum())
+    if packets:
+        # No new charge is allowed on withdrawal, including in a donor
+        # cell shared with an impulse from an earlier release.
+        cell = source("OnSkin", "<i4").reshape(313, 3072, 5)
+        units = packets["units"]
+        rows = packets["target"]
+        withdrawn = np.diff(source("Chambers","<u4").reshape(313, 3072).astype("i8"),
+                            axis=1, prepend=0)
+        checks["held only from its donor"] = (np.array_equal(cell[:, :, 0].sum(axis=1), packets["start"])
+                    and np.all(cell[:, :, 0] <= withdrawn) and np.all(cell[:, :, :2] >= 0))
+        count = 313*3072
+        total = np.bincount(rows, weights=units, minlength=count)
+        checks["release location and tick"] = np.array_equal(cell[:, :, 1].ravel(), total)
+        checks["causal hold"] = (np.all(lag.cumsum() <= 0) and lag.sum() == 0
+                                 and np.all(packets["lag"] > 0))
+        velocities = packets["velocity"][:, [0, 2, 1]]
+        # Check all three fixed-point charges, allowing either rounding at
+        # a half unit and one unit of floating point roundoff per packet.
+        charge = velocities * (16*units[:, None]).astype("f4")
+        measured = cell[:, :, 2:].reshape(-1, 3)
+        active = np.bincount(rows, minlength=count)
+        for i, axis in enumerate(("east", "south", "up")):
+            expected = np.bincount(rows, weights=np.rint(charge[:, i]), minlength=count)
+            checks[axis+" release momentum"] = np.all(abs(measured[:, i] - expected) <= active)
+        result.update(held_packets=len(units), held_on_rim=np.count_nonzero(packets["rim"]),
+                      held_m3=units.sum()/4096, peak_carried_m3=-lag.cumsum().min()/4096,
+                      mean_hold_s=packets["lag"].sum(dtype=float)/max(1, len(units)))
     return {k: float(v) for k, v in result.items()}, {k: bool(v) for k, v in checks.items()}, uptake
 
 

@@ -37,7 +37,7 @@ fn load_change(site:vec2f,roof:f32,tick:u32)->f32 {
 
 // Keep the frame's cache key intact. Skip the second sand solve if
 // either jaw relief or coupling is off, including all earlier actions.
-@compute @workgroup_size(46) fn select_stroke(@builtin(local_invocation_index) i:u32){
+@compute @workgroup_size(47) fn select_stroke(@builtin(local_invocation_index) i:u32){
     var mark=FlightStamp[i];
     if i==9u && cycle::step_u.iter>0u && any(FlightStamp[43].zw<=vec2f(0.)) {mark.x=0.;}
     BiteStamp[i]=mark;
