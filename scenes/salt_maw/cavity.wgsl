@@ -3,7 +3,7 @@
 // on the deformed liner, shared by the camera, sun and ray mesh.
 struct Node { pos:vec4f, uv:vec4f }
 @group(1) @binding(0) var<storage,read_write> BedCut:array<f32>;
-@group(1) @binding(1) var<storage,read> Shell:array<Node>;
+@group(1) @binding(1) var<storage,read_write> Shell:array<Node>;
 @group(1) @binding(2) var<storage,read> Aperture:array<vec4f>;
 @group(1) @binding(3) var<storage,read> BurrowSpine:array<BurrowStation>;
 @group(1) @binding(4) var<storage,read> Caps:array<vec4f>;
@@ -69,26 +69,32 @@ fn bed_clearance(p:vec3f,t:f32)->f32 {
     return max(max(.13-depth,reach),174.-s)+14.*(1.-amount);
 }
 
-// Disaggregate only over a real free span inside the moving lip.
-// Clip this same field for the camera, the sun and the triangle BVH.
-fn loose_margin(p:vec3f,t:f32,limit:f32)->f32 {
-    if limit<=0. || t<=0. || t>=6. {return 1.;}
-    let q=(p.xz-vec2f(-27.,0.))/.72+vec2f(31.5,23.5);
-    if any(q<=vec2f(0.)) || any(q>=vec2f(63.,47.)) {return 1.;}
-    let i=u32(q.x)+64u*u32(q.y);
-    let a=mix(Caps[i].w,Caps[i+1u].w,fract(q.x));
-    let b=mix(Caps[i+64u].w,Caps[i+65u].w,fract(q.x));
-    let distance_m=mix(a,b,fract(q.y));
-    let edge=rim_distance(p,t);
-    return max(distance_m,max(edge.x-.04,edge.y-.86*edge.w));
+// Resolve the upper surface of the sand still in the bed. The
+// suspended mass and this height use the same column basis, with
+// a single ring of zero ghost cells. Only the mouth can cut a hole.
+fn floor_drop(p:vec2f)->f32 {
+    let q=(p-vec2f(-27.,0.))/.72+vec2f(31.5,23.5);
+    if any(q<=vec2f(-1.)) || any(q>=vec2f(64,48)) {return 0.;}
+    let grid=vec2i(floor(q));
+    var drop=0.;
+    for(var j=0u;j<4u;j++){
+        let off=vec2i(i32(j&1u),i32(j>>1u));
+        let cell=grid+off;
+        if any(cell<vec2i(0)) || any(cell>=vec2i(64,48)) {continue;}
+        let w=select(1.-fract(q),fract(q),off==vec2i(1));
+        drop+=w.x*w.y*Caps[u32(cell.x+64*cell.y)].w;
+    }
+    return drop;
 }
 @compute @workgroup_size(64) fn intersect_cover(@builtin(global_invocation_id) id:vec3u){
     if id.x>=49601u {return;}
-    let p=Shell[150721u+id.x].pos.xyz;
-    let keep=bed_clearance(p,frame.eye.w);
-    var distance_m=keep;
+    let j=150721u+id.x;
+    var p=Shell[j].pos.xyz;
     if {{RELEASE}}()>0. && frame.eye.w>0. && frame.eye.w<6. {
-        distance_m=min(keep,loose_margin(p,frame.eye.w,{{RELEASE}}()));
+        p.y-=floor_drop(p.xz);
+        // This invocation owns its bed vertex. meridian only reads
+        // the disjoint range of liner vertices in the same buffer.
+        Shell[j].pos.y=p.y;
     }
-    BedCut[id.x]=distance_m;
+    BedCut[id.x]=bed_clearance(p,frame.eye.w);
 }

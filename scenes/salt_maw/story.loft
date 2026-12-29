@@ -1339,10 +1339,10 @@ schedule Main {
   pass free_surface reads [FrameUniform,Shell,Breach,Roof,Support,SandPatch] writes [Caps,CapCells,CapFlow] {
     dispatch("parting.wgsl","loosen",1,release: separation_limit,domain: contact_grid,patch: "../../stdlib/physics/sand_patch_sample.wgsl")
   }
-  pass measure_cavity reads [FrameUniform,Shell,Aperture,BurrowSpine,Caps] writes [BedCut] {
+  pass measure_cavity reads [FrameUniform,Aperture,BurrowSpine,Caps] writes [BedCut,Shell] {
     dispatch("cavity.wgsl","intersect_cover",776,path: "../../stdlib/motion/burrow.wgsl",rim_sample: "rim_sample.wgsl",coupling: coupling,release: separation_limit)
   }
-  pass falling_cap reads [FrameUniform,Caps,CapCells,BedCut,Shell,Breach,Aperture,CapFlow] writes [AirGrains] {
+  pass falling_cap reads [FrameUniform,Caps,CapCells,Breach,Aperture,CapFlow] writes [AirGrains] {
     dispatch("ravel.wgsl","rake",576,bundle: bundle_depth,shadow: "packing.wgsl",noise: "../../stdlib/noise/value3.wgsl",rim_sample: "rim_sample.wgsl",cover_sample: "breach_sample.wgsl",current: current)
   }
   pass stream_area reads [FrameUniform,CrumbMotes,AirGrains] writes [ColumnArea] {

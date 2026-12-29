@@ -71,14 +71,14 @@ fn flow(j:u32,p:vec2f,since:f32)->vec4f {
 }
 
 // x = upper thickness, y = its world top, z = downward speed,
-// w = signed margin to disaggregation (negative on the loose side).
+// w = drop to the retained floor including the opening below the sand.
 fn layer(i:u32,k:u32,u:f32,limit:f32)->vec4f {
     let a=3072u*k+i;
     let b=a+3072u;
     let pre=Roof[a];
     let post=Roof[b];
     CapFlow[i]=vec4f(0.);
-    if max(pre.y,post.y)<=0. {return vec4f(0.,0.,0.,limit);}
+    if max(pre.y,post.y)<=0. {return vec4f(0.);}
     let p=bed_point(i);
     let rise=lift(b,p.xz);
     let speed=rise/DT;
@@ -95,7 +95,7 @@ fn layer(i:u32,k:u32,u:f32,limit:f32)->vec4f {
     var born=b;
     var since=dt;
     if post.y<=0. || (start>=0. && dt<start) {
-        if dt>=old {return vec4f(0.,0.,0.,limit);}
+        if dt>=old {return vec4f(0.);}
         gap=max(0.,pre.y-dt*(pre.z+speed+4.905*dt));
         // A newly exposed floor may be metres lower than the old
         // surface. Advance the last wafer from its old top, not the floor.
@@ -115,8 +115,18 @@ fn layer(i:u32,k:u32,u:f32,limit:f32)->vec4f {
         // in the cap and in the intake would double its opacity.
         h=mix(max(0.,depth-post.x-opened),next,u);
     }
+    // The failed fraction can occupy a range of release strains
+    // within one 72 cm cell. Split that mass before interpolation.
+    // A strong neighbour can no longer remove an intact column.
+    let opening=limit+.08*h;
+    let loose=smoothstep(.5*opening,1.5*opening,gap);
+    if loose<=0. || h<=0. {return vec4f(0.);}
+    // When a wafer disappears, sculpt has already interpolated the
+    // old void toward zero. Subtract that span only once. The optical
+    // top follows the trajectory of the still falling wafer instead.
+    let span=select(gap,mix(pre.y,post.y,u),born==a);
     CapFlow[i]=flow(born,p.xz,since);
-    return vec4f(h,top,v,limit+.08*h-gap);
+    return vec4f(h*loose,top,v,loose*(h+span));
 }
 
 @compute @workgroup_size(128) fn loosen(@builtin(local_invocation_index) lane:u32) {
