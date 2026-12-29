@@ -22,6 +22,54 @@ fn bed_point(i:u32)->vec3f {
     return Shell[150721u+u32(x)+257u*(49u+2u*(i/64u))].pos.xyz;
 }
 
+const DT=1./24.;
+
+// Floor displacement includes the coarse sand as well as the loaded
+// support. Each 24 Hz interval lies on one linear patch segment.
+fn lift(j:u32,p:vec2f)->f32 {
+    let t=f32(j/3072u);
+    return Support[j].x-Support[j-3072u].x
+        +sand_patch_sample(p,.5*t*DT,{{DOMAIN}}()).x
+        -sand_patch_sample(p,.5*(t-1.)*DT,{{DOMAIN}}()).x;
+}
+
+// Solve y(t) = h - v*t - g*t^2/2 = 0 in the moving floor frame.
+// A gap can close and open in the same tick. The second cut starts
+// a new free flight even if both endpoint gaps are positive.
+fn impact(h:f32,v:f32)->f32 {
+    if h<=0. {return 0.;}
+    let s=sqrt(v*v+19.62*h);
+    if v>=0. {return 2.*h/(v+s);}
+    return (s-v)/9.81;
+}
+fn flight_start(j:u32,floor_speed:f32)->f32 {
+    let pre=Roof[j-3072u];
+    let land=impact(pre.y,pre.z+floor_speed);
+    if land>DT {return -1.;}
+    // Invert the first downward speed recorded by undercut. The
+    // substep centroid sets the start of the new unsupported span.
+    return max(land,DT-clamp((Roof[j].z+floor_speed)/9.81,0.,DT));
+}
+
+fn flow(j:u32,p:vec2f,since:f32)->vec4f {
+    var index=j;
+    var age=since;
+    if index<3072u || Roof[index].y<=0. {return vec4f(0.);}
+    var speed=lift(index,p)/DT;
+    var start=flight_start(index,speed);
+    while start<0. && index>=6144u {
+        index-=3072u;
+        age+=DT;
+        speed=lift(index,p)/DT;
+        start=flight_start(index,speed);
+    }
+    age=max(0.,age-max(0.,start));
+    let impulse=length(vec2f(speed,min(2.2,9.81*age)));
+    let slip=vec2f(Breach[index].y+Breach[index-select(0u,1u,index%64u>0u)].y,
+                   Breach[index].z+Breach[index-select(0u,64u,index%3072u>=64u)].z);
+    return vec4f(age,min(3.2,impulse),.5*slip);
+}
+
 // x = upper thickness, y = its world top, z = downward speed,
 // w = signed margin to disaggregation (negative on the loose side).
 fn layer(i:u32,k:u32,u:f32,limit:f32)->vec4f {
@@ -29,59 +77,46 @@ fn layer(i:u32,k:u32,u:f32,limit:f32)->vec4f {
     let b=a+3072u;
     let pre=Roof[a];
     let post=Roof[b];
+    CapFlow[i]=vec4f(0.);
     if max(pre.y,post.y)<=0. {return vec4f(0.,0.,0.,limit);}
+    let p=bed_point(i);
+    let rise=lift(b,p.xz);
+    let speed=rise/DT;
+    let dt=u*DT;
+    let old=impact(pre.y,pre.z+speed);
+    let start=flight_start(b,speed);
     let depth=4.2+Breach[a].x;
-    let low=select(pre.x,post.x,pre.y<=0.);
-    let h0=max(0.,depth-low);
-    var h1=max(0.,4.2+Breach[b].x-post.x);
-    let p=bed_point(i);
+    let upper=max(0.,depth-pre.x);
+    let next=max(0.,4.2+Breach[b].x-post.x);
+    var h=mix(upper,next,u);
     var top=p.y;
-    var v=mix(select(-Support[a].y,pre.z,pre.y>0.),post.z,u);
-    let gap=mix(pre.y,post.y,u);
-    if post.y<=0. {
-        // The last wafer disappears by loss of thickness. Projecting
-        // its top to the newly visible floor would draw a 4 m streak.
-        let loss=Breach[b].w-Breach[a].w;
-        if loss>0. && loss+1.e-5>=h0 {
-            h1=0.;
-            let dt=u/24.;
-            let floor_delta=sand_patch_sample(p.xz,.5*(f32(k)+u)/24.,{{DOMAIN}}()).x
-                     -sand_patch_sample(p.xz,.5*f32(k)/24.,{{DOMAIN}}()).x;
-            let moving=Breach[b].x-Breach[a].x-pre.y+Support[b].x-Support[a].x;
-            top=p.y-floor_delta-u*moving-dt*(pre.z+4.905*dt);
-            v=pre.z+9.81*dt;
-        }else{
-            h1=h0;
-        }
+    var gap=mix(pre.y,post.y,u)+4.905*dt*(DT-dt);
+    var v=pre.z+9.81*dt;
+    var born=b;
+    var since=dt;
+    if post.y<=0. || (start>=0. && dt<start) {
+        if dt>=old {return vec4f(0.,0.,0.,limit);}
+        gap=max(0.,pre.y-dt*(pre.z+speed+4.905*dt));
+        // A newly exposed floor may be metres lower than the old
+        // surface. Advance the last wafer from its old top, not the floor.
+        let change=Breach[b].x-Breach[a].x+post.y-pre.y+rise;
+        top=p.y-u*change-dt*(pre.z+4.905*dt);
+        let debit=Breach[b].w-Breach[a].w;
+        h=select(upper,upper*(1.-u),debit>0. && debit+1.e-5>=upper);
+        born=a;
+        since+=DT;
+    }else if start>=0. {
+        let span=DT-start;
+        let elapsed=dt-start;
+        let opened=post.y+4.905*span*span;
+        gap=max(0.,opened*saturate(elapsed/max(1.e-7,span))-4.905*elapsed*elapsed);
+        v=-speed+9.81*elapsed;
+        // The pocket is already missing at separation. Counting it
+        // in the cap and in the intake would double its opacity.
+        h=mix(max(0.,depth-post.x-opened),next,u);
     }
-    let h=mix(h0,h1,u);
-    // A thin film parts first. No hole unless both the vertical gap
-    // and the measured opening beneath the cell allow a free fall.
+    CapFlow[i]=flow(born,p.xz,since);
     return vec4f(h,top,v,limit+.08*h-gap);
-}
-
-// Time since the local support failed. Track both the current
-// and the previous interval when a wafer disappears. Reconstruct
-// the fractional release from its initial relative velocity.
-fn flow(i:u32,k:u32,u:f32)->vec4f {
-    let a=i+3072u*k;
-    var j=a+3072u;
-    if Roof[j].y<=0. {j=a;}
-    while j>=6144u && Roof[j-3072u].y>0. {j-=3072u;}
-    if j<3072u {return vec4f(0.);}
-    let p=bed_point(i);
-    let tick=j/3072u;
-    let d=sand_patch_sample(p.xz,.5*f32(tick)/24.,{{DOMAIN}}()).x
-        -sand_patch_sample(p.xz,.5*f32(tick-1u)/24.,{{DOMAIN}}()).x;
-    let speed=24.*(d+Support[j].x-Support[j-3072u].x);
-    let elapsed=clamp((Roof[j].z+speed)/9.81,0.,1./24.);
-    let age=max(0.,(f32(k)+u-f32(tick))/24.+elapsed);
-    // Bound the separation speed by the available normal impulse,
-    // including the vertical free fall over the first quarter metre.
-    let impulse=length(vec2f(speed,min(2.2,9.81*age)));
-    let slip=vec2f(Breach[j].y+Breach[j-select(0u,1u,i%64u>0u)].y,
-                   Breach[j].z+Breach[j-select(0u,64u,i>=64u)].z);
-    return vec4f(age,min(3.2,impulse),.5*slip);
 }
 
 @compute @workgroup_size(128) fn loosen(@builtin(local_invocation_index) lane:u32) {
@@ -96,11 +131,7 @@ fn flow(i:u32,k:u32,u:f32)->vec4f {
         let cell=24u*lane+i;
         let cap=layer(cell,u32(t),fract(t),limit);
         Caps[cell]=cap;
-        CapFlow[cell]=vec4f(0.);
-        if cap.x>0. {
-            mask|=1u<<i;
-            CapFlow[cell]=flow(cell,u32(t),fract(t));
-        }
+        if cap.x>0. {mask|=1u<<i;}
     }
     sizes[lane]=countOneBits(mask);
     workgroupBarrier();
