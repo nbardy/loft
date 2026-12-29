@@ -158,3 +158,41 @@ The first oblique test gave 0.227 m of travel and 0.170 m of additional jaw reac
 Trace the pixels through the actual lens. The upper left blade was a visible piece of bed. In the original 768 × 384 view, pixel (330,224) saw about 35 cm of sand with 3.64 m of empty space underneath. Across the same remnant at (320,190) the thickness was about 1.46 m. The leading surface was still 1.85 m in front of the lip. Moving the cut a few pixels or adding motion blur could leave that entire area opaque.
 
 Instead, separate the unsupported layer as the free span opens. Preserve the column in the solver until the sand is irreversibly charged to the mouth. In a terminal interval where the last material disappears, advance the old upper surface under gravity while reducing its occupied thickness. A new floor may appear metres below that surface in a single frame. No grain has that velocity.
+
+## How the floor, grains and light meet
+
+There are two different clocks. The void in a rendered terrain triangle varies linearly between the two recorded surfaces. The unsupported slab itself falls on a parabola. Using the parabola twice put the floor 2.13 mm too low halfway through an ordinary 24 Hz fall. A gap can also close and reopen between two positive endpoint heights. Solve the time of the first collision with the moving floor before deciding whether the new release has happened. A ramp that starts at the beginning of the tick showed the opening up to 10.85 ms early.
+
+A column of upper thickness h loses a fraction q of its support as the gap opens. Lower its drawn surface by q times the sum of h and the *interpolated* air gap. Distribute qh × 0.72² cubic metres among the suspended samples. The samples use the same tent basis in the ground plane as the bed, with an independent depth stratum. Evaluate the top at the free-flight time. The sample can scatter over only the part of the shutter for which it exists. It still owns all of its mass.
+
+The initial contour erased the surface even where the remaining sand should have hidden the sky. Keep a recessed floor and cut the opening only inside both the aperture and the swept lining near the thin edge. Inset it by half a column diagonal. The same signed clearance reaches the camera, shadow map and ray intersections. Check the diagnostic colour IDs on lossless PNGs. Chroma subsampling near blue tooth edges produced false misses in the WebP previews.
+
+### How much light gets through a sheet
+
+A compact bundle with optical depth z intercepts a fraction 1 − exp(−z) of its projected area. Independent grains in the same volume would sum to z. Use the ratio to adjust the optical contribution while leaving the solver's mass untouched. Stretch divides the initial bundle length by 1 + age × launch speed / 0.72 m. This is an unresolved coverage model. A 32 cm initial bundle is a shot assumption. It does not prescribe a sand grain diameter.
+
+The exponential bridge also appears in [Sundqvist and colleagues' treatment of clumped media](https://astro.swarthmore.edu/~cohen/papers/sundqvist_accepted.pdf#page=3). The distinction between freely spreading and clustered granular streams comes from [Waitukaitis and colleagues](https://arxiv.org/abs/1006.1371). Neither paper calibrates the fabric of this dune.
+
+Each 25 cm voxel receives projected area. Its extinction is stored once at full precision for both light paths. In the sun direction, integrate a direct beam and two diffuse fluxes through the finite column. Evaluate decaying modes from opposite ends so a thick cell never needs a growing exponential. The green mode nearly coincides with the direct beam. A series expansion for their divided difference avoids a subtraction of near-equals. The camera reads the same extinction and a packed RGB source. Integrate the source over each viewing interval in transmittance order with the other dust. The 128³ source and extinction array occupies 16 MiB. The two diffuse fluxes approximate multiple scattering and do not transport light sideways between columns.
+
+### The crest
+
+In a six-way omission test, removing the high crest suppressed the paired bright wings at frame 46. Removing the shoulder layer left them intact. The filtered vertical impulses in opposite sectors of the launch differed by more than an order of magnitude in the first few tenths of a second. A common flight time was hiding that difference.
+
+Read the filtered impulse J after four discharge ticks, or at the present instant for a younger front. Compare it with the momentum J₀ of a one-tick slice of the curtain at the existing front speed. On a ray of height h, set the extra distance for the flight clock to
+
+    0.75 (J₀ − J)/(J₀ + J) × h²/(h + 2R/k)
+
+Here R = 8.1 m and k = 0.59 is the expansion slope. A sector widening with height entrains an extra mass proportional to h. Its integrated delay therefore begins quadratically. The denominator limits the derivative of the correction to ±0.75 at fixed impulse, so the front travels monotonically up that ray. Both the advancing curl and its feed read this clock. This bounded delay is our approximation for the shape of the upper cloud. It leaves the donor accounting and the second bank alone.
+
+## Reproduce the shot
+
+From the workspace root, run a fresh take into a new directory whenever the shaders or solver change. The resume check compares the plan. It has no knowledge of source edits.
+
+```sh
+bash tools/loft-verify/salt_maw/drawdown.sh out/sandworm_atlas/tide-master --tide
+```
+
+The 348 frames use 24 fps and a shared simulation origin of 1.25 s. The travelling opening lasts 31 frames, the portrait 41, then the profile 276. Shoot five, four and two linear-light samples per frame respectively. Grade once with Oasis. The outer contour is three lobes, the interior uses oblique branching folds, and the wet lip loses its clear reflection where exposed grit dries it. Leave rigid clods disabled.
+
+The first full-length negative used scene revision `809a21f2`. The graph passed 110 checks with the Tide plan. In five sampled frames (17, 19, 21, 22 and 28), 530 active donors showed no premature release. Peak age error was 0.364 µs. The largest discrepancy across all 49,601 bed vertices was 5.90 µm against an unparted replay. Peak relative suspended-volume error was 3.25 × 10⁻⁸. All 107,530 nonempty sampled voxels matched between the camera and the sun. Those checks catch disagreement between representations. They cannot validate an optical model against real footage.
