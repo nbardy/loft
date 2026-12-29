@@ -22,11 +22,16 @@ fn dress_mantle(base:Tissue,map:SkinMap,n:vec3f,axis:vec3f,view:vec3f,
     let outside=1.-smoothstep(7.1,9.9,q.y);
     let stock=mantle_layers(q);
     let key=continuum_hash(seed^0x76431521u);
-    let major=mantle_grain(q,vec2i(13,9),key);
-    let buckle=mantle_grain(q,vec2i(48,23),key+1u);
-    let raw=mantle_grain(q,vec2i(78,64),key+2u);
-    let shear=.118;
-    let u=q+vec2f(shear*q.y+.72*major.z+.163*buckle.z+.046*raw.z,
+    let major=continuum_cylinder(q,49.152,vec2i(9,5),9./49.152,key);
+    let buckle=continuum_cylinder(q,49.152,vec2i(53,-13),23./49.152,key+1u);
+    let raw=continuum_cylinder(q,49.152,vec2i(51,38),64./49.152,key+2u);
+    // Follow the back's spiral into shorter tension lines on the lip.
+    // Decouple the two principal directions where the lip rolls over.
+    let turn=clamp((q.y-7.2)/4.,0.,1.);
+    let sweep=.218*q.y-.27*(4.*turn*turn*turn*(1.-.5*turn)+max(0.,q.y-11.2));
+    let shear=.218-.27*turn*turn*(3.-2.*turn);
+
+    let u=q+vec2f(sweep+.72*major.z+.163*buckle.z+.046*raw.z,
                    -.54*major.z+.267*buckle.z-.067*raw.z);
     let du=vec2f(1.,shear)+.72*major.xy+.163*buckle.xy+.046*raw.xy;
     let dv=vec2f(0.,1.)-.54*major.xy+.267*buckle.xy-.067*raw.xy;
@@ -38,10 +43,10 @@ fn dress_mantle(base:Tissue,map:SkinMap,n:vec3f,axis:vec3f,view:vec3f,
 
     // Discontinuous axial splits cross short transverse lamellae. Do
     // not march a periodic wave around the lip or along the back.
-    let bundle=mantle_grain(u,vec2i(73,18),key+3u);
-    let part=mantle_grain(u,vec2i(29,81),key+4u);
-    let fib=mantle_grain(u,vec2i(161,63),key+5u);
-    let edge=mantle_grain(u,vec2i(61,168),key+6u);
+    let bundle=continuum_cylinder(u,49.152,vec2i(58,25),18./49.152,key+3u);
+    let part=continuum_cylinder(u,49.152,vec2i(32,-9),81./49.152,key+4u);
+    let fib=continuum_cylinder(u,49.152,vec2i(107,79),63./49.152,key+5u);
+    let edge=continuum_cylinder(u,49.152,vec2i(68,-19),168./49.152,key+6u);
     let ga=continuum_band_gain(max(1.49*fx,.37*fy),.46,1.33);
     let gb=continuum_band_gain(max(.59*fx,1.65*fy),.46,1.33);
     let gc=continuum_band_gain(max(3.28*fx,1.28*fy),.5,1.56);
@@ -55,10 +60,12 @@ fn dress_mantle(base:Tissue,map:SkinMap,n:vec3f,axis:vec3f,view:vec3f,
     let compression=smoothstep(.83,1.67,length(map.inv[1]));
     let scars=smoothstep(-.29,.18,buckle.z+.33*major.z+.24*stock.x);
     let stress=.55+.45*compression;
-    let a=ga*(.34+.67*scars)*(.75+.34*rim+.19*inside);
-    let b=gb*(.29+.71*(1.-scars))*(.85*outside+.66*rim+stress*.87*inside);
-    let c=gc*(.22+.61*scars+.18*inside);
-    let d=gd*(.18+.73*stress)*(1.-.52*scars);
+    // Tension pulls out the long fibres. Compression breaks the ends
+    // into short folds. Restrict both to their own neighbourhood.
+    let a=ga*(.17+.88*scars)*(.59+.48*rim+.68*inside);
+    let b=gb*(.12+.92*(1.-scars))*(.94*outside+.43*rim+stress*.34*inside);
+    let c=gc*(.16+.63*scars+.34*inside);
+    let d=gd*(.14+.67*stress)*(1.-.74*scars)*(1.-.68*inside);
     let incision=saturate(a*rake.bed+b*flap.bed+.72*(c*vein.bed+d*crease.bed));
     let polish=saturate(a*rake.shoulder+b*flap.shoulder+.33*growth.x+.14*stock.y);
     let cut=a*rake.slope+b*flap.slope+c*vein.slope+d*crease.slope;
@@ -69,10 +76,10 @@ fn dress_mantle(base:Tissue,map:SkinMap,n:vec3f,axis:vec3f,view:vec3f,
     let hg=continuum_band_gain(max(5.7*fx,12.8*fy),.45,1.5);
     var hair=vec3f(0.);
     var fringe=vec3f(0.);
-    if hf>0. {hair=mantle_grain(u,vec2i(437,192),key+7u);}
-    if hg>0. {fringe=mantle_grain(u,vec2i(281,629),key+8u);}
+    if hf>0. {hair=continuum_cylinder(u,49.152,vec2i(347,143),192./49.152,key+7u);}
+    if hg>0. {fringe=continuum_cylinder(u,49.152,vec2i(187,134),629./49.152,key+8u);}
     let fine=.016*hf*hair+.009*hg*fringe;
-    let intact=.052*ga*bundle+.029*gb*part+.034*gc*fib+.021*gd*edge+fine;
+    let intact=.043*ga*bundle+.023*gb*part+.028*gc*fib+.014*gd*edge+fine;
     let t=normalize(axis-n*dot(axis,n));
     let cross_axis=cross(t,n);
     let prior=-vec2f(dot(base.n,t),dot(base.n,cross_axis))/max(.26,dot(n,base.n));
