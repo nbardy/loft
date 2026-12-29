@@ -16,6 +16,10 @@ count=348
 title=Drawdown
 case "$variant" in
     film) ;;
+    --tide)
+        plan=scenes/salt_maw/tide.json
+        title=Tide
+        ;;
     --pressure|--bite)
         # The last bank is a second simulation, even though the change
         # in actuator load only applies during the ascent. Keep it separate.
@@ -44,7 +48,7 @@ study.write_text(json.dumps(cfg, indent=2)+"\n")
 PYTHON
         plan="$out/study.json"
         ;;
-    *) echo "Usage: drawdown.sh [folder] [--pressure | --bite [previous pressure folder]]" >&2; exit 2 ;;
+    *) echo "Usage: drawdown.sh [folder] [--tide | --pressure | --bite [previous pressure folder]]" >&2; exit 2 ;;
 esac
 light=(agent-build --light --cpu-cores 2 --max-wait 45)
 short=(tools/gpu_lock.sh --gpu-burst --cpu-cores 1 --mem 1.6 --max-wait 45 --max-minutes 5 "Check the opening and both sand budgets")
@@ -89,7 +93,10 @@ ready=$(finished)
 while ((ready < count)); do
     previous=$ready
     code=0
-    "${render[@]}" uv run --no-project python "$tools/negative.py" "$plan" "$out/frames" || code=$?
+    # Keep the command nonempty on Bash 3 with nounset enabled.
+    negative=(uv run --no-project python "$tools/negative.py" "$plan" "$out/frames")
+    if [[ $variant == --tide && ! -s "$out/frames/Oasis.cube" ]]; then negative+=(--luts); fi
+    "${render[@]}" "${negative[@]}" || code=$?
     if ((code != 0 && code != 75)); then exit "$code"; fi
     ready=$(finished)
     echo "$ready / $count exposures verified"
@@ -136,6 +143,6 @@ if [[ $variant == --bite ]]; then
     if [[ -n ${3:-} ]]; then
         "${light[@]}" uv run --no-project python "$tools/bite_review.py" "$out" "$3"
     fi
-elif [[ -f "$review/Drawdown.mp4" ]]; then
+elif [[ $variant != --tide && -f "$review/Drawdown.mp4" ]]; then
     "${light[@]}" uv run --no-project python "$tools/drawdown_review.py" "$review"
 fi

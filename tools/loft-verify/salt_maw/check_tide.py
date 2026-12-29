@@ -135,6 +135,76 @@ def support(cover, roof, moving=None, layer=0., base=None):
     return report, tests
 
 
+def suspension(port, live, roof, bed):
+    """Detect premature opening, missing floor displacement and inconsistent extinction."""
+    from negative import buffer
+
+    # Independently locate the most recent loss of support. A gap
+    # can close and open again within one solver interval.
+    dt = 1/24
+    lift = np.diff(bed, axis=0)/dt
+    h, v = roof[:-1, :, 1], roof[:-1, :, 2]+lift
+    impact = np.where(h > 0, (np.sqrt(v*v+19.62*h)-v)/9.81, 0)
+    elapsed = ((roof[1:, :, 2]+lift)/9.81).clip(0, dt)
+    restart = (impact <= dt) & (roof[1:, :, 1] > 0)
+    birth = np.maximum(dt-elapsed, impact)+dt*np.arange(len(v))[:, None]
+    last = np.maximum.accumulate(np.where(restart, birth, -10.), axis=0)
+    volume = live.get("intake_volume", 0) > 0 and live.get("channel", 0) == 0
+    mismatch = samples = pixels = premature = 0
+    max_age = max_drop = max_error = peak = 0.
+    for frame in (17, 19, 21, 22, 28):
+        k = frame+30
+        t = (k+.5)*dt
+        # A dump without rasterisation would miss the shadow pass.
+        words = buffer(port, "Caps", t=t, live=live)
+        cap = np.frombuffer(words, "<f4").reshape(3072, 4)
+        flowing = cap[:, 0] > 0
+        age = read(port, "CapFlow").reshape(-1, 4)[:, 0]
+        start = np.where(impact[k] > .5*dt, last[k-1], last[k])
+        premature += int(np.count_nonzero(flowing & (start > t)))
+        samples += int(flowing.sum())
+        max_age = max(max_age, float(abs(t-start-age)[flowing].max(initial=0)))
+
+        # Each active donor must pay exactly 0.72² times its failed
+        # thickness, even if the parcel count per cell changes.
+        grains = read(port, "AirGrains").reshape(-1, 8)[147456:]
+        amount = -grains[:, 7].clip(max=0).sum(dtype=float)
+        expected = .72**2*cap[:, 0].sum(dtype=float)
+        peak = max(peak, float(amount))
+        max_error = max(max_error, float(abs(amount-expected)/max(.001, expected)))
+        if volume:
+            light = read(port, "IntakeLight", "<u4").reshape(-1, 2)
+            eye = light[:, 1].view("<f4")
+            sun = read(port, "ColumnArea", "<u4").astype("f")/16384.
+            pixels += int(np.count_nonzero(eye))
+            mismatch += int(np.count_nonzero((sun != eye) | ((light[:, 0] != 0) != (eye > 0))))
+
+        # Verify every vertex, including transition knots and empty
+        # neighbours, against an unparted replay at the same instant.
+        mesh = slice(150721, 200322)
+        before = read(port, "Shell").reshape(-1, 8)[mesh]
+        plain = read(port, "Shell", t=t, live=live | {"release_gap_m": 0}).reshape(-1, 8)[mesh]
+        site = (plain[:, [0, 2]].astype(float)+[27, 0])/.72+[31.5, 23.5]
+        grid = np.floor(site).astype(int)
+        drop = np.zeros(len(plain))
+        for corner in ([0, 0], [0, 1], [1, 0], [1, 1]):
+            i, j = (grid+corner).T
+            ok = (i >= 0) & (i < 64) & (j >= 0) & (j < 48)
+            weights = np.prod(1-abs(site[ok]-grid[ok]-corner), axis=1)
+            drop[ok] += weights*cap[i[ok]+64*j[ok], 3]
+        max_drop = max(max_drop, float(abs(plain[:, 1]-before[:, 1]-drop).max()))
+
+    report = dict(release_samples=samples, release_age_error_s=max_age, floor_error_m=max_drop,
+                  premature_cells=premature, peak_suspended_m3=peak, suspension_error=max_error)
+    checks = {"release clock": samples > 0 and not premature and max_age < 2.e-5,
+              "detached mass": peak > 0 and max_error < 1.e-6,
+              "retained bed": max_drop < 2.e-5}
+    if volume:
+        report.update(intake_voxels=pixels, inconsistent_voxels=mismatch)
+        checks["same extinction for eye and sun"] = pixels > 0 and not mismatch
+    return report, checks
+
+
 def measure(port, live):
     def sample(table, columns, dtype="<f4", params=live):
         return read(port, table, dtype, t=2.4375, live=params).reshape(-1, columns)
@@ -160,6 +230,12 @@ def measure(port, live):
                                  moving, layer, base)
         info.update(extra)
         tests.update(checked)
+
+        if (layer > 0 and live.get("release_gap_m", 0) > 0 and live["action"] > 6.5
+                and live.get("intake_dust", 0) > 0 and live.get("bite_response", 0)*live["drawdown"] >= 1):
+            extra, checked = suspension(port, live, roof, base+moving[..., 0])
+            info.update(extra)
+            tests.update(checked)
 
     # Replay the SAME launch with a different impact. A global sampler
     # used to change the first spray despite identical early impulses.
