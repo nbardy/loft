@@ -117,13 +117,7 @@ fn incident(hdr:vec3f)->vec3f {
 }
 fn air_light(display:vec3f)->vec3f {
     if {{LINEAR}}()<=.5 {return display;}
-    // At the shoulder continue the inverse curve with its tangent.
-    // Clamping to white before adding light would make a sky sample
-    // dominate the energy of the whole aperture at a silhouette.
-    let limit=.91;
-    let x=pow(clamp(display,vec3f(0.),vec3f(limit)),vec3f(2.2));
-    let slope=2.2*pow(limit,1.2)/pow(1.-pow(limit,2.2),2.);
-    return x/(1.-x)+slope*max(vec3f(0.),display-limit);
+    return {{INVERT_SKY}}(display);
 }
 fn high_sky(eye:vec3f,ray:vec3f,clear:vec3f,angular_pixel:f32)->vec3f {
     let layer={{DECK}}();
@@ -302,8 +296,7 @@ fn impression(uv:vec2f,t:f32)->vec4f {
     let falloff=length(uv-.5);
     let fleck=grain3(vec3f(ray*vec3f(8.,26.,8.)+vec3f(0,0,.033*t)));
     let veil=grain3(ray*vec3f(17.,61.,17.)+vec3f(-.087*t,0,1.7));
-    let air=1.-smoothstep(.008,.34,ray.y+.035*(fleck-.5)+.011*(veil-.5));
-    let high=mix(vec3f(.642,.362,.264),vec3f(.89,.811,.675),air);
+    let high={{DESERT_SKY}}(ray.y+.035*(fleck-.5)+.011*(veil-.5));
     let sun=pow(max(0.,dot(ray,key())),6.);
     if clouds.w==23. {
         let deck={{DECK}}();

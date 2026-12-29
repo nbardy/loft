@@ -846,11 +846,30 @@ fn sheet_settings() -> v4 {
 fn bank_colour(change:f) -> rgb {
     mix([0.546,0.273,0.111],[0.448,0.201,0.081],smoothstep(0.24,2.8,-change))
 }
+# Fraction of the open desert sky visible through the dusty surround.
+# No solar core here. The daylight and arc passes test those separately.
+param horizon_light: f = 0 in 0..1
+fn desert_sky(elevation:f) -> rgb {
+    mix([0.642,0.362,0.264],[0.89,0.811,0.675],1.0-smoothstep(0.008,0.34,elevation))
+}
+fn invert_sky(display:rgb) -> rgb = wgsl(display:rgb) -> rgb {
+    // At the shoulder continue the inverse curve with its tangent.
+    // Clamping to white before adding light would make a sky sample
+    // dominate the energy of the whole aperture at a silhouette.
+    let limit=.91;
+    let x=pow(clamp(display,vec3f(0.),vec3f(limit)),vec3f(2.2));
+    let slope=2.2*pow(limit,1.2)/pow(1.-pow(limit,2.2),2.);
+    return x/(1.-x)+slope*max(vec3f(0.),display-limit);
+}
 fn canopy(d:rgb) -> rgb {
     let mid = [0.275,0.171,0.117]
     let high = [0.086,0.106,0.137]
     let low = [0.093,0.041,0.018]
-    mix(low,mix(mid,high,sqrt(max(0.0,d.y))),smoothstep(-0.31,0.02,d.y))
+    let horizon = smoothstep(-0.31,0.02,d.y)
+    let local = mix(low,mix(mid,high,sqrt(max(0.0,d.y))),horizon)
+    let dunes = [0.199,0.098,0.043]
+    let far = mix(dunes,invert_sky(desert_sky(d.y)),horizon)
+    mix(local,far,horizon_light)
 }
 
 struct Node { pos: v4, uv: v4 }
@@ -1592,7 +1611,8 @@ schedule Main {
       clouds: fog_settings,plume: plume,outer: outer_box,grid: "voxel.wgsl",volume: "volume.wgsl",noise: "../../stdlib/noise/value3.wgsl",current: current)
   }
   pass develop reads [FrameUniform,Grade,ViewFrame,HazeField,ProbeHits,RimTrace,LayerLight,Pressure,ForcedGrid,IntakeLight,Plate,Z,GrainLayer,Negative] writes [Negative] {
-    draw("air.wgsl","screen","print_plate",volume_share: volume_share,intake_sample: "intake_sample.wgsl",sand_column: "sand_column.wgsl",grain_space: "grain_space.wgsl",cliff: cliff,dust_controls: dust_controls,pearl: pearl_light,air_mode: air_mode,vertices: 3,cull: none,dust_key: dust_key,capture: capture_layer,intake: intake,mode: mode,current: current,layout: "probe.wgsl",
+    draw("air.wgsl","screen","print_plate",invert_sky: invert_sky,desert_sky: desert_sky,
+      volume_share: volume_share,intake_sample: "intake_sample.wgsl",sand_column: "sand_column.wgsl",grain_space: "grain_space.wgsl",cliff: cliff,dust_controls: dust_controls,pearl: pearl_light,air_mode: air_mode,vertices: 3,cull: none,dust_key: dust_key,capture: capture_layer,intake: intake,mode: mode,current: current,layout: "probe.wgsl",
       fine_fold: "fold_dust.wgsl",shears: "shear_pair.wgsl",fold_wind: fold_wind,paper: "paper.wgsl",wake_sample: "wake_sample.wgsl",flow: dispersion,fray: breakup,
       upper: "upper.wgsl",stratus: "../../stdlib/lighting/stratus.wgsl",deck: deck,drift: drift,orb: orb,
       box: "dust_grid.wgsl",low: "dust_sample.wgsl",layer: low_layer,
