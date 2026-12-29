@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+use wgsl "../../stdlib/lighting/canopy_bake.wgsl" as gi
+use wgsl "../../stdlib/lighting/canopy_bake.wgsl" as gi_backlit
+use wgsl "check_planar_mirror_gi.wgsl" as view
+
+target Vox: rgba16f 384x480
+target Coarse: rgba16f 192x120
+target Exitant: rgba16f 384x480
+target Bounce: rgba16f 384x480
+target Opening: rgba16f 384x480
+target MirrorColor: rgba16f 128x128
+target MirrorDepth: depth32f 128x128
+
+schedule Main {
+  sampler(Linear, address: clamp)
+
+  pass inject_vox on load writes [Vox as VoxOut] {
+    dispatch(view::inject_vox_cs, Vox)
+  }
+  pass reduce_gi on load reads [Vox] writes [Coarse as CoarseOut] {
+    dispatch(gi::cg_reduce, Coarse)
+  }
+  pass return_gi on load reads [Vox, Coarse] writes [Exitant as ExitantOut] {
+    dispatch(gi::cg_return, Exitant)
+  }
+  pass return_gi_backlit on load reads [Vox, Coarse] writes [Exitant as ExitantOut] {
+    dispatch(gi_backlit::cg_return_backlit, Exitant)
+  }
+  pass gather_gi on load reads [Exitant] writes [Bounce as BounceOut, Opening as OpeningOut] {
+    dispatch(gi::cg_gather, Bounce)
+  }
+  pass mirror_pass writes [MirrorColor, MirrorDepth] {
+    draw(view::mirror_vs, view::mirror_fs, vertices: 3, cull: none, blend: opaque)
+  }
+  pass resolve_pass reads [MirrorColor, MirrorDepth, Bounce, Opening, Linear] writes [Swapchain] {
+    draw(view::screen_vs, view::resolve_fs, vertices: 3, cull: none, blend: opaque)
+  }
+}

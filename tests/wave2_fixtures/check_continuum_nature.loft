@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+use wgsl "../../stdlib/materials/continuum_nature_bake.wgsl" as bake0
+use wgsl "../../stdlib/materials/continuum_nature_bake.wgsl" as bake1
+use wgsl "../../stdlib/materials/continuum_nature_bake.wgsl" as bake2
+use wgsl "check_continuum_nature.wgsl" as view0
+use wgsl "check_continuum_nature.wgsl" as view1
+use wgsl "check_continuum_nature.wgsl" as view2
+
+struct ContinuumRow { w0: u, w1: u, w2: u, w3: u, w4: u }
+
+target OutT0: rgba16f 64x64
+target OutT1: rgba16f 64x64
+
+schedule Main {
+  table(NatureT0, row: ContinuumRow, capacity: 349524)
+  table(NatureT1, row: ContinuumRow, capacity: 1398100)
+  table(NatureT2, row: ContinuumRow, capacity: 2796202)
+
+  # MAT_TIER = 0 (256x256, 4 slots, mips 1..8)
+  pass t0_deposit on load writes [NatureT0 as NatureOut] { dispatch(bake0::cn_deposit, v3(32, 32, 4)) }
+  pass t0_r1 on load writes [NatureT0 as NatureOut] { dispatch(bake0::cn_reduce_1, v3(256, 1, 4)) }
+  pass t0_r2 on load writes [NatureT0 as NatureOut] { dispatch(bake0::cn_reduce_2, v3(64, 1, 4)) }
+  pass t0_r3 on load writes [NatureT0 as NatureOut] { dispatch(bake0::cn_reduce_3, v3(16, 1, 4)) }
+  pass t0_r4 on load writes [NatureT0 as NatureOut] { dispatch(bake0::cn_reduce_4, v3(4, 1, 4)) }
+  pass t0_r5 on load writes [NatureT0 as NatureOut] { dispatch(bake0::cn_reduce_5, v3(1, 1, 4)) }
+  pass t0_r6 on load writes [NatureT0 as NatureOut] { dispatch(bake0::cn_reduce_6, v3(1, 1, 4)) }
+  pass t0_r7 on load writes [NatureT0 as NatureOut] { dispatch(bake0::cn_reduce_7, v3(1, 1, 4)) }
+  pass t0_r8 on load writes [NatureT0 as NatureOut] { dispatch(bake0::cn_reduce_8, v3(1, 1, 4)) }
+
+  # MAT_TIER = 1 (512x512, 4 slots, generic reduce_level_cs + mips 2..9)
+  pass t1_deposit on load writes [NatureT1 as NatureOut] { dispatch(bake1::cn_deposit, v3(64, 64, 4)) }
+  pass t1_r1 on load writes [NatureT1 as NatureOut] { dispatch(bake1::cn_reduce_level_cs, v3(32, 32, 4)) }
+  pass t1_r2 on load writes [NatureT1 as NatureOut] { dispatch(bake1::cn_reduce_2, v3(256, 1, 4)) }
+  pass t1_r3 on load writes [NatureT1 as NatureOut] { dispatch(bake1::cn_reduce_3, v3(64, 1, 4)) }
+  pass t1_r4 on load writes [NatureT1 as NatureOut] { dispatch(bake1::cn_reduce_4, v3(16, 1, 4)) }
+  pass t1_r5 on load writes [NatureT1 as NatureOut] { dispatch(bake1::cn_reduce_5, v3(4, 1, 4)) }
+  pass t1_r6 on load writes [NatureT1 as NatureOut] { dispatch(bake1::cn_reduce_6, v3(1, 1, 4)) }
+  pass t1_r7 on load writes [NatureT1 as NatureOut] { dispatch(bake1::cn_reduce_7, v3(1, 1, 4)) }
+  pass t1_r8 on load writes [NatureT1 as NatureOut] { dispatch(bake1::cn_reduce_8, v3(1, 1, 4)) }
+  pass t1_r9 on load writes [NatureT1 as NatureOut] { dispatch(bake1::cn_reduce_9, v3(1, 1, 4)) }
+
+  # MAT_TIER = 2 (1024x1024, 2 compact slots, mips 1..10)
+  pass t2_deposit on load writes [NatureT2 as NatureOut] { dispatch(bake2::cn_deposit, v3(128, 128, 2)) }
+  pass t2_r1 on load writes [NatureT2 as NatureOut] { dispatch(bake2::cn_reduce_1, v3(4096, 1, 2)) }
+  pass t2_r2 on load writes [NatureT2 as NatureOut] { dispatch(bake2::cn_reduce_2, v3(1024, 1, 2)) }
+  pass t2_r3 on load writes [NatureT2 as NatureOut] { dispatch(bake2::cn_reduce_3, v3(256, 1, 2)) }
+  pass t2_r4 on load writes [NatureT2 as NatureOut] { dispatch(bake2::cn_reduce_4, v3(64, 1, 2)) }
+  pass t2_r5 on load writes [NatureT2 as NatureOut] { dispatch(bake2::cn_reduce_5, v3(16, 1, 2)) }
+  pass t2_r6 on load writes [NatureT2 as NatureOut] { dispatch(bake2::cn_reduce_6, v3(4, 1, 2)) }
+  pass t2_r7 on load writes [NatureT2 as NatureOut] { dispatch(bake2::cn_reduce_7, v3(1, 1, 2)) }
+  pass t2_r8 on load writes [NatureT2 as NatureOut] { dispatch(bake2::cn_reduce_8, v3(1, 1, 2)) }
+  pass t2_r9 on load writes [NatureT2 as NatureOut] { dispatch(bake2::cn_reduce_9, v3(1, 1, 2)) }
+  pass t2_r10 on load writes [NatureT2 as NatureOut] { dispatch(bake2::cn_reduce_10, v3(1, 1, 2)) }
+
+  pass draw_t0 reads [NatureT0 as Nature] writes [OutT0] {
+    draw(view0::vs_tri, view0::fs_nature, vertices: 3, cull: none, blend: opaque)
+  }
+  pass draw_t1 reads [NatureT1 as Nature] writes [OutT1] {
+    draw(view1::vs_tri, view1::fs_nature, vertices: 3, cull: none, blend: opaque)
+  }
+  pass draw_t2 reads [NatureT2 as Nature] writes [Swapchain] {
+    draw(view2::vs_tri, view2::fs_nature, vertices: 3, cull: none, blend: opaque)
+  }
+}
