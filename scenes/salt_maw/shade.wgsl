@@ -59,7 +59,8 @@ fn surface_field(f:Fragment)->IncidentLight {
     let second=h.x+h.y>1.;
     let u=select(h,1.-h,second);
     let v=1.-u.x-u.y;
-    if {{SHELL_WEAR}}().w>0. && f.start==0u {
+    let bed=f.start==150721u && {{MINERAL_LIGHT}}()>0.;
+    if bed || ({{SHELL_WEAR}}().w>0. && f.start==0u) {
         gradient=receiver_slope(select(origin,origin+stride+1u,second))*v
             +receiver_slope(origin+select(1u,stride,second))*u.x
             +receiver_slope(origin+select(stride,1u,second))*u.y;
@@ -255,11 +256,31 @@ fn wind_patch(phase:vec3f,reach:vec3f,span:vec3f,du:mat2x2f,seed:u32)->vec4f {
     return vec4f(dh,h,loss);
 }
 
+{{FACETS}}
+// The chart follows the cover flow, including each local stretch.
+// About one clean face per square mm. The source's half-angle is
+// halved again in half-vector space. A coherent footprint replaces
+// spatial dither as the lens moves over grazing sand.
+fn crystal_return(view:vec3f,light:vec3f,home:vec2f,du:mat2x2f,
+                  rough:f32,opening:f32,dome:vec3f)->vec4f {
+    let micro=length(vec2f(.047,.5*transport().z));
+    let f0=.044;
+    let split=glint_iso_dfg(view.z,rough);
+    let exit=saturate(f0*split.x+split.y);
+    var sun=vec3f(0.);
+    if opening>0. && light.z>0. {
+        let gloss=eval_glint_ggx(view,light,home,du[0],du[1],rough,20.,micro,vec3f(f0));
+        sun=gloss*vec3f(2.97,2.23,1.51)*(OP_PI*light.z*opening);
+    }
+    return vec4f(dome*exit+sun,exit);
+}
+
 // OpenPBR takes single-scatter colour. Invert its mean EON albedo
 // first, so the sand sends back the same colour used by mesh exchange.
 // For uniform illumination the returned multiple-scatter term then
 // simplifies to rho * colour. All lighting inputs are irradiance / pi.
-fn dry_sand(colour:vec3f,rough:f32,n:vec3f,t:vec3f,view:vec3f,sun:f32,dome:vec3f)->vec3f {
+fn dry_sand(colour:vec3f,rough:f32,n:vec3f,t:vec3f,view:vec3f,sun:f32,dome:vec3f,
+            home:vec2f,du:mat2x2f,faces:f32)->vec3f {
     let local=transpose(openpbr_frame(n,t));
     let eye=local*view;
     let v=normalize(vec3f(eye.xy,max(1.e-4,eye.z)));
@@ -270,10 +291,15 @@ fn dry_sand(colour:vec3f,rough:f32,n:vec3f,t:vec3f,view:vec3f,sun:f32,dome:vec3f
     let ef=op_eon_albedo(v.z,rough,a);
     let sky=rho*(ef+(1.-ef)*colour);
     let direct=eval_eon_diffuse(v,l,rho,rough)*(OP_PI*max(0.,l.z)*sun);
-    return sky*dome+vec3f(2.97,2.23,1.51)*direct;
+    let diffuse=sky*dome+vec3f(2.97,2.23,1.51)*direct;
+    if faces<=0. {return diffuse;}
+    let glint=crystal_return(v,l,home,du,clamp(rough-.085,.49,.74),sun,dome);
+    // Split the reflected fraction out of the EON return. Adding
+    // the interface on top brightened even a uniform white furnace.
+    return diffuse*(1.-faces*glint.w)+faces*glint.rgb;
 }
 fn slip_face_colour(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,uv:vec4f,
-                    along:vec3f,dp:mat2x3f,du:mat2x2f,dome:vec4f)->vec3f {
+                    along:vec3f,dp:mat2x3f,du:mat2x2f,dome:vec4f,arrival:IncidentLight)->vec3f {
     let change=uv.zw;
     let home=uv.xy;
     let x=vec2f(.986,.167);
@@ -363,7 +389,24 @@ fn slip_face_colour(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,uv:vec4f,
     let relief=sweep*ribs+mix(resting,grain*slip_height+.79*fold,roll)
         +(.0032+.0041*roll)*grit;
     let sand=loose*(1.+.096*broad.z+.084*drift.z+.36*relief.z+(.011+.024*roll)*threads.z+(.043+.033*roll)*grit.z);
-    let tilt=transpose(pull)*relief.xy;
+    let transfer=transport();
+    let strength=transfer.x*{{MINERAL_LIGHT}}();
+    var mineral=sand;
+    var g=relief.xy;
+    if strength>0. {
+        // A scarp exposes less iron-rich material under the crust.
+        // Advect the mineral patches with the sand. Each frequency
+        // knows the full post-warp footprint, including the screen tilt.
+        let u=down+.22*drift+.047*branch;
+        let w=across+.37*broad+.061*rill;
+        let grains=sand_relief(vec2f(4.43*u.z,6.28*w.z),mat2x2f(4.43*u.xy,6.28*w.xy),du,3949u);
+        let mica=sand_relief(vec2f(13.66*w.z,9.41*u.z),mat2x2f(13.66*w.xy,9.41*u.xy),du,7387u);
+        let rock=strength*(.62+.38*intact)*(.63+.85*sorted);
+        let tone=.19*grains.z+.27*mica.z+.091*grit.z;
+        mineral*=1.+rock*tone*vec3f(.84,1.,1.14);
+        g+=rock*(.014*grains.xy+.0068*mica.xy);
+    }
+    let tilt=transpose(pull)*g;
     // Keep unusually compressed charts from inverting the bed.
     // An eroding scarp keeps its own fines at oblique incidence.
     let steep=smoothstep(.48,.82,1.-n.y)*cut;
@@ -382,14 +425,29 @@ fn slip_face_colour(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,uv:vec4f,
     }
     let sky=vec3f(.456,.285,.191)*(.83+.17*normal.y);
     let rough=clamp(.62+.105*roll+1.85*missing,.55,.88);
-    return dry_sand(clamp(sand,vec3f(.025),vec3f(.91)),rough,normal,tangent,v,light,sky*dome.w+dome.rgb);
+    var irradiance=sky*dome.w+dome.rgb;
+    if strength>0. {
+        let lightmap=arrival.field;
+        let first=lightmap.ground.rgb+lightmap.body.rgb;
+        let incoming=lightmap.sky.rgb+first*saturate(transfer.w);
+        let ratio=incoming/max(vec3f(.0001),lightmap.sky.rgb+first);
+        let tilt=normal-n*dot(n,normal);
+        let shift=arrival.gradient*tilt*ratio;
+        let corrected=incoming+clamp(shift,-.69*incoming,.95*incoming);
+        // Sky RGB has already integrated the opening. The second
+        // bounce has no samples in the angular derivative.
+        irradiance=mix(irradiance,corrected+lightmap.second.rgb*saturate(transfer.w-1.),strength);
+    }
+    let faces=strength*mix(.21,.69,sorted)*(.81+.19*intact)*(1.-.35*front);
+    return dry_sand(clamp(mineral,vec3f(.025),vec3f(.91)),rough,normal,tangent,v,light,
+                    irradiance,home,du,faces);
 }
 fn desert(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,uv:vec4f,
-          along:vec3f,dp:mat2x3f,du:mat2x2f,dome:vec4f)->vec3f {
+          along:vec3f,dp:mat2x3f,du:mat2x2f,dome:vec4f,arrival:IncidentLight)->vec3f {
     let amount={{DUST_CONTROLS}}().z;
     var fresh=vec3f(0.);
     if amount>0. {
-        fresh=slip_face_colour(p,n,v,light,fp,uv,along,dp,du,dome);
+        fresh=slip_face_colour(p,n,v,light,fp,uv,along,dp,du,dome,arrival);
         if amount>=1. {return fresh;}
     }
     let change=uv.zw;
@@ -667,7 +725,7 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
         let indirect=(lit.ground.rgb+lit.body.rgb)*saturate(tracing.w)
             +lit.second.rgb*saturate(tracing.w-1.);
         let dome=mix(vec4f(0.,0.,0.,1.),vec4f(indirect,saturate(lit.sky.w)),tracing.x);
-        let ground=desert(p,n,view,sun,fp,f.uv,f.tangent,dp,cover_dp,dome);
+        let ground=desert(p,n,view,sun,fp,f.uv,f.tangent,dp,cover_dp,dome,IncidentLight(lit,light_gradient));
         // The moving material already carries its own ripple phase.
         // A second world-locked train would leave a stationary grid.
         let transported={{DUST_CONTROLS}}().z;
