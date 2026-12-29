@@ -2,7 +2,7 @@
 
 The first thing to move is a line in the sunlit face. A shelf of sand runs out of support, drops, and breaks into a heavy amber curtain. One side catches the light as the high lip lifts it. Across the gap the deep red interior stays legible. Grains roll off the low lip into darkness while the shoulder drives the pale dust into the sky.
 
-[Watch Tide](../../out/sandworm_atlas/tide/Tide.html) · [Control film](../../out/sandworm_atlas/ingestion/Ingestion.html) · [Direction](NORTH_STAR.md) · [Previous solver](DRAWDOWN.md)
+[Watch Tide](../../out/sandworm_atlas/tide/Tide.html) · [The first bite](../../out/sandworm_atlas/tide/Breakout.html) · [Control film](../../out/sandworm_atlas/ingestion/Ingestion.html) · [Direction](NORTH_STAR.md) · [Previous solver](DRAWDOWN.md)
 
 ## What would change the shot
 
@@ -163,7 +163,7 @@ Instead, separate the unsupported layer as the free span opens. Preserve the col
 
 There are two different clocks. The void in a rendered terrain triangle varies linearly between the two recorded surfaces. The unsupported slab itself falls on a parabola. Using the parabola twice put the floor 2.13 mm too low halfway through an ordinary 24 Hz fall. A gap can also close and reopen between two positive endpoint heights. Solve the time of the first collision with the moving floor before deciding whether the new release has happened. A ramp that starts at the beginning of the tick showed the opening up to 10.85 ms early.
 
-A column of upper thickness h loses a fraction q of its support as the gap opens. Lower its drawn surface by q times the sum of h and the *interpolated* air gap. Distribute qh × 0.72² cubic metres among the suspended samples. The first pass used the bed’s tent basis in the ground plane, with an independent depth stratum. The final cut uses a quadratic spline for both removal and release. Evaluate the top at the free-flight time. The sample can scatter over only the part of the shutter for which it exists. It still owns all of its mass.
+A column of upper thickness h loses a fraction q of its support as the gap opens. Lower its drawn surface by q times the sum of h and the *interpolated* air gap. Distribute qh × 0.72² cubic metres among the suspended samples. The first pass used the bed’s tent basis in the ground plane, with an independent depth stratum. Ebb uses a quadratic spline for both removal and release. Foothold bounds the local removal where the surface and the spline disagree. Evaluate the top at the free-flight time. The sample can scatter over only the part of the shutter for which it exists. It still owns all of its mass.
 
 The initial contour erased the surface even where the remaining sand should have hidden the sky. Keep a recessed floor and cut the opening only inside both the aperture and the swept lining near the thin edge. Inset it by half a column diagonal. The same signed clearance reaches the camera, shadow map and ray intersections. Check the diagnostic colour IDs on lossless PNGs. Chroma subsampling near blue tooth edges produced false misses in the WebP previews.
 
@@ -185,7 +185,7 @@ Read the filtered impulse J after four discharge ticks, or at the present instan
 
 Here R = 8.1 m and k = 0.59 is the expansion slope. A sector widening with height entrains an extra mass proportional to h. Its integrated delay therefore begins quadratically. The denominator limits the derivative of the correction to ±0.75 at fixed impulse, so the front travels monotonically up that ray. Both the advancing curl and its feed read this clock. This bounded delay is our approximation for the shape of the upper cloud. It leaves the donor accounting and the second bank alone.
 
-## Contact in the final cut
+## Contact in Ebb
 
 The first full render hid three problems in a bright ring. On the left a steep sheet looked like a sliver of wood. On the right the lower lip seemed to float. Across the falling sand, narrow diagonal stripes moved with the light. Keep the backlit crest. Follow each defect to its own source.
 
@@ -229,6 +229,66 @@ For the final moving lip, refine the mineral response over four equal subinterva
 
 The body path is authored. Its measured motion loads the cover and the returning load changes the mouth opening. The bank evolves on a grid. The free grains use ballistic arcs, contact and a rolling approximation for airborne dust. The optical model has no lateral multiple scattering between solar columns. This is a shot-specific approximation. Neither the drive nor the dust solves a complete coupled three-dimensional continuum problem.
 
+## The first bite
+
+At the centre of frame 16 only four columns in Ebb had begun to break up. Weighted by released volume, the average upper layer was 3.66 m deep, the average opening under it was 0.453 m and the average age of the fall was 29.8 ms. Gravity moves a particle starting from rest just 4.4 mm in that time. The mouth can cut a large pocket before the sand above it has had time to pull apart. Ebb scattered 3.09 m³ at this instant. That small bright thumbprint preceded the main failure.
+
+### A bank that has time to break
+
+Let h be the upper layer depth, g the opening underneath and t the time since that particular patch lost support. Use the motion of the bed to date the event, including a second separation after contact. The gap first makes a fraction of the material eligible to fall. A second factor limits how much has broken into visible grains. In metres and seconds,
+
+```
+L = 0.12 + 0.08 h
+q = smoothstep(0.5 L, 1.5 L, g)
+H = max(0.018, h)
+ε = 4.905 t² / H
+C = smoothstep(0.16, 0.49, g / H)
+released depth = h q [1 − (1 − C) exp(−100 ε)]
+```
+
+The exponential assumes a distribution of failure strains with a mean of 1%. This is an artistic calibration. The dimensionless fall distance estimates separation within a column. A deep enough undercut opens it even at short times. The unreleased fraction remains in the surface. None of this changes the measured intake. In particular, an increase in suspended sand does not provide an additional source of dust.
+
+| Film frame | Time from start | In the falling sheet | Taken by the mouth so far |
+| --- | ---: | ---: | ---: |
+| 16 | 0.688 s | 0.35 m³ | 1.35 m³ |
+| 18 | 0.771 s | 27.80 m³ | 22.23 m³ |
+| 19 | 0.813 s | 38.63 m³ | 54.21 m³ |
+| 21 | 0.896 s | 86.10 m³ | 163.47 m³ |
+| 23 | 0.979 s | 56.41 m³ | 253.42 m³ |
+| 30 | 1.271 s | 30.06 m³ | 281.32 m³ |
+
+Frames start at zero. Times refer to the centre of the shutter. Add 1.25 s for the time on the simulation clock. The values are read from the GPU. The instantaneous sheet includes sand that can still settle back onto the bank.
+
+### Keeping the floor under the shelf
+
+The bed's linear interpolation and the grains' quadratic footprint agree in total volume. At a particular knot one can still remove more than the other holds. A global change to the bed basis made untouched slopes move when the first grain fell. Instead, apply a local correction only to the material removed.
+
+On an integer axis the quadratic weights are 1, 6, 1 divided by 8. On a half step both bases use equal halves. For each tensor product term with contributing column j, take the central index on integer axes and j on half axes to form the local index i. Treat mineral thickness and void depth separately. H is available depth, W is the requested removal and 0 ≤ W ≤ H. Use
+
+```
+T(i,j) = min(Hᵢ, Wⱼ) + max(0, Wᵢ − Hⱼ)
+```
+
+When the second term is positive, the first is at most Hⱼ, so the total is at most Wᵢ. Otherwise the total is at most Hᵢ. Exchanging i and j gives T(i,j) + T(j,i) = Wᵢ + Wⱼ. The reverse contribution has the same weight and integrated triangle area. Ghost columns carry the original 4.2 m of material with no gap or request. The sums therefore agree across the edge, too. An untouched bed receives exactly zero correction.
+
+In 12 sampled exposures the original reconstruction overdrew a knot by as much as 0.4584 m. The new maximum was 1.91 µm, with at most 1.799 m³ reassigned in a single exposure. The test integrates the actual triangles as well as checking each knot.
+
+### What happens at a sharp face
+
+In Repose, frame 16, 106 of the 1,024 falling samples began below the retained surface. The worst missed it by 55.6 mm. The test for packed grains had passed. In Foothold the source column is raised just enough to clear the actual triangle while preserving all the vertical separations. After a lateral kick, a grain that ends inside another retained triangle sticks there. The signed aperture still lets it fall through the open bore. This checks endpoints. A fast grain can still cross a thin obstacle between endpoints.
+
+### Wind across the unbroken dune
+
+The grid on the undisturbed slope disappeared when the wind ripples were disabled. Removing grain or bounce light left it visible. Four gently diverging wave directions now contribute to one complex phase z = ½ Σ exp(iθⱼ). Normalize softly with w = z / √(|z|² + 0.45²) so ripples die away where directions cancel. Three harmonics share that crest. Their frequencies and strengths vary with the local slope and exposure.
+
+A common phase derivative rotates the entire sum. Differences between derivatives also change its amplitude. Account for both when a pixel spans several ripples. For the resolved reference, take independent uniform relative phases and average ½ m² |w|²⁽ᵐ⁻¹⁾ |dw|² for harmonic m. Permutation symmetry leaves just the common derivative and the zero-mean subspace. Evaluate the latter on (√2, −√2, 0, 0), which has unit mean square. The three coefficients for squared mean are (0.3553401, 1.1119895, 2.0342575). For variance they are (0.5096640, 0.8704919, 1.1674952). Uniform quadrature on 32³ and 48³ angular samples agreed to seven decimal places. Redistribution of unresolved energy at partially filtered pixels is approximate.
+
+In a 1536 × 768 frame 13, take two 240 × 200 windows at (62, 512) and (1092, 395). Subtract a cubic background, apply a Hann window and use a 256 × 256 Fourier transform. In the band with wavelengths of 6–36 pixels, measure the fraction of energy within 2.2/200 cycles per pixel of either peak of the strongest conjugate pair. It fell from 45.6% to 22.7% on the left and from 49.1% to 25.1% on the right. RMS contrast in that band rose from 2.23 to 2.45 and 1.79 to 2.14 luma codes. The new surface has less repetition at slightly higher contrast.
+
+### Seeking in the gallery
+
+A previous exposure could leave a vent age 1.6875 s out of date when the gains were muted. At exactly 0.5 transport the lighting could also read old density. Switching the preceding frame changed 24,645 toe columns and 751,429 density voxels in the diagnostic. All three discrepancies are now zero. The graph clears the list of falling columns at 6 s even after a backward seek into an active plume.
+
 ## Reproduce the shot
 
 From the workspace root, run a fresh take into a new directory whenever the shaders or solver change. The resume check compares the plan. It has no knowledge of source edits.
@@ -241,4 +301,6 @@ The 348 frames use 24 fps and a shared simulation origin of 1.25 s. The travelli
 
 The first full-length negative used scene revision `809a21f2`. The graph passed 110 checks with the Tide plan. In five sampled frames (17, 19, 21, 22 and 28), 530 active donors showed no premature release. Peak age error was 0.364 µs. The largest discrepancy across all 49,601 bed vertices was 5.90 µm against an unparted replay. Peak relative suspended-volume error was 3.25 × 10⁻⁸. All 107,530 nonempty sampled voxels matched between the camera and the sun. Those checks catch disagreement between representations. They cannot validate an optical model against real footage.
 
-The final negative uses revision `4d05ab0c`. Its 117 scene checks cover an intake of 281.318 m³. Over frames 17, 19, 21, 22, 24, 26 and 28 the verifier found 858 active falling donors and no premature openings. The peak sampled falling and packed volumes were 105.16 and 37.94 m³ respectively. It found no buried packed samples within a 50 µm tolerance. Maximum vertex error was 4.11 µm. Integrating the actual triangles gave a maximum geometric volume error of 2.82 × 10⁻⁵ m³ including the air gap, and a mineral debit discrepancy of 8.01 × 10⁻⁶ m³ against the particle buffer. These compare the rendered surfaces before clipping. All 208,320 occupied voxel comparisons agreed. A separate replay on frames 18, 23 and 28 checked 26,751 lip vertices against their contact histories.
+The second negative used revision `4d05ab0c`. Its 117 scene checks cover an intake of 281.318 m³. Over frames 17, 19, 21, 22, 24, 26 and 28 the verifier found 858 active falling donors and no premature openings. The peak sampled falling and packed volumes were 105.16 and 37.94 m³ respectively. It found no buried packed samples within a 50 µm tolerance. Maximum vertex error was 4.11 µm. Integrating the actual triangles gave a maximum geometric volume error of 2.82 × 10⁻⁵ m³ including the air gap, and a mineral debit discrepancy of 8.01 × 10⁻⁶ m³ against the particle buffer. These compare the rendered surfaces before clipping. All 208,320 occupied voxel comparisons agreed. A separate replay on frames 18, 23 and 28 checked 26,751 lip vertices against their contact histories.
+
+Foothold uses revision `9dc3ea46`. All 123 scene checks passed. Across frames 16 through 24, 26, 28 and 30, the independent replay saw 1,310 active release observations, no premature openings and a maximum age discrepancy of 0.379 µs. All 47,979 falling samples over retained terrain cleared it within 50 µm. Maximum geometric volume error was 4.05 × 10⁻⁵ m³ and mineral debit error was 1.87 × 10⁻⁵ m³. All 319,240 sampled nonempty voxel comparisons agreed between the camera and the sun.
