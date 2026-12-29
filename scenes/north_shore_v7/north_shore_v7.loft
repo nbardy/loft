@@ -8,15 +8,9 @@ struct PlantRow { origin: v4, along: v4, up: v4 }
 struct ContinuumRow { w0: u, w1: u, w2: u, w3: u, w4: u }
 struct BryoSite { pos_size: v4, n_tone: v4 }
 
-use wgsl "../../stdlib/materials/continuum_nature_bake.wgsl" as pages override {
-  MAT_TIER: mat_tier, CN_SLOTS: 4
-}
-use wgsl "../../stdlib/lighting/canopy_bake.wgsl" as gi override {
-  CG_SUN0_X: -0.46485723, CG_SUN0_Y: 0.7747654, CG_SUN0_Z: -0.4285398,
-  CG_SUN1_X: -0.20, CG_SUN1_Y: 0.89, CG_SUN1_Z: -0.41,
-  CG_SUN0_WEIGHT: 0.72, CG_BACKLIT_TRANS: 0.42
-}
-use wgsl "world_passes.wgsl" as s override { MAT_TIER: mat_tier }
+use wgsl "../../stdlib/materials/continuum_nature_bake.wgsl" as pages
+use wgsl "../../stdlib/lighting/canopy_bake.wgsl" as gi
+use wgsl "world_passes.wgsl" as s
 use wgsl "bryophytes.wgsl" as moss
 
 target Rest: rgba32f 512x336

@@ -10,14 +10,14 @@
 @group(3) @binding(6) var OpeningOut: texture_storage_2d<rgba16float, write>;
 
 // Directions point from donor to sun. Set weight to 1 for a single scene sun.
-override CG_SUN0_X: f32 = 0.28;
-override CG_SUN0_Y: f32 = 0.86;
-override CG_SUN0_Z: f32 = 0.42;
-override CG_SUN1_X: f32 = -0.38;
-override CG_SUN1_Y: f32 = 0.82;
-override CG_SUN1_Z: f32 = -0.42;
-override CG_SUN0_WEIGHT: f32 = 0.50;
-override CG_BACKLIT_TRANS: f32 = 0.0;
+const CG_SUN0_X: f32 = 0.28;
+const CG_SUN0_Y: f32 = 0.86;
+const CG_SUN0_Z: f32 = 0.42;
+const CG_SUN1_X: f32 = -0.38;
+const CG_SUN1_Y: f32 = 0.82;
+const CG_SUN1_Z: f32 = -0.42;
+const CG_SUN0_WEIGHT: f32 = 0.50;
+const CG_BACKLIT_TRANS: f32 = 0.0;
 
 @compute @workgroup_size(8, 8, 1)
 fn cg_reduce(@builtin(global_invocation_id) id: vec3u) {

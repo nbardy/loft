@@ -4,18 +4,12 @@ param cam: f = 0 in 0..2
 param dolly: f = 0 in -0.15..0.15
 param mat_tier: u = 1 in 0..2
 
-use wgsl "../../stdlib/materials/continuum_nature_bake.wgsl" as pages override {
-  MAT_TIER: mat_tier, CN_SLOTS: 2
-}
+use wgsl "../../stdlib/materials/continuum_nature_bake.wgsl" as pages
 use wgsl "../../stdlib/materials/karst_solid_bake.wgsl" as ks
-use wgsl "../../stdlib/lighting/canopy_bake.wgsl" as gi override {
-  CG_SUN0_X: 0.38, CG_SUN0_Y: 0.82, CG_SUN0_Z: 0.43,
-  CG_SUN1_X: -0.18, CG_SUN1_Y: 0.90, CG_SUN1_Z: -0.39,
-  CG_SUN0_WEIGHT: 0.78, CG_BACKLIT_TRANS: 0.35
-}
+use wgsl "../../stdlib/lighting/canopy_bake.wgsl" as gi
 use wgsl "ravine_loft.wgsl" as s
-use wgsl "ravine_gi.wgsl" as donors override { MAT_TIER: mat_tier }
-use wgsl "ravine_gorge.wgsl" as terrain override { MAT_TIER: mat_tier }
+use wgsl "ravine_gi.wgsl" as donors
+use wgsl "ravine_gorge.wgsl" as terrain
 use wgsl "ravine_proc_botany.wgsl" as pb
 use wgsl "ravine_falls.wgsl" as falls
 use wgsl "ravine_water_and_post.wgsl" as water

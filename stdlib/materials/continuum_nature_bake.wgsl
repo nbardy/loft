@@ -4,8 +4,8 @@
 // One on-load pass per level, in increasing order. Bind only NatureOut.
 // Allocate CN_SLOTS * cn_chain_len() rows. The two-slot version bakes the
 // last two materials into the first two physical slots.
-override CN_LEVEL: u32 = 1u;
-override CN_SLOTS: u32 = 4u; // 4 = full atlas, 2 = karst and moss
+// Tier (0|1|2) and slot count (2|4) are inferred from arrayLength(&NatureOut).
+const CN_LEVEL: u32 = 1u;
 @group(2) @binding(2) var<storage, read_write> NatureOut: array<ContinuumRow>;
 
 // Physical point sample before seam, subcell or mip averaging. The donor
@@ -176,10 +176,13 @@ fn cn_deposit_sample(slot: u32, uv: vec2f, pitch_m: f32) -> ContinuumTexel {
 // as a T1 2x2 block, with one quantization at the end of that block.
 @compute @workgroup_size(8,8,1)
 fn cn_deposit(@builtin(global_invocation_id) gid: vec3u) {
-    let n = cn_side();
-    if gid.z >= CN_SLOTS || any(gid.xy >= vec2u(n)) { return; }
-    let slot = gid.z + select(0u,CN_SLOT_KARST,CN_SLOTS==2u);
-    let samples = select(1u,2u,MAT_TIER==0u);
+    let len = arrayLength(&NatureOut);
+    let tier = cn_tier_from_len(len);
+    let slots = cn_slots_from_len(len);
+    let n = cn_side_for(tier);
+    if gid.z >= slots || any(gid.xy >= vec2u(n)) { return; }
+    let slot = gid.z + select(0u,CN_SLOT_KARST,slots==2u);
+    let samples = select(1u,2u,tier==0u);
     let resolution = f32(n*samples);
     let pitch = cn_slot_span_m(slot).x/resolution;
     var t: ContinuumTexel;
@@ -190,16 +193,16 @@ fn cn_deposit(@builtin(global_invocation_id) gid: vec3u) {
         }
     }
     t.pigment_phase -= vec4f(.25,.25,.25,0);
-    NatureOut[cn_mip_offset(gid.z,0u)+gid.y*n+gid.x] = continuum_pack_texel(t,CN_GAIN);
+    NatureOut[cn_mip_offset_for(tier,gid.z,0u)+gid.y*n+gid.x] = continuum_pack_texel(t,CN_GAIN);
 }
 
 // Source and destination are disjoint intervals of the same table. No
 // inter-thread communication is needed within a dispatch. Use a pass
 // boundary before the next level. Keep the codec's RGB residual throughout.
-fn cn_reduce_cell(slot: u32, xy: vec2u, dst: u32) {
-    let side = cn_side() >> dst;
+fn cn_reduce_cell(tier: u32, slot: u32, xy: vec2u, dst: u32) {
+    let side = cn_side_for(tier) >> dst;
     let stride = 2u*side;
-    let i = cn_mip_offset(slot,dst-1u)+2u*(xy.y*stride+xy.x);
+    let i = cn_mip_offset_for(tier,slot,dst-1u)+2u*(xy.y*stride+xy.x);
     let a = continuum_unpack_texel(NatureOut[i],CN_GAIN);
     let b = continuum_unpack_texel(NatureOut[i+1u],CN_GAIN);
     let c = continuum_unpack_texel(NatureOut[i+stride],CN_GAIN);
@@ -207,24 +210,30 @@ fn cn_reduce_cell(slot: u32, xy: vec2u, dst: u32) {
     let mean = ContinuumTexel(.25*(a.pigment_phase+b.pigment_phase+c.pigment_phase+d.pigment_phase),
                               .25*(a.slope_height_r4+b.slope_height_r4+c.slope_height_r4+d.slope_height_r4),
                               .25*(a.second_mask+b.second_mask+c.second_mask+d.second_mask));
-    NatureOut[cn_mip_offset(slot,dst)+xy.y*side+xy.x] = continuum_pack_texel(mean,CN_GAIN);
+    NatureOut[cn_mip_offset_for(tier,slot,dst)+xy.y*side+xy.x] = continuum_pack_texel(mean,CN_GAIN);
 }
 
-// Generic dispatch (ceil(side/8), ceil(side/8), CN_SLOTS).
+// Generic dispatch (ceil(side/8), ceil(side/8), slots).
 @compute @workgroup_size(8,8,1)
 fn cn_reduce_level_cs(@builtin(global_invocation_id) gid: vec3u) {
-    if CN_LEVEL == 0u || CN_LEVEL > cn_max_mip() || gid.z >= CN_SLOTS { return; }
-    if any(gid.xy >= vec2u(cn_side() >> CN_LEVEL)) { return; }
-    cn_reduce_cell(gid.z,gid.xy,CN_LEVEL);
+    let len = arrayLength(&NatureOut);
+    let tier = cn_tier_from_len(len);
+    let slots = cn_slots_from_len(len);
+    if CN_LEVEL == 0u || CN_LEVEL > cn_max_mip_for(tier) || gid.z >= slots { return; }
+    if any(gid.xy >= vec2u(cn_side_for(tier) >> CN_LEVEL)) { return; }
+    cn_reduce_cell(tier,gid.z,gid.xy,CN_LEVEL);
 }
 
-// Fixed dispatch (ceil(side*side/64), 1, CN_SLOTS). Extra levels exit
+// Fixed dispatch (ceil(side*side/64), 1, slots). Extra levels exit
 // before the first address calculation on smaller tiers.
 fn cn_reduce_linear(gid: vec3u, dst: u32) {
-    if dst > cn_max_mip() || gid.z >= CN_SLOTS || gid.y != 0u { return; }
-    let side = cn_side() >> dst;
+    let len = arrayLength(&NatureOut);
+    let tier = cn_tier_from_len(len);
+    let slots = cn_slots_from_len(len);
+    if dst > cn_max_mip_for(tier) || gid.z >= slots || gid.y != 0u { return; }
+    let side = cn_side_for(tier) >> dst;
     if gid.x >= side*side { return; }
-    cn_reduce_cell(gid.z,vec2u(gid.x%side,gid.x/side),dst);
+    cn_reduce_cell(tier,gid.z,vec2u(gid.x%side,gid.x/side),dst);
 }
 @compute @workgroup_size(64,1,1) fn cn_reduce_1(@builtin(global_invocation_id) gid: vec3u) { cn_reduce_linear(gid,1u); }
 @compute @workgroup_size(64,1,1) fn cn_reduce_2(@builtin(global_invocation_id) gid: vec3u) { cn_reduce_linear(gid,2u); }

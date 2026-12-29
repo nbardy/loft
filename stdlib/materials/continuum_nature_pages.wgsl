@@ -21,7 +21,8 @@
 
 // The granite observer owns the study callbacks. Cedar uses wood_observe
 // directly so the two legacy callback pairs never meet in the linker.
-override MAT_TIER: u32 = 1u; // 0, 1, 2. Specialize identically for bake and draw.
+// Auto-detect MAT_TIER (0|1|2) and CN_SLOTS (2|4) directly from storage
+// arrayLength so no WGSL pipeline-overridable constants are needed.
 const CN_SLOT_BARK: u32 = 0u;
 const CN_SLOT_GRANITE: u32 = 1u;
 const CN_SLOT_KARST: u32 = 2u;
@@ -31,13 +32,26 @@ const CN_GAIN: f32 = 0.50;
 @group(1) @binding(2) var<storage, read> Nature: array<ContinuumRow>;
 fn continuum_load(i: u32) -> ContinuumRow { return Nature[i]; }
 
-fn cn_side() -> u32 { return 256u << MAT_TIER; }
-fn cn_max_mip() -> u32 { return 8u + MAT_TIER; }
-fn cn_chain_len() -> u32 { let n = cn_side(); return (4u * n * n - 1u) / 3u; }
-fn cn_mip_offset(slot: u32, mip: u32) -> u32 {
-    let n = cn_side();
+fn cn_tier_from_len(len: u32) -> u32 {
+    return select(select(0u, 1u, len > 400000u), 2u, len > 1600000u);
+}
+fn cn_slots_from_len(len: u32) -> u32 {
+    return select(4u, 2u, len == 174762u || len == 699050u || len == 2796202u);
+}
+fn cn_side_for(tier: u32) -> u32 { return 256u << tier; }
+fn cn_max_mip_for(tier: u32) -> u32 { return 8u + tier; }
+fn cn_chain_len_for(tier: u32) -> u32 { let n = cn_side_for(tier); return (4u * n * n - 1u) / 3u; }
+fn cn_mip_offset_for(tier: u32, slot: u32, mip: u32) -> u32 {
+    let n = cn_side_for(tier);
     let d = n >> mip;
-    return slot * cn_chain_len() + (n * n - d * d) * 4u / 3u;
+    return slot * cn_chain_len_for(tier) + (n * n - d * d) * 4u / 3u;
+}
+
+fn cn_side() -> u32 { return cn_side_for(cn_tier_from_len(arrayLength(&Nature))); }
+fn cn_max_mip() -> u32 { return cn_max_mip_for(cn_tier_from_len(arrayLength(&Nature))); }
+fn cn_chain_len() -> u32 { return cn_chain_len_for(cn_tier_from_len(arrayLength(&Nature))); }
+fn cn_mip_offset(slot: u32, mip: u32) -> u32 {
+    return cn_mip_offset_for(cn_tier_from_len(arrayLength(&Nature)), slot, mip);
 }
 fn cn_slot_span_m(slot: u32) -> vec2f {
     return vec2f(array(1.024, 0.768, 0.512, 0.256)[slot]);
