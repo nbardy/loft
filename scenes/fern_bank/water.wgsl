@@ -36,7 +36,7 @@ fn plate_at(ij:vec2i)->vec4f {
 }
 
 @compute @workgroup_size(1) fn open_sample(){
-    let i=u32(Counter[0].z);
+    let i=u32(Counter[9].z);
     var shift=vec2f(0);
     var shutter=0.;
     if i>0u {
@@ -51,7 +51,7 @@ fn plate_at(ij:vec2i)->vec4f {
         let u=select(t,2.-t,((i-1u)&1u)!=0u);
         shutter=select(u,-u,((i-1u)&2u)!=0u)*.0025;
     }
-    Counter[0]=vec4f(shift,f32(i+1u),shutter);
+    Counter[9]=vec4f(shift,f32(i+1u),shutter);
 }
 @vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
     return vec4f(f32(i&1u)*4.-1.,f32(i&2u)*2.-1.,0.,1.);
@@ -299,7 +299,7 @@ fn mist(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
 @fragment fn sum_light(@builtin(position) p:vec4f)->@location(0) vec4f {
     let c=textureLoad(Image,vec2i(p.xy),0);
     let old=textureLoad(Previous,vec2i(p.xy),0);
-    return mix(old,c,1./max(1.,Sample[0].z));
+    return mix(old,c,1./max(1.,Controls[9].z));
 }
 @fragment fn copy_image(@builtin(position) p:vec4f)->@location(0) vec4f {
     return textureLoad(Exposure,vec2i(p.xy),0);

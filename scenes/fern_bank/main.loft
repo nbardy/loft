@@ -94,7 +94,7 @@ target Previous: rgba16f view
 target Exposure: rgba16f view
 
 schedule Main {
-  table(Controls,row: Quartet,capacity: 9)
+  table(Controls,row: Quartet,capacity: 10)
   table(Sites,row: Pair,capacity: 153728)
   table(Mesh,row: Vertex,capacity: 5588736)
   table(Banks,row: Packed,capacity: 6992640)
@@ -102,10 +102,9 @@ schedule Main {
   table(LightCells,row: Quartet,capacity: 351000)
   table(Bounce,row: Angular,capacity: 38400)
   table(Probes,row: Angular,capacity: 38400)
-  table(Sample,row: Quartet,capacity: 1)
   table(Daylight,row: Quartet,capacity: 6)
   table(ColumnLight,row: Quartet,capacity: 2560000)
-  pass settings reads [FrameUniform] writes [Controls,Sample] {
+  pass settings reads [FrameUniform] writes [Controls] {
     dispatch("settings.wgsl","set_controls",1,specimen: specimen,habitat: habitat,
       lens: lens,look: look,source: source,readings: readings,detail: detail,aperture_light: aperture_light,
       river: river,footprint: footprint)
@@ -209,16 +208,16 @@ schedule Main {
     draw(creek::screen,creek::empty_image,vertices: 3,cull: none)
   }
   # CLI --repeat open_sample..remember=5 samples just the eye rays again.
-  pass open_sample reads [FrameUniform] writes [Sample as Counter] {
+  pass open_sample reads [FrameUniform] writes [Controls as Counter] {
     dispatch(creek::open_sample,1)
   }
-  pass photograph reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,CrownZ,GladeZ,Sample,SunDepth,LeafTint,SecondZ,WaterZ] writes [Plate,Surface,NearZ] {
+  pass photograph reads [FrameUniform,Controls,Mesh,Banks,Probes,Sites as Deposits,Daylight,WallZ,BarZ,PassageZ,ReflectedZ,CrownZ,GladeZ,SunDepth,LeafTint,SecondZ,WaterZ] writes [Plate,Surface,NearZ] {
     draw(face::eye_vertex,face::shade,vertices: 12581376,cull: none)
   }
-  pass interface_pass reads [FrameUniform,Controls,Sample,ColumnLight,Plate,Surface,NearZ,Reflection,RearZ,SunDepth,Underwater,LeafTint,SecondZ] writes [Image] {
+  pass interface_pass reads [FrameUniform,Controls,ColumnLight,Plate,Surface,NearZ,Reflection,RearZ,SunDepth,Underwater,LeafTint,SecondZ] writes [Image] {
     draw(creek::screen,creek::interface_pixel,vertices: 3,cull: none)
   }
-  pass integrate reads [FrameUniform,Sample,Image,Previous] writes [Exposure] {
+  pass integrate reads [FrameUniform,Controls,Image,Previous] writes [Exposure] {
     draw(creek::screen,creek::sum_light,vertices: 3,cull: none)
   }
   pass remember reads [FrameUniform,Exposure] writes [Previous] {

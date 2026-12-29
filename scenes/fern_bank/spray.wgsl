@@ -3,7 +3,7 @@
 // A 10 ms shutter spans about 72 mm at impact. The same instant
 // drives the curtain, its optical depth, reflection and impact foam.
 // Wind, bed lighting and the longer waves stay at the centre time.
-fn spray_time()->f32 {return clock_s()+Sample[0].w;}
+fn spray_time()->f32 {return clock_s()+Controls[9].w;}
 fn spillway()->Plunge {return Plunge(LIP,FALL_WIDTH,THROW_M,level());}
 fn spray_sources(p:vec3f,d:vec3f)->vec3f {
     let facing=max(0.,dot(sunlight(),d));
@@ -46,7 +46,7 @@ fn stream_in_air(background_rgb:vec3f,e:vec3f,d:vec3f,limit:f32,step_m:f32,pixel
     var tr=1.;
     var light=vec3f(0.);
     for(var i=0u;i<count;i++){
-        let p=e+d*(enter+(f32(i)+.5+.81*Sample[0].y)*dt);
+        let p=e+d*(enter+(f32(i)+.5+.81*Controls[9].y)*dt);
         let density=plunge_density(a,p,spray_time(),pixel);
         let total=dot(density,vec3f(1.));
         if total<.003 {continue;}
@@ -154,7 +154,7 @@ fn moist_air(rgb:vec3f,e:vec3f,d:vec3f,t:f32)->vec3f {
     let phase=(1.-g*g)*pow(1.+g*g-2.*g*dot(d,sunlight()),-1.5);
     // Shift the entire quadrature between lens samples. The central
     // sample is an unjittered midpoint rule. No per-pixel white noise.
-    let start=.5+.926*Sample[0].x;
+    let start=.5+.926*Controls[9].x;
     for(var j=0u;j<count;j++){
         let p=e+d*(dt*(f32(j)+start));
         // The spray follows the channel. Wind bends its upper part

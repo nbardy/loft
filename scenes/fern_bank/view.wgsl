@@ -1,4 +1,3 @@
-@group(1) @binding(5) var<storage,read> Sample:array<vec4f>;
 @group(3) @binding(0) var SunDepth:texture_depth_2d;
 
 fn eye_direction()->vec3f {return compass(Controls[2].yz);}
@@ -19,7 +18,7 @@ fn basis()->mat3x3f {
 // Area and azimuth increments minimise straight-edge coverage error
 // for 5 through 513 samples. See docs/ravine/loft-light.md.
 fn pupil()->vec2f {
-    let i=Sample[0].z-1.;
+    let i=Controls[9].z-1.;
     if i<.5 || Controls[7].y<=0. {return vec2f(0);}
     let k=u32(i-1.);
     let j=f32(k/4u);
@@ -33,7 +32,7 @@ fn pupil()->vec2f {
 fn focused_origin()->vec3f {return eye()+basis()*vec3f(pupil(),0);}
 fn focus_m()->f32 {return Controls[2].x*Controls[2].w/36.;}
 fn local_ray(pixel:vec2f)->vec3f {
-    let q=(pixel+Sample[0].xy)/vec2f(frame.size.xy);
+    let q=(pixel+Controls[9].xy)/vec2f(frame.size.xy);
     let slope=(q*vec2f(2,-2)+vec2f(-1,1))*extent()-pupil()/focus_m();
     return vec3f(slope,1);
 }
@@ -44,7 +43,7 @@ fn camera_clip(p:vec3f,shift:vec2f)->vec4f {
     return vec4f(q,v.z*1.0001-.006,v.z);
 }
 fn sample_clip(p:vec3f)->vec4f {
-    let clip=camera_clip(p,Sample[0].xy);
+    let clip=camera_clip(p,Controls[9].xy);
     let delta=pupil()*(1.-clip.w/focus_m());
     return vec4f(clip.xy-delta/extent(),clip.zw);
 }
