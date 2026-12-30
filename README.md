@@ -59,23 +59,29 @@ Loft is a **3D meta-engine**, an engine for writing engines. It’s a collection
 
 Coupled mounted-gait simulation drives felt pad compression, strap contact, and hem motion directly from the rhino's stride, while sharing Continuum leather, bronze, cloth, fur, and feather evaluators across the whole army.
 
-### Volumetric Drive Plumes, Coupled Granular Sand & 3D FDTD Physical Audio
+### Volumetric Drive Plumes, Spiral Galaxy & Coupled Granular Sand
 
-| Orbital Burn — Self-Shadowing Volumetric Jet Plume | Salt Maw — Coupled Granular Sand & Volumetric Dune Wake |
+| Serenity Roar — 3D Fluid Exhaust Across a Volumetric Spiral Galaxy | Volumetric Spiral Galaxy Ending |
 | --- | --- |
-| ![Serenity volumetric drive plume ignition, shock ring, and self-shadowing turbulent exhaust sequence](docs/showcase/serenity_jet_plume.webp) | ![Giant sandworm breaching a desert dune in front of a skiff with coupled airborne sand wake and matched dust lighting](docs/showcase/salt_maw_breach.webp) |
+| ![3D fluid exhaust plume dissipating in front of a volumetric spiral galaxy](docs/showcase/serenity_jet_plume.webp) | ![3D volumetric spiral galaxy and starfield rendered in Loft](docs/showcase/serenity_galaxy.webp) |
 
-- **Volumetric 3D Plumes & Flight:** Columnar-to-pillowy self-shadowing 3D fire and exhaust sheets over the [18-second orbital burn](design_docs/screen_studies/cinema/serenity-loft-flight.webp).
+| Salt Maw — Backlit Jaw & Volumetric Dust Plume | Salt Maw — Dune Breach Arc |
+| --- | --- |
+| ![Giant sandworm breaching through volumetric dust with backlit jaw lining and translucent teeth](docs/showcase/salt_maw_breach.webp) | ![Giant sandworm arcing across sunlit desert dunes with airborne sand wake](docs/showcase/salt_maw_arc.webp) |
+
+- **Volumetric 3D Plumes & Flight:** 144×144×768 velocity/tracer fluid exhaust with emission, extinction, and vorticity confinement over the [18-second orbital burn](design_docs/screen_studies/cinema/serenity-loft-flight.webp).
 - **Coupled Granular Sand & Dust Lighting:** Multi-channel dune contact, airborne sand wakes, and turbulence-transported dust fields in Salt Maw.
 - **3D Volumetric FDTD Physical Audio:** Real 3D FDTD wave solvers bake engine-bell diffraction (driving Serenity's seismic takeoff audio), bio-acoustic creature roars, and volcanic acoustics directly in Loft (`stdlib/audio/`), verified by Loft's automated Audio QA suite.
 
 ## Face & Character Tools *(Beta)*
 
-Loft's character stack is in active beta — built as an open, agent-editable alternative aiming beyond MetaHuman. Instead of opaque megatexture rigs, it combines **GNM + Hybrid paths for skin and 16-channel anatomical texture maps** (`512²` inverted physiological tissue + `0.2 mm` analytic pores and Gabor furrows with Continuum slope-variance folding), **curved strand grooms**, **animated glTF**, **DNA rig evaluation**, **sparse MHR pose correction**, and **checked neural cloth inference**.
+Loft's character stack is in active beta — built as an open, agent-editable alternative aiming beyond MetaHuman. Instead of opaque megatexture rigs, it combines **PhotoSkin++ GPU splatting**, **GNM + Hybrid BioSkin** (`0.2 mm` analytic pores and Gabor furrows with Continuum slope-variance folding), **curved 3D strand grooms**, **animated glTF**, **DNA rig evaluation**, **sparse MHR pose correction**, and **checked neural cloth inference**.
 
-![GNM and Hybrid BioSkin 0.2 mm multi-scale continuity: raw 512x512 textures vs hybrid BioSkin with analytic pores, Gabor furrows, and live physiological story edits](docs/showcase/gnm_bioskin_multiscale.webp)
+| Lurtz Uruk-hai — Front Daylight (PhotoSkin++ + Strand Hair) | Lurtz Uruk-hai — 3/4 Daylight |
+| --- | --- |
+| ![Lurtz Uruk-hai hero head front daylight render with warpaint, cracked hide, teeth, and strand hair](docs/showcase/lurtz_front.webp) | ![Lurtz Uruk-hai hero head 3/4 daylight render showing scarred hide, hair strands, and armor collar](docs/showcase/lurtz_three_quarter.webp) |
 
-![16-channel anatomical head atlas paired with 1:1 groomed eye, lash, hairline, scar, and tusk close-ups](docs/showcase/gnm_face_beta.webp)
+![PhotoSkin++ 5-head study and 1:1 eye, pore, skin, and hairline macros](docs/showcase/photoskin_macros.webp)
 
 ## Why let the artist edit the renderer?
 
