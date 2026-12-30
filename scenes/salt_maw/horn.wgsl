@@ -55,3 +55,52 @@ fn mantle_layers(q:vec2f)->vec4f {
     let recess=mix((1.-mantle)*(.56+.44*loss),crack,rim);
     return vec4f(clamp(lift,-1.,1.),mix(toe,split,rim),recess,split);
 }
+
+// Nominal rise in metres, free margin, sheltered cleft, intact crown.
+// The same material point is used for the contact mesh and its finish.
+fn scute_profile(q:vec2f)->vec4f {
+    let turn=q.x/49.152;
+    if q.y<5.2 {
+        // A 3.78 x 4.90 m shield spans about 18 columns and ten rows.
+        // Shift whole courses by a half plate. The relief meets a common
+        // floor with zero slope before either integer address changes.
+        let drift=horn_stock(turn,q.y/15.,7u);
+        let load=horn_stock(turn+.007*q.y,q.y/6.8,11u);
+        let course= -q.y/4.9+.41*drift.x+.12*load.y;
+        let col=13.*turn+.047*q.y+.47*floor(course)+.11*drift.y+.052*load.x;
+        let plate=horn_stock(floor(col)/13.,floor(course)+39.,13u);
+        let x=fract(col)-.5;
+        let y=fract(course);
+        // A piece can shear off one side of the trailing edge. The cut
+        // shortens the plate, so the old foundation shows through.
+        let chip=1.-smoothstep(.025,.21,abs(x-.23*plate.z));
+        let loss=.216*chip*smoothstep(-.24,.8,plate.y);
+        let end=.833+.063*plate.x+.15*plate.w*x-.65*x*x-loss;
+        let face=smoothstep(0.,.49,y)*(1.-smoothstep(.117,.5,abs(x)));
+        let drop=smoothstep(end-.18,end+.085,y);
+        let whole=smoothstep(-.86,.26,plate.w+.56*drift.z+.31*load.x);
+        let crest=face*(1.-drop)*(.24+.76*whole);
+        let blade=crest*smoothstep(end-.39,end-.13,y);
+        let rise=(.61+.35*y+.12*plate.z)*crest+.117*blade-.105;
+        return (1.-smoothstep(-1.,5.2,q.y))*vec4f(rise,blade,1.-crest,crest);
+    }
+
+    // Tear the leading edge in bunches. Freeze the cut across the
+    // semicircle so the inside and outside lose the same slice. Below
+    // either join the two halves of the incision can drift apart.
+    let slip=q.y-clamp(q.y,9.,11.073451);
+    let tissue=horn_stock(turn,2.76,8u);
+    let sector=21.*turn+.36*tissue.x+slip*(.068+.03*tissue.y);
+    let tip=horn_stock(floor(sector)/21.,-7.,21u);
+    let d=fract(sector)-.5-.12*tip.y;
+    let tear=smoothstep(-.68,.32,tip.x+.47*tissue.w);
+    let cleft=tear*(1.-smoothstep(.018,.205+.046*tip.w,abs(d)));
+    let barb=tear*(1.-smoothstep(.01,.137,abs(d-.184*tip.z)));
+    let crest=.55+.31*tissue.y+.14*tissue.z;
+    let lip=(.51+.49*crest)*(1.-cleft);
+    let rise=.163*crest+.141*barb-.252*cleft;
+    // End within nine rows of the return. Beyond that the inner
+    // muscle contracts independently and can turn a notch inside out.
+    let support=smoothstep(5.2,8.86,q.y)*(1.-smoothstep(11.073451,12.592201,q.y));
+    return support*vec4f(rise,barb*(1.-cleft),cleft,lip);
+}

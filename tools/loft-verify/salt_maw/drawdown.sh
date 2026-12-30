@@ -20,6 +20,10 @@ case "$variant" in
         plan=scenes/salt_maw/tide.json
         title=Tide
         ;;
+    --rift)
+        plan=scenes/salt_maw/rift.json
+        title=Rift
+        ;;
     --saltwind)
         plan=scenes/salt_maw/saltwind.json
         title=Saltwind
@@ -52,7 +56,7 @@ study.write_text(json.dumps(cfg, indent=2)+"\n")
 PYTHON
         plan="$out/study.json"
         ;;
-    *) echo "Usage: drawdown.sh [folder] [--tide | --saltwind | --pressure | --bite [previous pressure folder]]" >&2; exit 2 ;;
+    *) echo "Usage: drawdown.sh [folder] [--tide | --saltwind | --rift | --pressure | --bite [previous pressure folder]]" >&2; exit 2 ;;
 esac
 light=(agent-build --light --cpu-cores 2 --max-wait 45)
 short=(tools/gpu_lock.sh --gpu-burst --cpu-cores 1 --mem 1.89 --max-wait 45 --max-minutes 5 "Check the opening and both sand budgets")
@@ -99,7 +103,7 @@ while ((ready < count)); do
     code=0
     # Keep the command nonempty on Bash 3 with nounset enabled.
     negative=(uv run --no-project python "$tools/negative.py" "$plan" "$out/frames")
-    if [[ ( $variant == --tide || $variant == --saltwind ) && ! -s "$out/frames/Oasis.cube" ]]; then negative+=(--luts); fi
+    if [[ ( $variant == --tide || $variant == --saltwind || $variant == --rift ) && ! -s "$out/frames/Oasis.cube" ]]; then negative+=(--luts); fi
     "${render[@]}" "${negative[@]}" || code=$?
     if ((code != 0 && code != 75)); then exit "$code"; fi
     ready=$(finished)
@@ -147,6 +151,6 @@ if [[ $variant == --bite ]]; then
     if [[ -n ${3:-} ]]; then
         "${light[@]}" uv run --no-project python "$tools/bite_review.py" "$out" "$3"
     fi
-elif [[ $variant != --tide && $variant != --saltwind && -f "$review/Drawdown.mp4" ]]; then
+elif [[ $variant != --tide && $variant != --saltwind && $variant != --rift && -f "$review/Drawdown.mp4" ]]; then
     "${light[@]}" uv run --no-project python "$tools/drawdown_review.py" "$review"
 fi

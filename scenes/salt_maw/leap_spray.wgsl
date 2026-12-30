@@ -38,7 +38,14 @@ fn grip_at(latch:vec4f,tick:u32,pitch:f32)->f32 {
     let chart=9.+min(0.,row-100.)*(4.*201./400.)+max(0.,row-100.)*(.66*3.14159265/8.);
     let relief=mantle_layers(vec2f(49.152*turn,chart));
     let shoulder=4.*c*(1.-c);
-    let pocket=saturate(.62*shoulder+.19*c+relief.z*pitch/max(.001,FlightStamp[42].y));
+    // Catch loose sand behind the same raised edge that darkens the hide.
+    // Redirect existing donors only. Never increase their recorded mass.
+    var shelter=relief.z;
+    if {{SCUTES}}()>0. {
+        let scute=scute_profile(vec2f(49.152*turn,chart));
+        shelter=saturate(shelter+{{SCUTES}}()*(.39*scute.z-.21*scute.w));
+    }
+    let pocket=saturate(.62*shoulder+.19*c+shelter*pitch/max(.001,FlightStamp[42].y));
     return pocket;
 }
 

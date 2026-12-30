@@ -71,7 +71,18 @@ def replay(port, live):
     changed = np.count_nonzero(initial != get(flat))
     restored = stamp(live)
     delta = np.count_nonzero(initial != get(live))
-    return dict(changed_roof_words=int(changed), replay_error_words=int(delta)), {
+    # Keep the smaller displacement enabled throughout this round trip.
+    plain = live | dict(scutes=0)
+    raised = live | dict(scutes=1)
+    before = get(plain)
+    up = stamp(raised)
+    scute_delta = np.count_nonzero(before != get(raised))
+    down = stamp(plain)
+    reset = np.count_nonzero(before != get(plain))
+    return dict(changed_roof_words=int(changed), replay_error_words=int(delta),
+                scute_words=int(scute_delta), scute_reset_error=int(reset)), {
+        "scutes invalidate in both directions": up == down == 1,
+        "shields alter support": scute_delta > 0, "scutes reset exactly": reset == 0,
         "optics reuse contact": optical == 0, "topography invalidates contact": dirty == restored == 1,
         "relief reaches supported sand": changed > 0, "repeatable contact": delta == 0}
 

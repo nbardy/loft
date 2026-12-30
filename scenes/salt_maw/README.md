@@ -1,5 +1,7 @@
 # Salt Maw
 
+[Rift · film and comparisons](../../out/sandworm_atlas/saltwind/Rift.html) · [Physical and visual references](RIFT.md) · [Shot settings](rift.json)
+
 [Tide · watch the breach](../../out/sandworm_atlas/tide/Tide.html) · [Frame by frame](../../out/sandworm_atlas/tide/Breakout.html) · [Research trail](../../out/sandworm_atlas/tide/Research.html) · [Contact, granular collapse and lighting](TIDE.md) · [Shot settings](tide.json)
 
 [Drawdown · first contact](../../out/sandworm_atlas/drawdown-master.html) · [The moving dune and cloud](DRAWDOWN.md) · [Shot settings](drawdown.json)

@@ -253,6 +253,22 @@ var<workgroup> current:u32;
         let carrier=jet*min(1.,speed/max(.05,length(jet)));
         let turn=length(carrier)/span_m;
         let scale=clamp(1.61*span_m/max(.1,speed),.26,.92);
+        // Under a rising loose layer some gas escapes along the steep
+        // pressure drop across the nearest shear band. Keep the nozzle
+        // tied to this completed interval, never to the current pose.
+        var nozzle=vec3f(0.);
+        if angular && AirFrame[17].w>0. && fraction<1. {
+            let k=base+i;
+            let left=k-select(0u,1u,i%64u>0u);
+            let right=k+select(0u,1u,i%64u<63u);
+            let north=k-select(0u,64u,i>=64u);
+            let south=k+select(0u,64u,i<3008u);
+            let drop=.5*vec2f(Support[left].z-Support[right].z,Support[north].z-Support[south].z);
+            let head=length(drop);
+            let outflow=slide+drop*sqrt(2./max(.001,head));
+            let opening=smoothstep(.18,2.8,head+.5*dot(slide,slide));
+            nozzle=vec3f(outflow/max(.42,length(outflow)),AirFrame[17].w*opening*(1.-fraction));
+        }
         // A stratified emission time and a fixed donor key keep each
         // parcel continuous across a shutter and an out-of-order seek.
         for(var m=0u;m<16u;m++){
@@ -270,21 +286,33 @@ var<workgroup> current:u32;
                     +.18*speed*(tangent*twist.y+n.yz-.5);
                 let raw=vec3f(lateral,max(0.,mean.x)*spread);
                 let launch=raw*min(1.,speed/max(1.e-6,length(raw)));
-                let v=mix(launch,edge,fraction);
+                var v=mix(launch,edge,fraction);
+                var offset=.72*(d.xy-.5);
+                var lifetime=scale;
+                // Redirect alternate time strata into a short, narrow
+                // jet. Keep each stratum's area and emission time, and
+                // cap its speed at that of the original carrier.
+                if nozzle.z>0. && (m&1u)==1u {
+                    let direction=normalize(vec3f(.54*nozzle.xy+.14*(n.yz-.5),1.));
+                    let plume=direction*(length(v)*(.79+.18*n.x));
+                    v=mix(v,plume,nozzle.z);
+                    offset=mix(offset,.27*nozzle.xy+.14*(d.xy-.5),nozzle.z);
+                    lifetime=mix(scale,min(scale,.17+.11*jitter.x),nozzle.z);
+                }
                 let u=v.xy-wind;
                 // A strong headwind must not turn a shallow jet
                 // back into the bed. Bound the half angle of its
                 // chord by .805 sin(elevation) <= elevation.
                 let roll=vec2f(dot(u,radial),v.z);
-                let rate=min(1./span_m,1.61/(max(1.e-6,length(roll))*scale));
-                let arc=rolling_plume(roll,v.z*rate,scale,time);
+                let rate=min(1./span_m,1.61/(max(1.e-6,length(roll))*lifetime));
+                let arc=rolling_plume(roll,v.z*rate,lifetime,time);
                 let disp=radial*arc.x+tangent*(dot(u,tangent)*arc.z)+time*wind;
                 // Motion from the last contact to the stratified release
                 // is part of the trajectory. Omitting it places a fast
                 // impulse inside the jaw by up to a whole tick of travel.
                 let lead=(1.-(f32(m)+d.z)/16.)/24.;
                 let carried=edge*(fraction*lead);
-                let xz=p+.72*(d.xy-.5)+disp+carried.xy;
+                let xz=p+offset+disp+carried.xy;
                 let y=contact.z+.23+arc.y-.198*time+carried.z;
                 deposit(vec3f(xz.x,y,xz.y),a*live,box);
                 continue;

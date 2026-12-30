@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rift · Salt Maw</title>
+<style>
+:root{color-scheme:dark;--paper:#100f12;--ink:#f6e9d9;--muted:#c2b3a7;--rule:#493a34;--sun:#ffad79;--mono:ui-monospace,"SFMono-Regular",Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif}
+a{color:inherit;text-decoration-color:#896853;text-underline-offset:5px}
+a:hover,button:hover,button[aria-pressed=true]{color:var(--sun)}
+:focus-visible{outline:2px solid var(--sun);outline-offset:5px}
+main,nav,footer{width:min(1470px,92vw);margin:auto}
+nav,nav div,footer,.links,.controls,.row,.head,.intro{display:flex;gap:1em;align-items:center;flex-wrap:wrap}
+nav,.head,footer,.intro,.row{justify-content:space-between}
+nav,footer{padding:20px 0;border-bottom:1px solid var(--rule)}
+nav a,button,.links a{font-size:15px}
+nav a,button{text-decoration:none}
+nav span,.label,.time,figcaption,.spread{font:12px/1.5 var(--mono);letter-spacing:.065em}
+nav span,.label,.time,button b{color:var(--sun);text-transform:uppercase}
+nav span{display:flex;align-items:center;gap:13px}
+h1,h2,h3,p,figure{margin:0}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:400;line-height:1;letter-spacing:-.045em;text-wrap:balance}
+h1{font-size:clamp(52px,6.1vw,98px)}
+h2{font-size:clamp(42px,5vw,83px)}
+h3{font-size:clamp(29px,2.6vw,44px);margin:.37em 0 .52em}
+p{color:var(--muted);max-width:52ch;text-wrap:pretty}
+.head{padding:22px 0 25px;align-items:last baseline}
+.head p{font-size:clamp(15px,1.36vw,21px)}
+video{display:block;background:#060507;width:100%;max-height:calc(100svh - 267px);min-height:190px;aspect-ratio:2;object-fit:contain}
+.row{margin-top:16px}
+button{font:inherit;color:inherit;border:0;background:transparent;cursor:pointer;padding:7px 0}
+button b{font:12px var(--mono);margin-right:.5em}
+.controls{gap:13px 24px;font-size:15px}
+.links{gap:12px 24px}
+section{margin-top:clamp(72px,8.5vw,144px);border-top:1px solid var(--rule);padding-top:19px;scroll-margin-top:18px}
+.intro{align-items:flex-end;gap:21px 4%;margin:17px 0 31px}
+.intro p{width:min(44%,495px)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:27px 16px}
+.trio{grid-template-columns:repeat(3,minmax(0,1fr))}
+figure a{display:block}
+img{display:block;width:100%;height:auto}
+figcaption,.spread{margin-top:9px;letter-spacing:0;color:var(--muted)}
+.wide{grid-column:1/-1}
+.plate{margin:25px 0}
+.plate a{cursor:zoom-in}
+.plate figcaption,.spread{display:flex;justify-content:space-between;align-items:baseline;gap:15px}
+figcaption span:first-child{color:var(--sun)}
+.compare{position:relative;isolation:isolate;aspect-ratio:2;background:#1b1415;--x:48%;margin-top:20px;overflow:hidden}
+.compare img,.compare input{position:absolute;inset:0;width:100%;height:100%;margin:0}
+#then{clip-path:inset(0 calc(100% - var(--x)) 0 0)}
+.compare input{opacity:0;z-index:4;cursor:ew-resize}
+.compare:focus-within{outline:2px solid var(--sun);outline-offset:4px}
+.marker{position:absolute;background:var(--ink);top:0;bottom:0;left:var(--x);width:2px;box-shadow:0 0 8px #21151a88}
+.marker:before{content:'‹  ›';position:absolute;left:1px;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:42px;height:42px;border-radius:50%;font-size:23px;color:#221616;background:var(--ink)}
+#compare button{border-bottom:1px solid transparent}
+#compare button[aria-pressed=true]{border-color:var(--sun)}
+#comparison p{margin:14px 0 0;font-size:15px;max-width:72ch}
+.study{margin-top:55px;padding-top:23px;border-top:1px solid var(--rule);display:grid;grid-template-columns:minmax(0,.73fr) minmax(0,1.27fr);gap:28px 7%}
+.study p{margin-bottom:18px}
+.study .grid{gap:12px}
+small{font-size:14px;color:var(--muted)}
+footer{border-top:1px solid var(--rule);border-bottom:0;margin-top:90px;padding-bottom:40px}
+@media(max-width:890px){.intro p{width:100%}.trio{grid-template-columns:1fr 1fr}.study{grid-template-columns:1fr}.head,.intro{display:grid}.head{gap:7px}video{max-height:none;min-height:0}.controls{font-size:14px;gap:4px 16px}nav div{gap:14px}}
+@media(max-width:580px){body{font-size:16px}nav{gap:9px;padding:14px 0}nav div{width:100%;justify-content:space-between;gap:8px}nav a{font-size:14px}.head{padding:17px 0}h1{font-size:54px}.grid{grid-template-columns:1fr;gap:20px}.trio,.study .grid{grid-template-columns:1fr 1fr;gap:17px 9px}.trio figcaption{font-size:11px}.intro{gap:12px;margin:11px 0 18px}.links{gap:11px 18px}.plate{margin-top:16px}.marker:before{width:32px;height:32px}.row{margin-top:10px}.compare{margin-top:12px}.plate figcaption{gap:7px}#film{width:100vw;margin-left:-4vw}.study{margin-top:36px}footer{margin-top:58px}}
+</style>
+</head>
+<body id="top">
+<nav aria-label="Sections">
+<span><svg aria-hidden="true" width="38" height="25" viewBox="0 0 38 25" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1 21Q12 21 21 12Q29 4 37 4M1 15Q12 15 18 9Q24 3 29 2M10 23Q20 21 25 16Q31 10 37 10"/></svg>Salt Maw &nbsp; / &nbsp; Loft</span>
+<div><a href="#breach">Breach</a><a href="#comparison">Compare</a><a href="#prints">Stills</a><a href="#trail">Process</a><a href="Materials.html">Materials ↗</a></div>
+</nav>
+<main>
+<header class="head"><h1>Rift</h1><p>One crossing of the dune. Watch the sand above the upper lip.</p></header>
+<video id="film" controls playsinline preload="metadata" poster="rift/proofs/F046.webp" src="rift/Rift.mp4" aria-label="Rift, a sandworm erupts through a dune and dives into the opposite bank"></video>
+<div class="row"><div class="controls" id="chapters" aria-label="Play from">
+<button data-frame="0"><b>00</b>Lift</button><button data-frame="13"><b>01</b>Breakthrough</button><button data-frame="36"><b>02</b>Throat</button><button data-frame="90"><b>03</b>Dive</button><button data-frame="207"><b>04</b>Wake</button>
+</div><div class="links"><small>14.5 s &nbsp; · &nbsp; 24 fps &nbsp; · &nbsp; Stereo</small><a href="rift/Rift.mp4" download>Save film ↓</a></div></div>
+<section id="breach">
+<div class="label">01 &nbsp; / &nbsp; The first second</div>
+<div class="intro"><h2>A slope gives way</h2><p>Watch the diagonal streaks on the right. Sand slips downhill while the first dust rises through the opening. The plume catches the sun as the upper valve clears the crest.</p></div>
+<div class="grid trio">
+<figure><a href="rift/proofs/rim-0008.webp"><img loading="lazy" alt="An intact dune in raking gold light" src="rift/proofs/rim-0008.webp"></a><figcaption><span>008</span> &nbsp; Intact crest</figcaption></figure>
+<figure><a href="rift/proofs/rim-0016.webp"><img loading="lazy" alt="Narrow streams slide down the illuminated face" src="rift/proofs/rim-0016.webp"></a><figcaption><span>016</span> &nbsp; Surface slip</figcaption></figure>
+<figure><a href="rift/proofs/rim-0018.webp"><img loading="lazy" alt="Fine sand lifting in front of the jaw" src="rift/proofs/rim-0018.webp"></a><figcaption><span>018</span> &nbsp; First spray</figcaption></figure>
+<figure><a href="rift/proofs/rim-0020.webp"><img loading="lazy" alt="The lower lip cuts through sand" src="rift/proofs/rim-0020.webp"></a><figcaption><span>020</span> &nbsp; Lower lip</figcaption></figure>
+<figure><a href="rift/proofs/rim-0022.webp"><img loading="lazy" alt="A shadow cuts into the slope" src="rift/proofs/rim-0022.webp"></a><figcaption><span>022</span> &nbsp; Open throat</figcaption></figure>
+<figure><a href="rift/proofs/rim-0028.webp"><img loading="lazy" alt="Light filters through the airborne sand" src="rift/proofs/rim-0028.webp"></a><figcaption><span>028</span> &nbsp; Backlight</figcaption></figure>
+</div>
+<div class="study"><div><div class="label">Motion study</div><h3>One quarter speed</h3><p>Watch the first folds of sand slip across the lower valve. Loft sampled this opening 96 times per second. Each image integrates two shutter samples. The sand flows on a 24 Hz grid.</p><a href="rift/First-contact.mp4" download>Save slow study ↓</a></div>
+<video controls muted playsinline preload="metadata" src="rift/First-contact.mp4" poster="rift/proofs/rim-0020.webp" aria-label="Opening sampled at 96 frames per second and played at 24"></video></div>
+</section>
+<section id="comparison">
+<div class="label">02 &nbsp; / &nbsp; Same camera, same instant</div>
+<div class="intro"><h2>Before the dust settles</h2><p>Drag the divider to compare the two renders. The early grain test shows why the sliding sand needed a different highlight from the suspended cloud.</p></div>
+<div id="compare" class="controls" aria-label="Comparison frame">
+<button data-file="rim-0016" data-test="true" aria-pressed="true">Grain test</button><button data-file="rim-0020" aria-pressed="false">Contact</button><button data-file="rim-0028" aria-pressed="false">Breach</button><button data-file="face-0015" aria-pressed="false">Mouth</button><button data-file="cross-0038" aria-pressed="false">Armour</button><button data-file="cross-0072" aria-pressed="false">Reentry</button>
+</div>
+<div class="compare"><img id="now" src="rift/proofs/rim-0016.webp" alt="Rift"><img id="then" src="archive/rejected.webp" alt="Earlier version"><div class="marker"></div><input type="range" min="0" max="100" value="48" aria-label="Percentage of earlier version visible"></div>
+<div class="spread"><span id="label">Grain test</span><span>Rift</span></div>
+<p id="note">At the midpoint, both versions use 16,726 surface tracers. Rift reduces their visible area from 1.00 to 0.17 m² and lets the moving bed carry the streaks.</p>
+</section>
+<section id="prints">
+<div class="label">03 &nbsp; / &nbsp; 3,072 × 1,536</div>
+<div class="intro"><h2>The contact prints</h2><p>Eight samples across a 10° shutter hold the smaller features still. Open any print at full size to follow the edge from rough shell to wet tissue.</p></div>
+<div class="grid plate">
+<figure><a href="rift/proofs/F020.webp"><img loading="lazy" alt="Breaking sand" src="rift/proofs/F020.webp"></a><figcaption><span>020 &nbsp; / &nbsp; Rupture</span><span>↗</span></figcaption></figure>
+<figure><a href="rift/proofs/F028.webp"><img loading="lazy" alt="The open jaws rise into warm light" src="rift/proofs/F028.webp"></a><figcaption><span>028 &nbsp; / &nbsp; Lift</span><span>↗</span></figcaption></figure>
+<figure class="wide"><a href="rift/proofs/F046.webp"><img loading="lazy" alt="Inward teeth behind a curled, translucent lip" src="rift/proofs/F046.webp"></a><figcaption><span>046 &nbsp; / &nbsp; The inner fold</span><span>↗</span></figcaption></figure>
+<figure class="wide"><a href="rift/proofs/F110.webp"><img loading="lazy" alt="The long body arches toward the far bank" src="rift/proofs/F110.webp"></a><figcaption><span>110 &nbsp; / &nbsp; The crossing</span><span>↗</span></figcaption></figure>
+<figure><a href="rift/proofs/F144.webp"><img loading="lazy" alt="Sand lifts from the far bank" src="rift/proofs/F144.webp"></a><figcaption><span>144 &nbsp; / &nbsp; Reentry</span><span>↗</span></figcaption></figure>
+<figure><a href="rift/proofs/F165.webp"><img loading="lazy" alt="The body still travels through two moving banks" src="rift/proofs/F165.webp"></a><figcaption><span>165 &nbsp; / &nbsp; The wake</span><span>↗</span></figcaption></figure>
+</div>
+</section>
+<section id="trail">
+<div class="label">04 &nbsp; / &nbsp; The trail</div>
+<div class="intro"><h2>Three crossings</h2><p>Each film follows the same animal. Look at the long teeth, the light under the lip and the dark line of the back as the head turns down.</p></div>
+<div class="grid trio">
+<figure><a href="archive/Tide.mp4"><img loading="lazy" alt="Early Tide portrait" src="archive/tide.webp"></a><figcaption><span>01</span> &nbsp; Tide &nbsp; ▶</figcaption></figure>
+<figure><a href="master/Saltwind.mp4"><img loading="lazy" alt="Saltwind portrait" src="archive/face-0015.webp"></a><figcaption><span>02</span> &nbsp; Saltwind &nbsp; ▶</figcaption></figure>
+<figure><a href="#film"><img loading="lazy" alt="Current Rift portrait" src="rift/proofs/face-0015.webp"></a><figcaption><span>03</span> &nbsp; Rift &nbsp; ↑</figcaption></figure>
+</div>
+<div class="study"><div><div class="label">Material study</div><h3>A lip in two lights</h3><p>These Cycles studies use the earlier Saltwind mesh. Compare the plain surface with the Loft material maps on the same pose. The swatches show how the horn, lip and palate hold up under changing light and distance.</p><div class="links"><a href="Materials.html">Explore the swatches ↗</a></div></div>
+<div class="grid">
+<figure><a href="archive/cycles-28-rake.webp"><img loading="lazy" alt="Plain surface under raking light" src="archive/cycles-28-rake.webp"></a><figcaption>Raking light</figcaption></figure>
+<figure><a href="archive/cycles-28-skin-rake.webp"><img loading="lazy" alt="Surface with material maps under raking light" src="archive/cycles-28-skin-rake.webp"></a><figcaption>Mapped</figcaption></figure>
+<figure><a href="archive/cycles-46.webp"><img loading="lazy" alt="Plain mouth" src="archive/cycles-46.webp"></a><figcaption>Portrait light</figcaption></figure>
+<figure><a href="archive/cycles-46-skin.webp"><img loading="lazy" alt="Mapped mouth" src="archive/cycles-46-skin.webp"></a><figcaption>Mapped</figcaption></figure>
+</div></div>
+<div class="study"><div><div class="label">The shot</div><h3>Behind the image</h3><p>The prescribed path carries the body at 25.2 m/s. Between 0.625 and 1.125 seconds the mouth takes in 280 m³ of sand. The same transfers cue the stereo mix. The surface tracers show that flow without counting their mass twice.</p><div class="links"><a href="rift/frames/plan.json">Loft settings</a><a href="rift/audio/Undercurrent.wav">Stereo WAV ↓</a></div></div>
+<div><div class="label">Colour</div><h3>Oasis</h3><p>Red earth in the sky, pale gold in the dust, cool shadows under the shell. Oasis grades the entire frame. The four colour tables are available as 33³ cubes.</p><div class="links"><a href="rift/frames/Oasis.cube" download>Oasis ↓</a><a href="rift/frames/Sienna.cube" download>Sienna ↓</a><a href="rift/frames/Salt.cube" download>Salt ↓</a><a href="rift/frames/Cinder.cube" download>Cinder ↓</a></div></div></div>
+</section>
+<footer><div class="links"><a href="rift/verification.json">Sand budget</a><a href="rift/sand/avalanche.json">Surface flow</a><a href="rift/geometry.json">Geometry</a><a href="rift/skin/skin.json">Skin</a></div><a href="#top">Back to film ↑</a></footer>
+</main>
+<script>
+const film=document.querySelector('#film')
+document.querySelectorAll('video').forEach(v=>v.addEventListener('play',()=>{
+  document.querySelectorAll('video').forEach(other=>{if(other!==v) other.pause()})
+}))
+document.querySelectorAll('#chapters button').forEach(button=>button.onclick=()=>{
+  film.scrollIntoView({block:'center'})
+  film.currentTime=Number(button.dataset.frame)/24
+  film.play()
+})
+const wipe=document.querySelector('.compare'), slider=wipe.querySelector('input')
+slider.oninput=()=>wipe.style.setProperty('--x',slider.value+'%')
+const notes=['At the midpoint, both versions use 16,726 surface tracers. Rift reduces their visible area from 1.00 to 0.17 m² and lets the moving bed carry the streaks.',
+  'The small bank above the opening starts to slip before the upper lip is clear.',
+  'Look at the rim of the lower valve through the falling sand.',
+  'Follow the small breaks in the silhouette where the taller valve turns toward the light.',
+  'The raised plates break up the outline at the top of the arch.',
+  'The plates roll underneath while the head continues through the far bank.']
+const keys=document.querySelectorAll('#compare button')
+keys.forEach((button,i)=>button.onclick=()=>{
+  keys.forEach(key=>key.setAttribute('aria-pressed',String(key===button)))
+  const file=button.dataset.file
+  document.querySelector('#now').src='rift/proofs/'+file+'.webp'
+  document.querySelector('#then').src='archive/'+(button.dataset.test?'rejected':file)+'.webp'
+  document.querySelector('#label').textContent=button.dataset.test?'Grain test':'Saltwind'
+  document.querySelector('#note').textContent=notes[i]
+})
+</script>
+</body></html>

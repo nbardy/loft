@@ -8,6 +8,7 @@ struct Mote { p:vec4f, d:vec4f }
 struct Node { pos:vec4f, uv:vec4f }
 @group(1) @binding(6) var<storage,read> Shell:array<Node>;
 @group(1) @binding(7) var<storage,read> BedCut:array<f32>;
+@group(1) @binding(8) var<storage,read> Compression:array<vec4f>;
 
 // Interpolate exactly the terrain triangle below each packed sample.
 // A second smooth estimate of the support can bury the sample or
@@ -69,11 +70,101 @@ fn stratum(i:u32,seed:u32)->vec3u {
     return key;
 }
 
+// Surface tracers follow the existing transfers. Four births per cell
+// in each of six ticks fit in the unused cap slots. The permutation is
+// coprime to 73728 so a growing cap thins all slopes and ages together.
+fn slide_grains(slot:u32,used:u32,strength:f32) {
+    let phase=24.*frame.eye.w;
+    if phase<2. || phase>=144. {return;}
+    let sample=(5651u*slot)%73728u;
+    let cell=sample%3072u;
+    let rank=sample/3072u;
+    let last=u32(phase);
+    let delay=(last+6u-rank/4u)%6u;
+    if last<delay+2u {return;}
+    let tick=last-delay;
+    let i=3072u*tick+cell;
+    let surface=Compression[i];
+    if surface.w<=0. {return;}
+
+    // Use only the outgoing halves of the four staggered faces. A
+    // subsiding support can also dislodge surface grains before the
+    // lateral front arrives. Exclude material going down the throat.
+    let now=Breach[i];
+    let prev=Breach[i-3072u];
+    let loss=max(0.,now.w-prev.w);
+    let depth=clamp(4.2+prev.x-loss,0.,2.35);
+    let west=select(0u,1u,cell%64u>0u);
+    let north=select(0u,64u,cell>=64u);
+    let back=select(vec2f(0.),vec2f(Breach[i-west].y,Breach[i-north].z),vec2u(west,north)>vec2u(0));
+    let positive=max(vec2f(0.),now.yz);
+    let negative=max(vec2f(0.),-back);
+    let outgoing=dot(positive+negative,vec2f(1.));
+    let fall=max(0.,Compression[i-3072u].z-surface.z-loss);
+    let travel=max(outgoing*depth/(24.*.72),min(depth,fall));
+    if travel<.0001 {return;}
+
+    // Retire this surface pass as the mouth clears the bank. Height
+    // alone would reopen the original vent when the head descends at
+    // the receiving dune. The cap always owns the prefix.
+    let lip=mix(Aperture[2u*(tick/2u)],Aperture[2u*(tick/2u)+2u],.5*f32(tick%2u));
+    let centre=vec2f(f32(cell%64u),f32(cell/64u));
+    let donor=vec2f(-27.,0.)+.72*(centre-vec2f(31.5,23.5));
+    let range=distance(donor,lip.xz)-lip.w;
+    let visible=(1.-smoothstep(9.,16.,range))*(1.-smoothstep(-.6,3.,lip.y-surface.z));
+    let room=smoothstep(0.,12288.,f32(slot-used))*(1.-smoothstep(.2,.89,f32(used)/73728.));
+    if visible*room<=0. {return;}
+    let seed=hash_u(i*4u+rank%4u);
+    let age=(phase-f32(tick)-.25*(f32(rank%4u)+rnd(seed)))/24.;
+    // The last stratum is born before tick one and settles strictly
+    // before tick six, so a slot is dark when it recycles.
+    let speed=min(3.24,max(outgoing,24.*fall));
+    let life=(.095+.11*smoothstep(.02,1.8,speed))*(.77+.23*rnd(seed+1u));
+    if age<=0. || age>=life {return;}
+    let east=select(0u,1u,cell%64u<63u);
+    let south=select(0u,64u,cell<3008u);
+    let slope=vec2f(Compression[i-west].z-Compression[i+east].z,
+                    Compression[i-north].z-Compression[i+south].z)/(.72*vec2f(f32(west+east),f32(north+south)));
+    let gravity=9.81*slope/(1.+dot(slope,slope));
+    let direction=positive-negative;
+    let v=direction+min(.31,sqrt(2.*fall/9.81))*gravity;
+    // A fixed cross-slope origin for each stream keeps adjacent
+    // births together. Each grain then separates at its own speed.
+    let root=hash_u(cell*2u+rank%2u);
+    let local=.69*(vec2f(rnd(root),rnd(root+1u))-.5)+.28*(vec2f(rnd(seed+2u),rnd(seed+3u))-.5);
+    let drift=v*(.81+.38*rnd(seed+4u))+.21*speed*(rnd(seed+5u)-.5)*vec2f(-slope.y,slope.x)/max(.25,length(slope));
+    let q=centre+local+age*(drift+.5*age*gravity)/.72;
+    if any(q<vec2f(-1.5)) || any(q>vec2f(64.5,48.5)) {return;}
+    let base=packed_base(q);
+    if base.y<=0. {return;}
+    let h=4.905*age*(life-age);
+    let site=vec2f(-27.,0.)+.72*(q-vec2f(31.5,23.5));
+    let p=vec3f(site.x,base.x+.009+h,site.y);
+    let dt=min(age,{{CURRENT}}().z);
+    let earlier=q-dt*(drift+(age-.5*dt)*gravity)/.72;
+    let dy=base.x-packed_base(earlier).x+4.905*dt*(life-2.*age+dt);
+    let chord=vec3f(.72*(q.x-earlier.x),dy,.72*(q.y-earlier.y));
+    // This visible fraction is capped in area to keep each mark
+    // translucent. Positive brightness distinguishes the moving
+    // surface from the negative volume receipt of a detached cap.
+    let envelope=smoothstep(0.,.19,age/life)*(1.-smoothstep(.55,1.,age/life));
+    let weight=visible*room*envelope*strength*surface.w*smoothstep(0.,.36,base.y);
+    // The bed already carries the diffuse return. A surface hop
+    // exposes only the fraction above its neighbours. Passing a full
+    // cap's cross section here made the shaded slope sparkle in clumps.
+    let area=.000029*travel/(travel+.027);
+    let pale=.38+.17*rnd(seed+6u);
+    AirGrains[147456u+slot]=Mote(vec4f(p,area*weight),vec4f(chord,pale));
+}
+
 @compute @workgroup_size(128) fn rake(@builtin(global_invocation_id) id:vec3u) {
     let count=CapCells[0];
-    if count==0u {return;}
-    let n=min(256u,73728u/count);
-    if id.x>=count*n {return;}
+    let n=min(256u,73728u/max(1u,count));
+    if id.x>=count*n {
+        let strength={{CONTACT_SILT}}().w;
+        if strength>0. {slide_grains(id.x,count*n,strength);}
+        return;
+    }
     let donor=CapCells[1u+id.x/n];
     let cell=donor%3072u;
     let rank=id.x%n;

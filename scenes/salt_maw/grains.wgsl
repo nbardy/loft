@@ -300,6 +300,11 @@ fn clod_quad(i:u32,mote:Mote,corner:vec2f,c:Camera)->Grain {
             // keep peak opacity below 1-exp(-.20) before exposure.
             radius=max(radius,sqrt(.87890625*area*6.2133854/(7.*.20)));
         }
+    }else if cap {
+        // A retained grain has no detached column to spread across.
+        // Keep the finite shutter and optical integral, but filter at
+        // the scale of a short hop rather than the 90 mm donor stratum.
+        radius=sqrt(radius*radius+.61*pixel*pixel+.000054);
     }else if rill {
         // Resolve a narrow strand near the eye. Its full column
         // integral is fixed even where the plume shrinks below a pixel.

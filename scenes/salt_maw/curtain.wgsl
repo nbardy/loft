@@ -33,6 +33,9 @@ fn deposit_layer(centre:vec3f,charge:u32) {
     if id.x>=122880u {
         if {{RELEASE}}()<=0. || frame.eye.w>=6. {return;}
         grain=AirGrains[147456u+id.x-122880u];
+        // A sliding surface grain is already represented on the bed.
+        // Only the detached layer supplies a second, volumetric path.
+        if grain.d.w>=0. {return;}
     }else{grain=CrumbMotes[id.x];}
     if grain.p.w<=0. {return;}
     let st={{STAGE}}();

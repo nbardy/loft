@@ -388,7 +388,21 @@ fn slip_face_colour(p:vec3f,n:vec3f,v:vec3f,light:f32,fp:f32,uv:vec4f,
     let resting=.64*fold+.019*branch+.014*fracture+.012*rill+.005*trickle;
     let relief=sweep*ribs+mix(resting,grain*slip_height+.79*fold,roll)
         +(.0032+.0041*roll)*grit;
-    let sand=loose*(1.+.096*broad.z+.084*drift.z+.36*relief.z+(.011+.024*roll)*threads.z+(.043+.033*roll)*grit.z);
+    var mobile=loose;
+    let flow={{CONTACT_SILT}}().w;
+    if flow>0. && roll>0. {
+        // Slip reveals a fresher stratum in streaks. Both fields use
+        // the measured cover's rest map and its projected footprint.
+        // No motion from a clock, and no paint aligned to the screen.
+        let washed=line+.098*branch+.029*trickle;
+        let braid=sand_relief(vec2f(.41*strand.z,4.32*washed.z),
+                              mat2x2f(.41*strand.xy,4.32*washed.xy),du,4079u);
+        let stripping=saturate(.72*front+.34*slip+.28*cut)*flow;
+        let lane=smoothstep(-.28,.46,rill.z+.52*trickle.z+.37*braid.z);
+        let exposed=mix(loose*vec3f(.76,.68,.61),vec3f(.713,.429,.197),lane);
+        mobile=mix(loose,exposed,stripping);
+    }
+    let sand=mobile*(1.+.096*broad.z+.084*drift.z+.36*relief.z+(.011+.024*roll)*threads.z+(.043+.033*roll)*grit.z);
     let transfer=transport();
     let strength=transfer.x*{{MINERAL_LIGHT}}();
     var mineral=sand;
@@ -1001,7 +1015,15 @@ fn pad_transmission(q:f32,depth:f32,settings:vec4f)->vec3f {
     let layers={{SHELL_WEAR}}();
     var shelter=0.;
     if layers.z>0. && f.start==0u {
-        let detail=dress_mantle(skin,map,n,f.tangent,view,growth,liquid.x,layers.z,{{PATINA}}().z,seed);
+        // Abrasion follows the free edges, fine residue the roots. Filter
+        // out individual shields once a pixel spans most of a plate.
+        var wear=growth;
+        if {{SCUTES}}()>0. && map.chart.y<12.592201 {
+            let ridge=scute_profile(map.chart);
+            let strength={{SCUTES}}()*(1.-smoothstep(.26,1.48,map.pitch));
+            wear=saturate(growth+strength*vec2f(.42*ridge.y+.15*ridge.w,.62*ridge.z));
+        }
+        let detail=dress_mantle(skin,map,n,f.tangent,view,wear,liquid.x,layers.z,{{PATINA}}().z,seed);
         skin=detail.skin;
         tissue_filter*=detail.filter_rgb;
         liquid.x=detail.film;

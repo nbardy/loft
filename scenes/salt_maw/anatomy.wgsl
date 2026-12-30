@@ -102,7 +102,7 @@ fn cleft(angle:f32,pose:Pose)->f32 {
 // knows the chart position. Invert the same cubic only for these probes.
 fn tissue(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose)->Node {
     var q=s;
-    if {{SHELL_WEAR}}().y>0. && s> -6. {
+    if ({{SHELL_WEAR}}().y>0. || {{SCUTES}}()>0.) && s> -6. {
         let angle=acos(clamp(side,-1.,1.));
         if s>=edge {
             q=9.+.66*angle;
@@ -318,7 +318,8 @@ fn tissue_at(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose,rest_m:f32)->Node {
     var p=b.p+radial*(radius*tail_mask)+b.axis*(cap*edge_thickness+advance*tail_mask)
         +follow_tip(a-v.z,s,edge,open,b.axis,time);
     let peak={{SHELL_WEAR}}().y;
-    if peak>0. && root>0. {
+    let scutes={{SCUTES}}();
+    if (peak>0. || scutes>0.) && root>0. {
         // Displace through the turn of the lip. Moving the outside alone
         // would leave a step at the join. Keep room in a closing cleft
         // and taper the same field to zero at the two poles.
@@ -334,6 +335,26 @@ fn tissue_at(a:f32,s:f32,edge:f32,side:f32,cap:f32,pose:Pose,rest_m:f32)->Node {
         let stretch=saturate(1.+(edge-9.)*.4*u_axial*(1.-u_axial));
         let z=peak*strata.x*squeeze*tail_mask*root*stretch*stretch;
         p+=z*(side*radial+cap*b.axis);
+        if scutes>0. && rest_m<12.592201 {
+            let plate=scute_profile(vec2f(49.152*(a/TAU),rest_m));
+            let amount=scutes*tail_mask*root*stretch*stretch;
+            if rest_m<5.2 {
+                p+=radial*(amount*plate.x);
+            }else{
+                // Cut into the rounded return itself. Leave the socket
+                // centres fixed and shorten both faces of a notch. The
+                // surviving radius includes the older, finer displacement.
+                let free=amount*smoothstep(1.7,5.5,edge)*(.37+.63*open);
+                let r0=max(0.,edge_thickness+z);
+                let width=clamp(plate.x,-.31*r0,.72*r0);
+                let length_m=min(.61,.49*r0)*(.57*plate.w+.68*plate.y-plate.z);
+                // Flatten both faces towards the free corner. For each
+                // semiaxis t -> t*(1+k*(1-t²)) is monotone for k<.5.
+                let corner=.31*plate.w*min(1.,r0);
+                p+=free*(side*(width+corner*cap*cap)*radial
+                         +cap*(length_m+corner*side*side)*b.axis);
+            }
+        }
     }
     let fan={{SPAN}}();
     if any(fan.xy!=vec2f(0.)) && open>0. && s> -9. {
