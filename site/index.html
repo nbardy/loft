@@ -287,6 +287,85 @@
       border-top: 1px solid var(--border);
     }
 
+    /* Live embedded WebGPU stage */
+    .live-stage {
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid var(--border-hi);
+      background: #080a0e;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+    .stage-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      background: rgba(16, 20, 28, 0.96);
+      border-bottom: 1px solid var(--border);
+    }
+    .stage-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .stage-tab {
+      appearance: none;
+      font: 600 13.5px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+      padding: 9px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      cursor: pointer;
+      transition: border-color .15s, background .15s, color .15s;
+    }
+    .stage-tab:hover { color: var(--ink); border-color: var(--border-hi); }
+    .stage-tab[aria-selected="true"] {
+      color: #eaf8fd;
+      border-color: var(--cyan);
+      background: linear-gradient(135deg, #213447, #1d2a3d);
+    }
+    .stage-meta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .live-dot {
+      display: inline-block;
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--mint);
+      box-shadow: 0 0 8px rgba(111, 212, 160, 0.8);
+      margin-right: 6px;
+    }
+    .stage-frame-wrap {
+      position: relative;
+      width: 100%;
+      height: 760px;
+      background: #08090b;
+    }
+    .stage-frame-wrap iframe {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+    }
+    .stage-fallback {
+      display: none;
+      padding: 20px;
+      background: rgba(224, 122, 110, 0.1);
+      border-bottom: 1px solid rgba(224, 122, 110, 0.35);
+      color: var(--ink);
+      font-size: 14px;
+    }
+    @media (max-width: 760px) {
+      .stage-frame-wrap { height: 540px; }
+    }
+
     footer {
       padding: 36px 0 54px;
       border-top: 1px solid var(--border);
@@ -306,7 +385,8 @@
     <div class="wrap nav-inner">
       <a class="brand" href="#top"><span class="brand-dot"></span>Loft Studies</a>
       <nav class="links">
-        <a href="#webgpu">Live WebGPU</a>
+        <a href="#live">Live Demo</a>
+        <a href="#webgpu">All WebGPU</a>
         <a href="#interactive-books">Interactive Studies</a>
         <a href="#continuum">Continuum Materials</a>
         <a href="#faces">Face Tools (Beta)</a>
@@ -327,9 +407,9 @@
           </p>
         </div>
         <div class="hero-actions">
-          <a class="btn primary" href="design_docs/screen_studies/finish-study.html">Launch Finish Relighter</a>
+          <a class="btn primary" href="#live">Try Live WebGPU Below &darr;</a>
+          <a class="btn" href="design_docs/screen_studies/serenity-orbit.html">Fullscreen 3D Orbit</a>
           <a class="btn" href="design_docs/screen_studies/serenity-closeups/index.html">Serenity Close-Up Inspector</a>
-          <a class="btn" href="studies/fired-hearth/index.html">Fired Hearth Rhino Study</a>
         </div>
       </div>
 
@@ -374,6 +454,43 @@
         </a>
       </div>
     </div>
+
+    <!-- Live Embedded Real-Time WebGPU Stage -->
+    <section id="live">
+      <div class="sec-head">
+        <div>
+          <h2>Try Loft Real-Time in Your Browser</h2>
+          <p class="sec-sub">Real WGSL shaders compiled directly from Loft running live on your GPU right here — drag the light, switch channels, or orbit Serenity in 3D.</p>
+        </div>
+      </div>
+
+      <div class="live-stage">
+        <div class="stage-bar">
+          <div class="stage-tabs" role="tablist" aria-label="Live WebGPU demos">
+            <button class="stage-tab" role="tab" aria-selected="true" data-src="design_docs/screen_studies/finish-study.html" data-height="780" data-label="Sweep the strip light, toggle surface detail, and inspect Beauty / Normal / Roughness / Metallic channels.">
+              Procedural Finish Relighter &middot; 72 KB
+            </button>
+            <button class="stage-tab" role="tab" aria-selected="false" data-src="design_docs/screen_studies/serenity-orbit.html" data-height="680" data-label="Drag to orbit Serenity in 3D, sweep the sun around the hull, and toggle the amber drive reactor.">
+              Serenity 3D Orbital Relighting &middot; 2.1 MB
+            </button>
+          </div>
+          <div class="stage-meta">
+            <span><span class="live-dot"></span>Live WebGPU</span>
+            <a id="stage-open" class="btn" href="design_docs/screen_studies/finish-study.html" target="_blank" rel="noopener">Open Fullscreen &nearr;</a>
+          </div>
+        </div>
+        <div id="stage-fallback" class="stage-fallback">
+          Your browser doesn&rsquo;t appear to have WebGPU enabled. Open this page in Chrome, Edge, or Safari 26+ to interact with the live GPU shaders.
+        </div>
+        <div class="stage-frame-wrap" id="stage-wrap">
+          <iframe id="stage-frame" src="design_docs/screen_studies/finish-study.html" title="Live Loft WebGPU Interactive Viewer" allow="fullscreen"></iframe>
+        </div>
+        <div class="hero-caption">
+          <span id="stage-desc">Sweep the strip light, toggle surface detail, and inspect Beauty / Normal / Roughness / Metallic channels.</span>
+          <span style="color:var(--dim)">Zero pre-baked texture packs &middot; compiled from Loft WGSL</span>
+        </div>
+      </div>
+    </section>
 
     <!-- Live WebGPU Viewers -->
     <section id="webgpu">
@@ -685,5 +802,30 @@
       </span>
     </footer>
   </main>
+  <script>
+    (function () {
+      if (!('gpu' in navigator)) {
+        var fb = document.getElementById('stage-fallback');
+        if (fb) fb.style.display = 'block';
+      }
+      var frame = document.getElementById('stage-frame');
+      var wrap = document.getElementById('stage-wrap');
+      var openBtn = document.getElementById('stage-open');
+      var desc = document.getElementById('stage-desc');
+      var tabs = document.querySelectorAll('.stage-tab');
+      tabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          tabs.forEach(function (t) { t.setAttribute('aria-selected', 'false'); });
+          tab.setAttribute('aria-selected', 'true');
+          var src = tab.getAttribute('data-src');
+          var h = tab.getAttribute('data-height');
+          if (frame && src && frame.getAttribute('src') !== src) frame.setAttribute('src', src);
+          if (wrap && h && window.innerWidth > 760) wrap.style.height = h + 'px';
+          if (openBtn && src) openBtn.setAttribute('href', src);
+          if (desc) desc.textContent = tab.getAttribute('data-label') || '';
+        });
+      });
+    })();
+  </script>
 </body>
 </html>
