@@ -1,6 +1,7 @@
 """Score lossless pairs from generate_wave1_manifest.py --cycle1 --check-rgba."""
 
 import json
+import re
 import struct
 import sys
 
@@ -8,21 +9,31 @@ import numpy as np
 from PIL import Image
 
 from bake_bare_clay_5archetypes import OUTPUT, digest, require
+from fit_groom import RECIPES
 
 
 Y = np.array([.2126, .7152, .0722])
 MALAR = np.s_[416:576, 400:624]
 
 
-def verify_receipt(directory, expected):
+def verify_receipt(directory, expected, wave="c1"):
     # A successful DELETE and a dry-run plan cannot certify a live batch.
     # Bind the plates, timings and lid data to the same manifest and rental.
-    data = (OUTPUT / "manifest_c1.json").read_bytes()
+    path = OUTPUT / f"manifest_{wave}.json"
+    data = path.read_bytes()
     manifest = json.loads(data)
-    require(manifest["jobs"] == expected and len(expected) == 216, "stale portrait job settings")
+    require(manifest["jobs"] == expected and len(expected) == {"c1": 216, "p1": 55, "w1": 65}[wave]
+            and sum(job["also_profile"] for job in expected) == 20, "stale portrait job settings")
     receipt = json.loads((directory / "spurt_receipt.json").read_text())
+    # The external Wave 1 runner records the absolute manifest path and
+    # file hashes only. Keep the diagnostic suite's digest mandatory.
+    if wave == "w1" and "manifest_sha256" not in receipt:
+        require(receipt["manifest"] == str(path), "Wave 1 receipt belongs to another checkout")
+        print("Wave 1 receipt has no manifest digest, checking path and output hashes", file=sys.stderr)
+    else:
+        require(receipt.get("manifest_sha256") == digest(data), "RTX manifest digest mismatch")
     require(receipt["mode"] == "spurt_rtx" and receipt["exit_code"] == 0
-            and receipt["tag"] == directory.resolve().name and receipt["manifest_sha256"] == digest(data),
+            and receipt["tag"] == directory.resolve().name,
             "missing or mismatched RTX run")
     t = receipt["teardown"]
     require(t and t["verified_zero"] is True and t["active_count"] == t["burn_usd_per_hr"] == 0
@@ -34,7 +45,9 @@ def verify_receipt(directory, expected):
     for job in expected:
         key = job["id"]
         row = rows[key]
-        require(row["ok"] is True and row["rc"] == 0, f"{key} failed on RTX")
+        require(row["ok"] is True and row["rc"] == 0 and row["subject"] == job["subject"]
+                and row["angle"] == job["angle"] and row["size"] == manifest["defaults"]["size"],
+                f"{key} failed or mismatched on RTX")
         inspection = row["inspection"]
         require(inspection["transfer_sha256_ok"] is True and inspection["repeatability_ok"] is True
                 and inspection["missing_files"] == [], f"{key} transfer or repeat failure")
@@ -60,23 +73,48 @@ def linear(path, roi=None):
     return np.where(c <= .04045, c/12.92, ((c+.055)/1.055)**2.4)
 
 
-def profile(path, coils):
+def warm_passes(labels):
+    # The CLI lists authored frame passes, including cached bakes. The
+    # timestamp stream instead includes standalone compute and omits
+    # every load/dirty pass after 30 frames at constant parameters.
+    cached = {"bake_cavity", "dg_bake_np_lut", "dg_bake_album_lut", "dg_invalidate_bake",
+              "dg_light_volume", "chart", "padding", "bake_tier2", "mip_tier2", "sekme"}
+    active = [name for name in labels if name not in cached]
+    active.insert(active.index("key_depth"), "rig_eval")
+    active.insert(active.index("dg_prepare_bake"), "configure_groom")
+    return active
+
+
+def profile(path, subject, angle, require_4080s=False):
     data = json.loads(path.read_text())
     adapter = data["adapter"]
     require("RTX" in adapter and "Vulkan" in adapter and data["contended"] is False,
             f"{path} requires an uncontended Vulkan RTX profile")
+    if require_4080s:
+        require(re.search(r"\bRTX\s+4080\s*S(?:UPER)?\b", adapter.upper()),
+                f"{path} needs RTX 4080 SUPER, measured on {adapter}")
     times = np.asarray(data["gpu_frame_ms"])
-    passes = data["passes"]
+    passes = warm_passes(data["passes"])
     samples = np.asarray(data["gpu_pass_ms"])
     require(len(times) == 60 and samples.shape == (len(times), len(passes))
-            and np.isfinite(times).all() and (times > 0).all() and np.isfinite(samples).all(),
+            and np.isfinite(times).all() and (times > 0).all() and np.isfinite(samples).all()
+            and np.allclose(samples.sum(axis=1), times) and len(data["frame_stamps"]) == len(times)
+            and all(stamp["commands"] == len(passes) for stamp in data["frame_stamps"]),
             f"{path} invalid frame/pass census")
     p50, p95 = np.percentile(times, [50, 95])
+    coils = subject == 1
     label = "dg_pose_coils" if coils else "dg_tile_raster"
     groom = np.median(samples[:, passes.index(label)])
-    print(f"{path.stem} {adapter} p50={p50:.3f} p95={p95:.3f} {label}={groom:.3f} ms", file=sys.stderr)
+    locks = np.median(samples[:, passes.index("dg_lock_surface")])
+    fringe = np.median(samples[:, passes.index("dg_lock_fringe")])
+    print(f"{path.stem} {adapter} p50={p50:.3f} p95={p95:.3f} {label}={groom:.3f} "
+          f"dg_lock_surface={locks:.3f} dg_lock_fringe={fringe:.3f} ms", file=sys.stderr)
+    require(locks > 0 and fringe > 0, f"{path} empty core or fringe draw")
     require(groom > (0. if coils else .15), f"{path} empty {label}")
-    require(p50 <= 9 and p95 <= 10, f"{path} full-frame budget")
+    if p95 > 9.5:
+        print(f"{path.stem} p95 exceeds 9.5 ms, inspect tile overlap and exterior coverage", file=sys.stderr)
+    budget = 9 if subject in (3, 4) and angle == "profile" else 10
+    require(p50 <= 9 and p95 < budget, f"{path} full-frame budget, p95 must be below {budget} ms")
 
 
 def eye_probes(name, portrait, normals, curves):
@@ -159,16 +197,37 @@ def skin_probes(s, read):
 
 def groom_probes(s, read):
     groom = read("groom")
+    # audit=3 publishes one little-endian integer per row. Check each
+    # family independently so a populated crown cannot hide absent brows.
+    counters = (groom[:48, :32, 0] > .5).astype(np.int64) @ (1 << np.arange(32))
+    for kind, count in RECIPES[s]:
+        base = 16+4*kind
+        mass, requested, rejected, deposited = counters[base:base+4]
+        require(mass > 0 and requested == deposited == count and rejected == 0,
+                f"s{s} family {kind} mass={mass} requested={requested} rejected={rejected} deposited={deposited}")
+    jaw, missing, failures, error = counters[11:15]
+    require(jaw == (24, 0, 0, 36, 0)[s] and missing == failures == 0 and error <= 12000,
+            f"s{s} jaws={jaw}, missing={missing}, family failures={failures}, maximum error={error} um")
     require(groom[0, 0, 2] == 0, f"s{s} empty groom, overflow, dropped segments or uncovered tiles")
-    if s == 1:
-        require(groom[1:, :, 2].any(), "s1 empty coil volume")
+    require(groom[1:, :, 2].any(), f"s{s} empty lock volume")
+    # Wisps and brows can still cover pixels when the opaque draw fails.
+    require((groom[150:310, 340:684, 1] > .9).any(), f"s{s} missing opaque crown")
     hair = groom[:, :, int(s == 1)]
-    for region, roi in (("scalp", np.s_[150:310, 340:684]), ("brow", np.s_[372:425, 368:656]),
-                        ("lash", np.s_[430:464, 399:625])):
+    for region, roi in (("scalp", np.s_[150:310, 340:684]), ("brow", np.s_[372:425, 368:656])):
         require(hair[roi].any(), f"s{s} empty {region} coverage")
+    for x in (435, 589):
+        require(np.count_nonzero(hair[375:419, x-46:x+46] > .04) >= 32,
+                f"s{s} missing brow at x={x}")
+    if s in (0, 1, 3):
+        require(np.count_nonzero(hair[655:725, 451:573] > .04) >= 64, f"s{s} missing chin coverage")
+    # The live lash draw uses the ribbon layer for every subject. Test
+    # each aperture separately so one mirrored eye cannot pass for two.
+    for x in (435, 589):
+        lashes = groom[430:464, x-29:x+29, 1]
+        require(np.count_nonzero(lashes > .01) >= 12, f"s{s} missing lashes at x={x}")
 
 
-def score(directory, optical):
+def score(directory, optical, require_4080s=False):
     start, stride, count, width = struct.unpack_from("<4I", optical, 48)
     require((stride, count, width) == (16, 4, 4), "missing lid curves")
     curves = np.frombuffer(optical, "<f4", offset=16*start).reshape(5, 2, 8, 4)
@@ -178,7 +237,7 @@ def score(directory, optical):
             return linear(directory / f"s{s}_{label}.png", roi)
 
         # A timing miss must not hide a dead groom or an eye regression.
-        checks = [(profile, (directory / f"s{s}_{angle}_profile.json", s == 1))
+        checks = [(profile, (directory / f"s{s}_{angle}_profile.json", s, angle, require_4080s))
                   for angle in ("front", "three_quarter", "profile", "low_rim")]
         checks.extend([(groom_probes, (s, read)), (clay_probes, (s, read)),
                        (eye_probes, (f"s{s}", read("raw_front"), read("normals_1"), curves[s, 0])),

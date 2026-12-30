@@ -166,11 +166,55 @@ def scene_contract():
             and "ifv.tissue==0u&&v.rest_skin.w>0." in head, "fragment folds inherited a mesh pin")
     require("ifhh2_clay()" not in head.partition("fnhh2_groom()")[2].partition("@compute")[0],
             "clay-dependent groom cannot be cached by subject and tier")
-    # Draw counts are specialized before runtime subject selection. A
-    # three-vertex default silently hides coils after switching recipes.
+    # Draw counts are specialized before runtime subject selection. Size
+    # the draw from every coiled family, including the final brow row.
+    shader = compact(GROOM)
+    schedule = compact(GROOM.with_suffix(".loft"))
+    scene = compact(SCENE / "main.loft")
+    # A stale 16-row config or a short dispatch loses just one eye or
+    # the lower lashes, while the rest of the groom still renders.
+    for fn in ("weye_lash_point", "weye_lash_coverage"):
+        body = eye.partition(f"fn{fn}(")[2].partition("fn")[0]
+        require("weye_lash_fan(" in body and "weye_lash_path(" in body and "weye_closure(" in body,
+                f"{fn} no longer follows the shared lash guides")
+    require("capacity:16+314*7)" in scene and "dispatch(head::hh2_groom_cs,5)" in scene
+            and "@compute@workgroup_size(64)fnhh2_groom_cs(" in head
+            and "WEYE_LASHES*2u==314u&&WEYE_LASH_STEPS==6u" in head
+            and "weye_lash_point(eye,hh2_eye_seed(left)" in head
+            and "WEYE_Iris(r.iris,pupil,hh2_age(),hh2_eye_seed(left))" in head
+            and "dg_port::dg_lash_vs,dg_port::dg_coil_fs,vertices:11304," in schedule
+            and "DG_LASH" not in shader, "visible lashes and optical curtain diverged")
+    rows = shader.partition("constDG_FAMILIES=")[2].partition(";")[0]
+    families = re.findall(r"DG_Family\((?:DG_\w+,(\d+),(\d+),|\))", rows)
+    require(len(families) == 5*8, "expected eight family slots per recipe")
+    recipes = [[(int(n), int(k)) for n, k in families[i:i+8] if n] for i in range(0, 40, 8)]
+    for s, recipe in enumerate(recipes):
+        roots = sum(n for n, k in recipe)
+        segments = sum(n*k for n, k in recipe)
+        require(0 < roots <= 12288 and roots+segments <= 131072 and (s == 1 or segments <= 65536),
+                f"s{s} exceeds the strand, control point or tile stream capacity")
+    coils = recipes[1]
+    count = sum(n for n, k in coils)
+    require(count and all(k == 12 for n, k in coils) and f"constDG_COIL_CAP={count}u;" in shader
+            and f"table(DG_CoilsBuf,row:DG_Quad,capacity:{count}*15)" in schedule,
+            "coil capacity must match every bound family")
     require("dg_coil_layer(GroomCfg,HeadPosed,Z)" in compact(SCENE / "main.loft") and
-            "dg_coil_layer(cfg,posed,depth_tex,verts=2736000)" in compact(GROOM.with_suffix(".loft")),
-            "coil draw must cover 38,000 slots of 12 quads")
+            f"dg_coil_layer(cfg,posed,depth_tex,verts={count*72})" in schedule,
+            f"coil draw must cover {count} slots of 12 quads")
+    # A partial draw can hide only the last family (ears, jaw or bun)
+    # while the crown and even the volume probes still look populated.
+    mass = compact(GROOM.with_name("hair_mass_cheat.wgsl"))
+    sizes = dict(re.findall(r"constHM_(COUNT|STEPS|RING)=(\d+)u;", mass))
+    guides, steps, ring = (int(sizes[name]) for name in ("COUNT", "STEPS", "RING"))
+    require(64 <= guides <= 160 and guides % 16 == 0 and
+            f"table(DG_Locks,row:DG_Quad,capacity:{guides}*2*{steps+1}*3)" in schedule and
+            f"dg_port::dg_lock_fs,vertices:{guides*2*steps*ring*6}," in schedule and
+            f"dg_port::dg_lock_fringe_fs,vertices:{guides*2*steps*ring*6},cull:back,blend:additive" in schedule and
+            f"dg_port::dg_wisp_vs,dg_port::dg_wisp_fs,vertices:{guides*5*steps*6}," in schedule,
+            "swept guide table and draws must cover both branches and all flyaways")
+    require(0 < schedule.index("passdg_clear_layers") < schedule.index("passdg_lock_fringe")
+            < schedule.index("passdg_flyaways") and schedule.count("passdg_clear_layers") == 1,
+            "a late clear erases the translucent locks")
 
 
 def resources():
@@ -324,10 +368,16 @@ def offline(path):
         # Outside a workspace, Loft can resolve an older groom schedule
         # even while the scene's relative WGSL imports point to this tree.
         labels = {row["label"] for row in audit["passes"]}
-        missing = {"dg_invalidate_bake", "dg_prepare_bake", "dg_patch_blocks"} - labels
+        missing = {"dg_invalidate_bake", "dg_prepare_bake", "dg_bake_strands", "dg_deposit", "dg_bake_locks",
+                   "dg_deposit_locks", "dg_light_volume", "dg_lock_surface", "dg_lock_fringe",
+                   "dg_flyaways", "dg_lashes"} - labels
         require(not missing, f"missing groom passes {sorted(missing)}, check workspace stdlib resolution")
+        require("dg_patch_blocks" not in labels and "dg_distribution" in linked,
+                "fitted portrait unexpectedly rebuilt the live CDF")
         for symbol in ("ugi_trace_bvh_ray", "ugi_gather", "dg_tile_raster", "dg_coil_vs",
-                       "dg_scatter_curl_skin", "dg_tinted_fiber", "weye_caustic", "weye_crypt_shadow",
+                       "dg_scatter_curl_skin", "dg_tinted_fiber", "dg_penumbra", "dg_weighted_layer",
+                       "hm_temple", "hm_fibers", "hm_bands", "hm_transport",
+                       "weye_caustic", "weye_crypt_shadow", "weye_lash_point", "weye_lash_coverage",
                        "styl_eval_facial_planes", "styl_eval_eye", "styl_apply_portrait",
                        "oral_aperture_light_visible", "shpm_eval_metric_borders", "sm_burley_cosines",
                        "shpm_eval_mesoscale", "shpm_eval_micro_folds", "shpm_globe_guard_mm",
@@ -358,6 +408,40 @@ def groom_topology(data, geom):
     require(struct.unpack_from("<I", data, 48)[0] == base, "skull planes overlap corners")
 
 
+def groom_roots(data, report):
+    # Use the actual shader tags and counts. A recipe edit must not shift
+    # all the following cohorts onto an unrelated set of triangles.
+    shader = strip_comments(GROOM.read_text())
+    tags = dict(re.findall(r"const (DG_\w+) = (\d+)u;", shader))
+    rows = re.findall(r"DG_Family\((?:(DG_\w+),(\d+),|\))", shader.partition("const DG_FAMILIES")[2])
+    require(len(rows) == 40, "groom family layout")
+    require(struct.unpack_from("<4I", data) == (0x44475231, 1, len(data)//4, 0), "DGR1 header")
+    cursor = 364
+    for s, hero in enumerate(report["heroes"]):
+        require(hero["archive_bytes"]+hero["groom_gzip_bytes"]+16 < 500*1024, f"s{s} portrait budget")
+        for tier, mesh in enumerate(hero["tiers"]):
+            stats = mesh["groom"]
+            for slot in range(9):
+                offset = 16*(1+(2*s+tier)*9+slot)
+                base, count, mass, kind = struct.unpack_from("<4I", data, offset)
+                require([base, count, mass, kind] == stats["families"][slot], "DGR1 manifest mismatch")
+                if slot < 8:
+                    label, n = rows[8*s+slot]
+                    require(kind == int(tags.get(label, 0)) and count == int(n or 0), "DGR1 recipe mismatch")
+                else:
+                    require(kind == 8 and count == min(mass, 16384), "DGR1 vellus mismatch")
+                if count == 0:
+                    continue
+                require(base == cursor and mass > 0, "empty or misaligned groom CDF")
+                for word, in struct.iter_unpack("<I", data[4*base:4*(base+count)]):
+                    require((word & 0x3ffff) < (35324, 141296)[tier] and
+                            ((word >> 18) & 127)+(word >> 25) <= 126, "invalid triangle or barycentric")
+                cursor += count
+            require(stats.get("jaw_count", 0) == (24, 0, 0, 36, 0)[s] and stats.get("jaw_max_mm", 0) <= 12,
+                    f"s{s} tier {tier} jaw targets")
+    require(4*cursor == len(data), "DGR1 table extent")
+
+
 def geometry(cycle=False):
     root = Path("out/expedition_8h_heads")
     if cycle:
@@ -366,14 +450,26 @@ def geometry(cycle=False):
         wave, shots = "p1", 55
     else:
         # The default generator emits Wave 1 with the same packed tables.
-        wave, shots = "w1", 60
+        wave, shots = "w1", 65
     path = root / f"manifest_{wave}.json"
     print(f"Checking {path}")
     doc = json.loads(path.read_text())
     report = doc["geometry"]
     require(doc["tag"] == "heads_"+wave and len(doc["jobs"]) == len({j["id"] for j in doc["jobs"]}) == shots,
             f"{wave} shot census")
-    if cycle:
+    angles = {"front": (0, 0), "three_quarter": (1, 23), "profile": (2, 8), "low_rim": (3, 0)}
+    profiled = {job["id"]: dict(p.split("=", 1) for p in job["set"])
+                for job in doc["jobs"] if job["also_profile"]}
+    require(len(profiled) == 20, "expected 20 GPU timings")
+    for s in range(5):
+        for view, (angle, offset) in angles.items():
+            key = f"s{s}_{view}"
+            params = profiled[key]
+            require([int(params[k]) for k in ("subject", "angle", "yaw_offset", "clay", "audit", "closeup")]
+                    == [s, angle, offset, 0, 0, 0], f"{key} wrong portrait or camera")
+    if wave != "p1":
+        probes = {job["id"] for job in doc["jobs"] if "audit=3" in job["set"]}
+        require(probes == {f"s{s}_groom" for s in range(5)}, "missing per-subject groom audits")
         from spurt_rtx_runner import render_plan
         plan = list(render_plan(doc, "loft", "shots"))
         require(sum(len(j["commands"]) for j in plan) == 2*shots+20, "RTX repeat/profile census")
@@ -405,9 +501,11 @@ def geometry(cycle=False):
             require(mesh["active_triangles"] == (35324, 141296)[tier] + 512*hero["has_tusks"]
                     and mesh["min_projected_area_ratio"] > 0 and mesh["swept_eye_clearance_mm"] > .14,
                     f"invalid motion s{s} tier {tier}")
-    for name in ("HeadGeom", "HeadTopo", "MacroAgeExprBuf", "SceneOpticalBuf", "GiOrder"):
+    for name in ("HeadGeom", "HeadTopo", "MacroAgeExprBuf", "SceneOpticalBuf", "GiOrder", "GroomRoots"):
         data = (root / "tables" / f"{name}.bin").read_bytes()
         require(hashlib.sha256(data).hexdigest() == report["tables"][name]["sha256"], name)
+        if name == "GroomRoots":
+            groom_roots(data, report)
         if name == "HeadGeom":
             geom = data[:64]
         if name == "HeadTopo":

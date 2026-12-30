@@ -3,7 +3,7 @@
 # uv run --offline --with numpy tests/heads_wave1_fixtures/generate_wave1_manifest.py --phase1
 use stdlib::materials::dfg_lut::{DfgLut}
 use wgsl "../../stdlib/skin/km_lut.wgsl" as spectral
-use stdlib::groom::dual_groom_v2::{dg_groom_bakes, dg_groom_path_a, dg_coil_layer, DG_HairRootMap, DG_HairResolved, DG_CoilResolved}
+use stdlib::groom::dual_groom_v2::{dg_fitted_groom_bakes, dg_light_locks, dg_lock_layer, dg_groom_path_a, dg_coil_layer, DG_HairRootMap, DG_HairResolved, DG_CoilResolved}
 use wgsl "pass_gi.wgsl" as gi
 use wgsl "../../stdlib/lighting/uv_gi_sekme.wgsl" as ugi
 use wgsl "pass_bake.wgsl" as bake
@@ -74,10 +74,12 @@ schedule Main {
   table(HeadTopo, row: Quad, from: "../../out/expedition_8h_heads/tables/HeadTopo.bin")
   table(MacroAgeExprBuf, row: Quad, from: "../../out/expedition_8h_heads/tables/MacroAgeExprBuf.bin")
   table(SceneOpticalBuf, row: Quad, from: "../../out/expedition_8h_heads/tables/SceneOpticalBuf.bin")
+  table(GroomRoots, row: Word, from: "../../out/expedition_8h_heads/tables/GroomRoots.bin")
   table(HeadPosed, row: Quad, capacity: 288000)
   table(SkmLut, row: Quad, capacity: 16384)
 
-  table(GroomCfg, row: Quad, capacity: 16)
+  # Static layout followed by the live, seven-point lash guides from both lids.
+  table(GroomCfg, row: Quad, capacity: 16 + 314 * 7)
   table(GiOrder, row: Word, from: "../../out/expedition_8h_heads/tables/GiOrder.bin")
   table(GiTris, row: Quad, capacity: 105972)
   table(GiNodes, row: Quad, capacity: 65534)
@@ -103,10 +105,12 @@ schedule Main {
   }
   # Keep the cached strand and volume inputs independent of clay. Only
   # composite hides the groom, so a clay first frame cannot poison the bake.
-  pass configure_groom writes [GroomCfg as GroomOut] {
-    dispatch(head::hh2_groom_cs, 1)
+  pass configure_groom reads [SceneOpticalBuf] writes [GroomCfg as GroomOut] {
+    dispatch(head::hh2_groom_cs, 5)
   }
-  dg_groom_bakes(GroomCfg, HeadPosed, HeadTopo, subject, tier_mode)
+  dg_fitted_groom_bakes(GroomCfg, HeadPosed, HeadTopo, GroomRoots, subject, tier_mode)
+  # Only emitter directions and head shadow depths affect transmission.
+  dg_light_locks(GroomCfg, KeyZ, RimZ, Linear, subject, tier_mode, rig, clay, expr, age)
 
   pass chart on dirty(subject, tier_mode, age, expr) reads [HeadPosed, HeadTopo]
     writes [UvPos, UvNormal, UvMetric, RestMask] {
@@ -137,7 +141,7 @@ schedule Main {
            UvPos as ugi_uv_pos, UvNormal as ugi_uv_nrm, Padding as ugi_padding] writes [GiHits as ugi_hits] {
     dispatch(gi::hh2_trace_cs, v3(64,64,16))
   }
-  pass irradiance reads [HeadPosed, HeadTopo, SkmLut, Tier2Albedo, Tier2Relief, KeyZ, RimZ, DG_HairRootMap, Linear]
+  pass irradiance reads [HeadPosed, HeadTopo, SkmLut, Tier2Albedo, Tier2Relief, KeyZ, RimZ, DG_HairVol, DG_HairRootMap, Linear]
     writes [UvAlbedo, Direct, ExitSeed] {
     draw(head::hh2_uv_vs, head::hh2_irradiance_fs, vertices: if tier_mode < 0.5 { 107508 } else { 425424 }, cull: none)
   }
@@ -195,6 +199,7 @@ schedule Main {
   pass wet_mesh reads [FrameUniform, SceneOpticalBuf, KeyZ, Z as FaceDepth] writes [WetPlate, WetZ] {
     draw(head::hh2_wet_vs, head::hh2_wet_fs, vertices: 133824, cull: none)
   }
+  dg_lock_layer(GroomCfg, HeadPosed, Z, Linear)
   dg_groom_path_a(GroomCfg, HeadPosed, KeyZ, Z, Plate, AlbedoPlate, 16384)
   # Use the library draw capacity. A second subject switch here can
   # silently reduce a new coiled recipe to a single triangle.
