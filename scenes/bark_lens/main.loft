@@ -1,0 +1,23 @@
+# loft render scenes/bark_lens/main.loft --size 512x512 --out out/bark.webp
+use stdlib::materials::bsdf::{ggx_dv}
+use stdlib::post::display::{agx_display}
+
+param width: f = 0.40 in 0.01..1.2
+param seed: f = 17 in 1..65535
+param sun_yaw: f = -66 in -89..89
+# 0 unrolled, 1 wrapped around the original 20 cm radius
+param curvature: f = 0 in 0..1
+# 0 beauty, 1 albedo, 2 shading normal, 3 roughness, 4 cavity, 5 moss
+param channel: f = 0 in 0..5
+fn lens() -> v4 { [width,seed,sun_yaw,curvature] }
+param fibrous: f = 1 in 0..1
+fn fibres() -> f { fibrous }
+fn reading() -> f { channel }
+
+schedule Main {
+  pass bark_study reads [FrameUniform] writes [Swapchain] {
+    draw("lens.wgsl","screen","plate",vertices: 3,cull: none,
+      noise: "../../stdlib/noise/bcc_field.wgsl",bark: "../../stdlib/materials/tree_bark.wgsl",
+      lens: lens,reading: reading,fibres: fibres,ggx_dv: ggx_dv,display: agx_display)
+  }
+}

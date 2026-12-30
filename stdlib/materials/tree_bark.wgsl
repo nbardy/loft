@@ -140,3 +140,113 @@ fn tree_bark(p:vec3f, n:vec3f, axis:vec3f, uv:vec2f, radius:f32, length_m:f32,
     let rough = mix(.812-.143*wet+.051*cut.opening+.037*lichen,.908,moss);
     return TreeBark(body,normal,cavity,min(1.,sqrt(sqrt(rough*rough*rough*rough+.5*lost))),moss);
 }
+
+// A split is a narrow trough along a zero crossing of a strained fibre
+// field. Convolve the depth and its squared derivative independently.
+// As a band disappears, its lost gradient energy estimates the unresolved
+// fraction of the BCC value variance. The return is (mask, dU, dV, loss).
+fn tb_fissure(f:vec4f, rate:vec2f, j:mat2x2f, pixel:f32, sigma:f32)->vec4f {
+    let g2=dot(f.yz,f.yz);
+    let freq=rate*vec2f(length(j[0]),length(j[1]));
+    let fraction=saturate(f.w/(.58471454*dot(freq,freq)));
+    let v=g2*pixel*pixel/12.+.16*fraction;
+    let a=sigma*sigma;
+    let m=tb_line(f.x,a,v);
+    let square=tb_line(f.x,.5*a,v).z/(a*a);
+    return vec4f(m.x,m.y*f.yz,max(0.,(g2+f.w)*square-g2*m.y*m.y));
+}
+
+// Stringy bark, with fibres that divide and rejoin along the stem. The
+// transverse bands overlap. A split in a parent bundle exposes the
+// fragments running inside it, without drawing the outline of a plate.
+// Set living=false when the receiving material already adds wetness and moss.
+fn fibrous_bark(p:vec3f,n:vec3f,axis:vec3f,uv:vec2f,radius:f32,length_m:f32,
+                pixel:f32,seed:u32,living:bool)->TreeBark {
+    let r=max(.0005,radius);
+    let mature=smoothstep(.009,.162,r)*(1.-.34*uv.y*uv.y);
+    let theta=6.28318530718*fract(uv.x);
+    let q=vec3f(r*vec2f(cos(theta),sin(theta)),uv.y*length_m);
+    let id=mat2x2f(1.,0.,0.,1.);
+    let lean=tb_band(q,id,vec2f(7.9,2.46),pixel,seed+31u);
+    let knot=tb_band(q,id,vec2f(23.,15.),pixel,seed+61u);
+    let rip=tb_band(q,id,vec2f(94.,43.),pixel,seed+71u);
+    let chip=tb_band(q,id,vec2f(346.,197.),pixel,seed+93u);
+    // Carry the gradient of the displacement in metres all the way to
+    // the footprint. Rotating the embedded cylinder keeps U seamless.
+    let drift=.021*lean.xyz+.0062*knot.xyz+.00119*rip.xyz+.00034*chip.xyz;
+    let rise=.0073*knot.xyz-.0024*rip.xyz;
+    let j=id+mat2x2f(drift.yz,rise.yz);
+    let phi=theta+drift.x/r;
+    let wood=vec3f(r*vec2f(cos(phi),sin(phi)),q.z+rise.x);
+    // A few shallow scales break out of the exposed face. Their width
+    // is quantised to whole repeats, independent of image resolution.
+    let circumference=6.28318530718*r;
+    let count=max(3,i32(round(circumference/.0128)));
+    let pitch=vec2f(circumference/f32(count),.029);
+    let scales=tb_plates(vec2f(phi*r,wood.z)/pitch,pitch,count,j,.00066,pixel,seed+53u);
+    let big=vec2f(18.7,4.15);
+    let small=vec2f(78.,22.);
+    let grain=tb_band(wood,j,big,pixel,seed+143u);
+    let ribbon=tb_band(wood,j,small,pixel,seed+99u);
+    let leading=tb_fissure(grain,big,j,pixel,.123);
+    let split=tb_fissure(ribbon,small,j,pixel,.119);
+    let bundle=tb_band(wood,j,vec2f(164.,48.),pixel,seed+187u);
+    let strand=tb_band(wood,j,vec2f(421.,142.),pixel,seed+197u);
+    let fray=tb_band(wood,j,vec2f(890.,431.),pixel,seed+277u);
+    let thread=tb_band(wood,j,vec2f(2180.,1198.),pixel,seed+307u);
+    let dust=tb_band(wood,j,vec2f(4570.,2890.),pixel,seed+373u);
+    // Short ruptures run across the lamina rather than all the way
+    // across the trunk. They collect at a lifted edge of a split.
+    let grit=tb_band(q,id,vec2f(1061.,1234.),pixel,seed+29u);
+    let checks=tb_fissure(rip,vec2f(94.,43.),id,pixel,.078);
+    let rims=tb_fissure(chip,vec2f(346.,197.),id,pixel,.099);
+    let shred=.58+.42*smoothstep(-.54,.394,rip.x+.81*bundle.x);
+    let scar=leading.x*(.66+.34*shred);
+    let tear=split.x*shred;
+    let age=.39+.61*mature;
+    let wet=select(0.,saturate(.117+.62*(1.-smoothstep(.21,2.94,p.y))+.158*knot.x+.119*scar),living);
+    let recess=1.-(1.-.88*scar)*(1.-.74*tear);
+    // The same scales set the colour of exposed bast and its relief.
+    let pale=smoothstep(-.47,.74,.48*lean.x+.58*knot.x+.53*ribbon.x+.52*bundle.x);
+    let fresh=smoothstep(-.32,.61,.68*knot.x-.56*lean.x+.47*rip.x+.24*chip.x);
+    let dry=mix(vec3f(.061,.031,.023),vec3f(.209,.173,.144),pale);
+    let rust=mix(vec3f(.071,.023,.007),vec3f(.278,.099,.034),pale);
+    let skin=mix(dry,rust,fresh);
+    let flake=.41*grain.x+.21*rip.x+.32*chip.x+.38*bundle.x+.42*strand.x+.29*fray.x
+             +.23*thread.x+.21*dust.x+.42*grit.x;
+    let crust=(.21+.62*pale)*(1.-.71*recess);
+    let chips=1.-crust*(.47*checks.x+.41*rims.x);
+    let shell=smoothstep(-.31,.61,knot.x+.26*lean.x+.3*grain.x)*(1.-recess);
+    let rim=.29*scales.tone+.32*scales.lip-.71*scales.opening;
+    let value=clamp(exp(flake-.052),.21,2.61)*chips*(1.+shell*rim);
+    let bast=skin*value*(1.-.38*wet);
+    let body=mix(bast,vec3f(.012,.005,.003),recess);
+    let trunk=age*vec4f(-.0078,-.00205*shred,.0026,.00112);
+    let fine=age*vec4f(.00051,.000169,.000072,.000034);
+    let ridge=trunk.x*leading.yz+trunk.y*split.yz+trunk.z*grain.yz+trunk.w*bundle.yz;
+    let cross_grain=age*vec3f(-.00087*crust,-.000276*crust,.000142);
+    let breaks=cross_grain.x*checks.yz+cross_grain.y*rims.yz+cross_grain.z*grit.yz;
+    let bark=ridge+breaks+shell*scales.slope+fine.x*strand.yz+fine.y*fray.yz+fine.z*thread.yz+fine.w*dust.yz;
+    let lost=shell*shell*scales.lost+dot(trunk*trunk,vec4f(leading.w,split.w,grain.w,bundle.w))
+            +dot(fine*fine,vec4f(strand.w,fray.w,thread.w,dust.w))
+            +dot(cross_grain*cross_grain,vec3f(checks.w,rims.w,grit.w));
+    // Short, less directional growth stays in damp fissures and tapers
+    // out on exposed wood. The colony follows the same resting chart.
+    let spores=tb_band(q,id,vec2f(9.6,7.1),pixel,seed+401u);
+    let tips=tb_band(q,id,vec2f(671.,557.),pixel,seed+463u);
+    let shoot=tb_band(q,id,vec2f(2681.,3063.),pixel,seed+461u);
+    let cover=.49*spores.x+.13*rip.x+.14*chip.x+.11*tips.x+.19*shoot.x+.36*recess+.64*wet;
+    let moss=select(0.,smoothstep(.795,1.12,cover)*smoothstep(-.047,.125,p.y),living);
+    let green=mix(vec3f(.012,.026,.004),vec3f(.127,.168,.036),saturate(.39+.61*tips.x+.4*chip.x+.47*shoot.x));
+    let pad=.00086*chip.yz+.00059*tips.yz+.000123*shoot.yz;
+    let pad_loss=.00086*.00086*chip.w+.00059*.00059*tips.w+.000123*.000123*shoot.w;
+    let slope=mix(bark,pad,moss);
+    let variance=mix(lost,pad_loss,moss)+moss*(1.-moss)*dot(bark-pad,bark-pad);
+    let v=cross(axis,n);
+    let across=v*inverseSqrt(max(1e-12,dot(v,v)));
+    let normal=normalize(n-slope.x*across-slope.y*cross(n,across));
+    let cavity=mix(1.-.72*recess,.74,moss);
+    let rough=mix(.744-.17*wet+.083*recess,.916,moss);
+    let width=min(1.,sqrt(sqrt(rough*rough*rough*rough+.5*variance)));
+    return TreeBark(mix(body,green,moss),normal,cavity,width,moss);
+}
