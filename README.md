@@ -31,11 +31,11 @@ Loft is a **3D meta-engine**, an engine for writing engines. It’s a collection
 
 **[Live Interactive WebGPU &amp; Visual Studies Portal &rarr;](https://nbardy.github.io/loft/)** · [Showcase](#what-loft-renders-today) · [Face & Character Tools (Beta)](#face--character-tools-beta) · [Materials](#materials--ecosystem-importers) · [Quick start](#quick-start) · [Performance](#performance) · [Reference](#start-reading)
 
-[![Serenity 4K pullback in orbit over night-lit city lights and blue atmospheric limb, 500T film grade](docs/showcase/serenity_4k_hero.webp)](https://nbardy.github.io/loft/)
+[![Serenity 4K twin thruster ignition banking across the planetary limb, 500T film grade](docs/showcase/serenity_4k_burn.webp)](https://nbardy.github.io/loft/)
 
 *4K (3840×1664) Serenity pullback rendered in Loft with 500T film grade and 3D FDTD physical engine audio.* · [Live Studies Portal](https://nbardy.github.io/loft/) · [Close-up Inspector](https://nbardy.github.io/loft/design_docs/screen_studies/serenity-closeups/index.html) · [Live 3D WebGPU Orbit](https://nbardy.github.io/loft/design_docs/screen_studies/serenity-orbit.html)
 
-![Serenity 4K twin thruster ignition banking across the planetary limb, 500T film grade](docs/showcase/serenity_4k_burn.webp)
+![Serenity 4K pullback in orbit over night-lit city lights and blue atmospheric limb, 500T film grade](docs/showcase/serenity_4k_hero.webp)
 
 | Mid-Field Hull & Copper Conduits | Stamped Hatches & Rolled Hinges |
 | --- | --- |
