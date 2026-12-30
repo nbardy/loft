@@ -65,9 +65,9 @@ Coupled mounted-gait simulation drives felt pad compression, strap contact, and 
 | --- | --- |
 | ![3D fluid exhaust plume dissipating in front of a volumetric spiral galaxy](docs/showcase/serenity_jet_plume.webp) | ![3D volumetric spiral galaxy and starfield rendered in Loft](docs/showcase/serenity_galaxy.webp) |
 
-| Salt Maw — Backlit Jaw & Volumetric Dust Plume | Salt Maw — Dune Breach Arc |
-| --- | --- |
-| ![Giant sandworm breaching through volumetric dust with backlit jaw lining and translucent teeth](docs/showcase/salt_maw_breach.webp) | ![Giant sandworm arcing across sunlit desert dunes with airborne sand wake](docs/showcase/salt_maw_arc.webp) |
+| Salt Maw — Coupled Granular Sand & Volumetric Dust Plume |
+| --- |
+| ![Giant sandworm breaching through volumetric dust with backlit jaw lining and translucent teeth](docs/showcase/salt_maw_breach.webp) |
 
 - **Volumetric 3D Plumes & Flight:** 144×144×768 velocity/tracer fluid exhaust with emission, extinction, and vorticity confinement over the [18-second orbital burn](design_docs/screen_studies/cinema/serenity-loft-flight.webp).
 - **Coupled Granular Sand & Dust Lighting:** Multi-channel dune contact, airborne sand wakes, and turbulence-transported dust fields in Salt Maw.
