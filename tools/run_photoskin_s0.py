@@ -63,6 +63,7 @@ from photoskin_clay_fit import (  # noqa: E402
     ClayLightParams,
     ClayViewObservation,
     EyeGlobeSpec,
+    SolverWeights,
     SubdivisionMesh,
     compute_eye_clearances,
     compute_vertex_normals,
@@ -785,42 +786,159 @@ def _build_lpskpp_from_fit(
     return packed, decoded
 
 
+def _build_clean_skin_and_relief_masks(
+    pos_map: np.ndarray,
+    nrm_map: np.ndarray,
+    vis_key: np.ndarray,
+    skin_mask: np.ndarray,
+    fg_mask: np.ndarray,
+    img_luma: np.ndarray,
+    key_dir: np.ndarray,
+    eye_globes: Sequence[EyeGlobeSpec],
+    *,
+    mask_beard: bool = True,
+) -> Tuple[np.ndarray, np.ndarray, float]:
+    """Build strict 3D anatomical + photometric masks excluding sockets, brows, beard, hair & deep shadows.
+
+    Returns `(clean_pigment_mask, key_ndotl, median_exposed_luma)`.
+    """
+    px = pos_map[..., 0]
+    py = pos_map[..., 1]
+    pz = pos_map[..., 2]
+    ax = np.abs(px)
+
+    # 1. Eye sockets, eyelids, eyelashes, tear-duct cavity (~20.5 mm radius around each globe center).
+    eye_excl = np.zeros(skin_mask.shape, dtype=bool)
+    for eg in eye_globes:
+        gx, gy, gz = eg.center_mm
+        eye_excl |= (np.hypot(px - gx, py - gy) < 20.5) & (pz > gz - 5.0)
+    # Also bridge dark upper-orbital crease shadow slightly above globe center.
+    eye_excl |= (ax >= 11.0) & (ax <= 52.0) & (py >= 292.0) & (py <= 316.0) & (pz > 92.0)
+
+    # 2. Eyebrows (anatomical brow arch where dark brow hairs sit).
+    brow_excl = (ax >= 7.0) & (ax <= 58.0) & (py >= 312.0) & (py <= 334.0) & (pz > 90.0)
+
+    # 3. Nostril cavities, alar shadow undercuts & lip vermilion / oral seam.
+    nostril_excl = (ax < 19.5) & (py >= 246.0) & (py <= 268.0) & (pz > 108.0)
+    lip_excl = (ax < 35.0) & (py >= 224.0) & (py <= 246.0) & (pz > 106.0)
+
+    # 4. Mustache, philtrum, chin & jaw beard stubble (3D hair strands own facial hair!).
+    beard_excl = np.zeros(skin_mask.shape, dtype=bool)
+    if mask_beard:
+        beard_excl |= (ax < 38.0) & (py >= 235.0) & (py <= 260.0) & (pz > 98.0)
+        beard_excl |= (ax < 58.0) & (py >= 192.0) & (py < 252.0) & (pz > 82.0)
+
+    # 5. Scalp hairline, bangs, temples & sideburns.
+    scalp_excl = (py > 358.0) | (pz < 58.0) | ((ax > 60.0) & (py > 270.0) & (pz < 88.0))
+
+    # 6. Photometric lighting & hair/shadow outlier exclusion.
+    ndotl_key = np.einsum("ijk,k->ij", nrm_map, key_dir)
+    lit_ok = (vis_key >= 0.42) & (ndotl_key >= 0.18)
+
+    base_skin = fg_mask & skin_mask & (~eye_excl) & (~brow_excl) & (~nostril_excl) & (~lip_excl) & (~beard_excl) & (~scalp_excl)
+    # Measure median exposed cheek/forehead luminance to reject stray dark hair strands & shadow crevices.
+    exposed = base_skin & lit_ok & (img_luma > 0.03) & (img_luma < 0.92)
+    med_luma = float(np.median(img_luma[exposed])) if np.any(exposed) else 0.18
+    photo_ok = (img_luma >= 0.34 * med_luma) & (img_luma <= 0.94)
+    clean_pig = base_skin & lit_ok & photo_ok
+    return clean_pig, ndotl_key, med_luma
+
+
+def _build_clay_relief_mask(
+    pos_map: np.ndarray,
+    skin_mask: np.ndarray,
+    eye_globes: Sequence[EyeGlobeSpec],
+) -> np.ndarray:
+    """Exclude only inner eye apertures, nostrils, mouth slit & cut bust edge on bald clay."""
+    px = pos_map[..., 0]
+    py = pos_map[..., 1]
+    pz = pos_map[..., 2]
+    ax = np.abs(px)
+    excl = np.zeros(skin_mask.shape, dtype=bool)
+    for eg in eye_globes:
+        gx, gy, gz = eg.center_mm
+        excl |= (np.hypot(px - gx, py - gy) < 13.0) & (pz > gz - 4.0)
+    excl |= (ax < 16.0) & (py >= 249.0) & (py <= 264.0) & (pz > 112.0)  # nostrils
+    excl |= (ax < 32.0) & (py >= 229.0) & (py <= 241.0) & (pz > 108.0)  # lip seam
+    excl |= (py < 170.0) | (pz < 48.0)  # bust base & back of head
+    return skin_mask & (~excl)
+
+
+def _calibrate_34_photo_camera(
+    bundle: SubjectMeshBundle,
+    tp_mask: np.ndarray,
+    rig: StudioRig,
+) -> Tuple[PortraitCamera, float]:
+    """Sweep turntable yaw/elevation to lock onto `s0_34_photo` exact camera pose."""
+    tp_256 = tp_mask[::4, ::4]
+    best_iou = -1.0
+    best_pose = (35.0, 0.0)
+    for yaw in (20.0, 25.0, 30.0, 35.0, 38.0, 41.0, 45.0, 48.0):
+        for el in (-2.0, 0.0):
+            cam = build_portrait_camera("scan", 1, yaw, el, target_mm=DEFAULT_PIVOT_MM, dist_mm=1500.0, width=256, height=256)
+            rv = rasterize_clay_view(bundle.mesh.refined_rest, bundle.mesh.refined_triangles, cam, rig)
+            iou = float(np.sum(rv.mask & tp_256)) / max(float(np.sum(rv.mask | tp_256)), 1.0)
+            if iou > best_iou:
+                best_iou = iou
+                best_pose = (yaw, el)
+    # Local 1.0-deg refinement around best coarse match.
+    cy, ce = best_pose
+    for dy in (-2.0, -1.0, 0.0, 1.0, 2.0):
+        for de in (-1.0, 0.0, 1.0):
+            yaw = cy + dy
+            el = ce + de
+            cam = build_portrait_camera("scan", 1, yaw, el, target_mm=DEFAULT_PIVOT_MM, dist_mm=1500.0, width=256, height=256)
+            rv = rasterize_clay_view(bundle.mesh.refined_rest, bundle.mesh.refined_triangles, cam, rig)
+            iou = float(np.sum(rv.mask & tp_256)) / max(float(np.sum(rv.mask | tp_256)), 1.0)
+            if iou > best_iou:
+                best_iou = iou
+                best_pose = (yaw, el)
+    yaw_opt, el_opt = best_pose
+    cam_full = build_portrait_camera(
+        f"34_{yaw_opt:.0f}_{el_opt:+.0f}", 1, yaw_opt, el_opt,
+        target_mm=DEFAULT_PIVOT_MM, dist_mm=1500.0, width=1024, height=1024,
+    )
+    return cam_full, best_iou
+
+
 def run_distill(
     *,
     asset_root: Path,
     targets_dir: Path,
     loft_renders_dir: Path,
     out_dir: Path,
+    subject_index: int = 0,
+    hero_id: str = "s0",
     fit_size: int = 256,
     delight_size: int = 512,
     atlas_dim: int = 512,
-    max_iters: int = 6,
+    max_iters: int = 8,
     shuffle_seed: int = 20261230,
 ) -> Dict[str, Any]:
     t0 = time.time()
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"[s0-distill] Loading real s0 mesh from {asset_root}/out/expedition_8h_heads/tables ...")
-    bundle = load_s0_mesh_bundle(asset_root, subject_index=0)
+    print(f"[{hero_id}-distill] Loading real {hero_id} mesh (subject={subject_index}) from {asset_root}/out/expedition_8h_heads/tables ...")
+    bundle = load_s0_mesh_bundle(asset_root, subject_index=subject_index)
     print(
-        f"[s0-distill] Loaded s0: cage={bundle.mesh.n_cage}, ref={bundle.mesh.n_ref}, "
+        f"[{hero_id}-distill] Loaded {hero_id}: cage={bundle.mesh.n_cage}, ref={bundle.mesh.n_ref}, "
         f"tris={len(bundle.mesh.refined_triangles)}, S_err_p95={bundle.subdivision_fit_err_mm['p95_mm']:.4f} mm"
     )
 
     # Load all 4 target / Loft pairs.
-    loft_front_clay = _load_rgb_srgb01(loft_renders_dir / "s0_clay_0.png")
-    loft_34_clay = _load_rgb_srgb01(loft_renders_dir / "s0_clay_35.png")
-    loft_front_photo = _load_rgb_srgb01(loft_renders_dir / "s0_front.png")
-    loft_34_photo = _load_rgb_srgb01(loft_renders_dir / "s0_three_quarter.png")
+    loft_front_clay = _load_rgb_srgb01(loft_renders_dir / f"{hero_id}_clay_0.png")
+    loft_34_clay = _load_rgb_srgb01(loft_renders_dir / f"{hero_id}_clay_35.png")
+    loft_front_photo = _load_rgb_srgb01(loft_renders_dir / f"{hero_id}_front.png")
+    loft_34_photo = _load_rgb_srgb01(loft_renders_dir / f"{hero_id}_three_quarter.png")
 
-    tgt_front_clay = _load_rgb_srgb01(targets_dir / "s0_front_clay.png")
-    tgt_34_clay = _load_rgb_srgb01(targets_dir / "s0_34_clay.png")
-    tgt_front_photo = _load_rgb_srgb01(targets_dir / "s0_front_photo.png")
-    tgt_34_photo = _load_rgb_srgb01(targets_dir / "s0_34_photo.png")
+    tgt_front_clay = _load_rgb_srgb01(targets_dir / f"{hero_id}_front_clay.png")
+    tgt_34_clay = _load_rgb_srgb01(targets_dir / f"{hero_id}_34_clay.png")
+    tgt_front_photo = _load_rgb_srgb01(targets_dir / f"{hero_id}_front_photo.png")
+    tgt_34_photo = _load_rgb_srgb01(targets_dir / f"{hero_id}_34_photo.png")
 
     # (a) 2D similarity alignment audit against Loft's rendered Stage 0 frames.
     # Use threshold=0.025 on neutral-gray clay so shadow cheek never splits from the gray backdrop.
-    print("[s0-distill] (a) Running 4-DOF 2D similarity alignment audit ...")
+    print(f"[{hero_id}-distill] (a) Running 4-DOF 2D similarity alignment audit ...")
     fc_rgb, fc_mask, loft_fc_mask, rep_fc = _align_target_to_loft(tgt_front_clay, loft_front_clay, "front_clay", mask_threshold=0.025)
     tc_rgb, tc_mask, loft_tc_mask, rep_tc = _align_target_to_loft(tgt_34_clay, loft_34_clay, "34_clay", mask_threshold=0.025)
     fp_rgb, fp_mask, loft_fp_mask, rep_fp = _align_target_to_loft(tgt_front_photo, loft_front_photo, "front_photo", mask_threshold=0.06)
@@ -840,37 +958,34 @@ def run_distill(
     fp_lin = _srgb_to_linear(fp_rgb)
     tp_lin = _srgb_to_linear(tp_rgb)
 
-    # Build aligned studio rig at (0, 268, 66) mm (HH2_AIM).
-    rig_heykel = make_studio_rig(head_center_mm=DEFAULT_LIGHT_ANCHOR_MM, rig_id=0)
+    # Exact calibrated studio rigs at (0, 268, 66) mm (HH2_AIM):
+    # - Clay shots (`s0_clay_0`, `s0_clay_35`) use `rig = 1` (raking key -75/+22 deg).
+    # - Photo shots (`s0_front`, `s0_three_quarter`) use `rig = 0` (HEYKEL key -44/+43 deg).
+    rig_clay = make_studio_rig(head_center_mm=DEFAULT_LIGHT_ANCHOR_MM, rig_id=1)
+    rig_photo = make_studio_rig(head_center_mm=DEFAULT_LIGHT_ANCHOR_MM, rig_id=0)
     lp_matte = ClayLightParams(key_only=True, use_area_key=True, albedo=0.50)
 
-    # Determine whether s0_34_photo matches (yaw=45, el=-2) or (yaw=35, el=0) better.
-    cam_35_full = build_portrait_camera("34_35", 1, 35.0, 0.0, target_mm=DEFAULT_PIVOT_MM, dist_mm=1500.0, width=1024, height=1024)
-    cam_45_full = build_portrait_camera("34_45", 1, 45.0, -2.0, target_mm=DEFAULT_PIVOT_MM, dist_mm=1500.0, width=1024, height=1024)
     cam_0_full = build_portrait_camera("front", 0, 0.0, 0.0, target_mm=DEFAULT_PIVOT_MM, dist_mm=1500.0, width=1024, height=1024)
+    cam_35_full = build_portrait_camera("34_35", 1, 35.0, 0.0, target_mm=DEFAULT_PIVOT_MM, dist_mm=1500.0, width=1024, height=1024)
 
-    # Quick silhouette IoU check for s0_34_photo vs Loft three_quarter (45,-2) and clay_35 (35,0).
-    rv_35_chk = rasterize_clay_view(bundle.mesh.refined_rest, bundle.mesh.refined_triangles, cam_35_full.resized(256), rig_heykel)
-    rv_45_chk = rasterize_clay_view(bundle.mesh.refined_rest, bundle.mesh.refined_triangles, cam_45_full.resized(256), rig_heykel)
-    tp_m_256 = tp_mask[::4, ::4]
-    iou_tp_35 = float(np.sum(rv_35_chk.mask & tp_m_256)) / max(float(np.sum(rv_35_chk.mask | tp_m_256)), 1.0)
-    iou_tp_45 = float(np.sum(rv_45_chk.mask & tp_m_256)) / max(float(np.sum(rv_45_chk.mask | tp_m_256)), 1.0)
-    photo_34_cam_full = cam_45_full if iou_tp_45 >= iou_tp_35 else cam_35_full
+    # Auto-calibrate exact 3/4 photo camera yaw/elevation to avoid lateral smearing.
+    photo_34_cam_full, iou_tp_best = _calibrate_34_photo_camera(bundle, tp_mask, rig_photo)
     print(
-        f"[s0-distill] 3/4 photo camera match: IoU(45,-2)={iou_tp_45:.3f}, IoU(35,0)={iou_tp_35:.3f} -> using {photo_34_cam_full.name}"
+        f"[{hero_id}-distill] 3/4 photo calibrated camera: {photo_34_cam_full.name} "
+        f"(yaw={photo_34_cam_full.yaw_deg:.1f}, el={photo_34_cam_full.elevation_deg:.1f}, IoU={iou_tp_best:.3f})"
     )
 
-    # (b) Multi-view Shape-from-Clay fit (`photoskin_clay_fit.py`).
-    print(f"[s0-distill] (b) Fitting Shape-from-Clay at pyramid ({min(128, fit_size)}, {fit_size}, {fit_size}) ...")
+    # (b) Multi-view Shape-from-Clay fit (`photoskin_clay_fit.py`) using exact raking `rig_clay`.
+    print(f"[{hero_id}-distill] (b) Fitting Shape-from-Clay (rig=1 raking) at pyramid ({min(128, fit_size)}, {fit_size}, {fit_size}) ...")
     barriers = AnatomicalBarriers(
         eye_globes=bundle.eye_globes,
         nostril_pairs=bundle.nostril_pairs if len(bundle.nostril_pairs) > 0 else None,
     )
 
     # Normalize each Gemini clay target's global 2-scalar tone `(gain, ambient_lift)` to match
-    # Loft HEYKEL matte so Shape-from-Clay recovers real anatomy instead of a uniform gray offset.
-    e_fc, b_fc = _estimate_initial_clay_tone(fc_lin, loft_fc_mask, fc_mask, bundle.mesh, cam_0_full, rig_heykel, lp_matte)
-    e_tc, b_tc = _estimate_initial_clay_tone(tc_lin, loft_tc_mask, tc_mask, bundle.mesh, cam_35_full, rig_heykel, lp_matte)
+    # Loft raking clay matte so Shape-from-Clay recovers real anatomy instead of a uniform gray offset.
+    e_fc, b_fc = _estimate_initial_clay_tone(fc_lin, loft_fc_mask, fc_mask, bundle.mesh, cam_0_full, rig_clay, lp_matte)
+    e_tc, b_tc = _estimate_initial_clay_tone(tc_lin, loft_tc_mask, tc_mask, bundle.mesh, cam_35_full, rig_clay, lp_matte)
     fc_norm = np.clip((fc_lin - b_fc) / e_fc, 0.0, 1.0)
     tc_norm = np.clip((tc_lin - b_tc) / e_tc, 0.0, 1.0)
 
@@ -897,29 +1012,44 @@ def run_distill(
     # Measure initial clay RMS BEFORE fitting.
     init_clay_rms = {}
     for obs in (clay_obs_0, clay_obs_35):
-        rv0 = rasterize_clay_view(bundle.mesh.refined_rest, bundle.mesh.refined_triangles, obs.camera, rig_heykel, light_params=lp_matte)
+        rv0 = rasterize_clay_view(bundle.mesh.refined_rest, bundle.mesh.refined_triangles, obs.camera, rig_clay, light_params=lp_matte)
         v0 = binary_erosion(rv0.mask & obs.target_mask, iterations=2)
         if obs.exclude_mask is not None:
             v0 &= ~obs.exclude_mask
         init_clay_rms[obs.camera.name] = float(np.sqrt(np.mean((rv0.image[v0] - obs.target_clay[v0]) ** 2))) if np.any(v0) else 0.0
 
+    # Tuned anatomical weights: smooth macro cage sculpting (`d_cage`) + smooth refined
+    # normal relief (`h`), with `max_sparse_local=0` to guarantee ZERO isolated single-vertex
+    # spiky facets on clay/lip/alar/neck surfaces while keeping 0 flipped tris and >= 0.14 mm eye clr.
     clay_cfg = ClayFitConfig(
         pyramid_sizes=(min(128, fit_size), fit_size, fit_size),
         max_outer_iters_per_stage=max_iters,
-        cg_max_iters=32,
-        cg_tol=3e-3,
+        cg_max_iters=45,
+        cg_tol=2.0e-3,
         fit_nuisance_lighting=True,
         use_mvs_term=True,
-        max_sparse_local=MAX_SPARSE_LOCAL_COUNT,
+        max_sparse_local=0,
         allow_adaptive_height_step=True,
+        weights_stage0=SolverWeights(
+            w_clay=3.2, w_grad=2.0, w_silhouette=0.55, w_landmark=1.0,
+            w_laplacian=0.14, w_rigidity=0.07, w_tangent=2.0, w_damping=0.010,
+        ),
+        weights_stage1=SolverWeights(
+            w_clay=3.8, w_grad=2.4, w_silhouette=0.45, w_landmark=0.9,
+            w_laplacian=0.06, w_rigidity=0.04, w_tangent=1.6, w_damping=0.006,
+        ),
+        weights_stage2_height=SolverWeights(
+            w_clay=3.2, w_grad=2.2, w_silhouette=0.25, w_landmark=0.8,
+            w_laplacian=0.045, w_rigidity=0.025, w_tangent=0.0, w_damping=0.006,
+        ),
     )
     clay_res = fit_shape_from_clay(
         bundle.mesh,
         [clay_obs_0, clay_obs_35],
-        rig_heykel,
+        rig_clay,
         barriers=barriers,
         config=clay_cfg,
-        subject_id=0,
+        subject_id=subject_index,
         initial_light_params=lp_matte,
     )
     clay_res.section_stats.assert_within_budget()
@@ -928,7 +1058,7 @@ def run_distill(
     final_clay_rms = {}
     for idx, obs in enumerate((clay_obs_0, clay_obs_35)):
         lp_f = clay_res.light_params[idx] if idx < len(clay_res.light_params) else lp_matte
-        rvf = rasterize_clay_view(clay_res.decoded_vertices_mm, bundle.mesh.refined_triangles, obs.camera, rig_heykel, light_params=lp_f)
+        rvf = rasterize_clay_view(clay_res.decoded_vertices_mm, bundle.mesh.refined_triangles, obs.camera, rig_clay, light_params=lp_f)
         vf = binary_erosion(rvf.mask & obs.target_mask, iterations=2)
         if obs.exclude_mask is not None:
             vf &= ~obs.exclude_mask
@@ -941,8 +1071,8 @@ def run_distill(
         f"sparse_xyz={clay_res.section_stats.n_sparse}"
     )
 
-    # (c) Multi-view inverse-lighting delighting (`photoskin_delight.py`).
-    print(f"[s0-distill] (c) Running multi-view inverse-lighting delighting at {delight_size}x{delight_size} ...")
+    # (c) Multi-view inverse-lighting delighting (`photoskin_delight.py`) with strict socket/brow/beard masking.
+    print(f"[{hero_id}-distill] (c) Running masked multi-view inverse-lighting delighting at {delight_size}x{delight_size} ...")
     cam_fp = cam_0_full.resized(delight_size)
     cam_tp = photo_34_cam_full.resized(delight_size)
 
@@ -969,24 +1099,47 @@ def run_distill(
     imgs_lin = np.stack([_resize_img(fp_lin, delight_size), _resize_img(tp_lin, delight_size)], axis=0)
     gb_fp = _rasterize_gbuffer_attrs(
         clay_res.decoded_vertices_mm, clay_res.decoded_normals, bundle.mesh.refined_triangles,
-        bundle.tri_tissues, bundle.tri_corner_uvs, cam_fp, rig_heykel,
+        bundle.tri_tissues, bundle.tri_corner_uvs, cam_fp, rig_photo,
     )
     gb_tp = _rasterize_gbuffer_attrs(
         clay_res.decoded_vertices_mm, clay_res.decoded_normals, bundle.mesh.refined_triangles,
-        bundle.tri_tissues, bundle.tri_corner_uvs, cam_tp, rig_heykel,
+        bundle.tri_tissues, bundle.tri_corner_uvs, cam_tp, rig_photo,
     )
     uv_maps = np.stack([gb_fp["uv_map"], gb_tp["uv_map"]], axis=0)
     normals_g = np.stack([gb_fp["normal_map"], gb_tp["normal_map"]], axis=0)
     vdirs_g = np.stack([gb_fp["view_dir_map"], gb_tp["view_dir_map"]], axis=0)
 
-    # Mask out dark hair / shadow-clipped / non-skin pixels so hair & deep shadows never bake into melanin.
+    # Strict anatomical + photometric clean-skin masks: ZERO weight on eye sockets, brows,
+    # mustache/beard stubble, nostrils, lips, hairline, and deep self-shadows so Laplacian
+    # smoothness cleanly bridges clean skin tone across sockets & facial hair!
     fg_masks = np.stack([_resize_mask(fp_mask, delight_size), _resize_mask(tp_mask, delight_size)], axis=0)
-    skin_masks = np.stack([gb_fp["skin_mask"], gb_tp["skin_mask"]], axis=0)
     vis_key = np.stack([gb_fp["vis_key"], gb_tp["vis_key"]], axis=0)
     img_luma = imgs_lin @ luma_w
-    # Exclude very dark hair pixels on upper scalp/brows (luma < 0.045) from skin chromophore fit.
-    skin_ok = fg_masks & skin_masks & (img_luma > 0.045) & (img_luma < 0.95)
-    weights = np.where(skin_ok, 0.25 + 0.75 * vis_key, 0.0)
+    key_dir_photo = rig_photo.lights[0].direction
+    mask_beard = subject_index in (0, 1, 3)
+
+    clean_fp, ndotl_fp, med_luma_fp = _build_clean_skin_and_relief_masks(
+        gb_fp["pos_map"], gb_fp["normal_map"], gb_fp["vis_key"], gb_fp["skin_mask"],
+        fg_masks[0], img_luma[0], key_dir_photo, bundle.eye_globes, mask_beard=mask_beard,
+    )
+    clean_tp, ndotl_tp, med_luma_tp = _build_clean_skin_and_relief_masks(
+        gb_tp["pos_map"], gb_tp["normal_map"], gb_tp["vis_key"], gb_tp["skin_mask"],
+        fg_masks[1], img_luma[1], key_dir_photo, bundle.eye_globes, mask_beard=mask_beard,
+    )
+    # If 3/4 photo alignment has larger residual, keep it strictly on lateral cheek/temple/jaw
+    # (|x| > 36 mm) so crisp front_photo (IoU=0.981) owns the central face with zero smearing!
+    if iou_tp_best < 0.92:
+        clean_tp &= (np.abs(gb_tp["pos_map"][..., 0]) > 36.0)
+    skin_ok = np.stack([clean_fp, clean_tp], axis=0)
+    ndotl_all = np.stack([ndotl_fp, ndotl_tp], axis=0)
+    weights = np.where(skin_ok, np.clip(vis_key * np.clip(ndotl_all, 0.0, 1.0), 0.10, 1.0), 0.0)
+    if iou_tp_best < 0.92:
+        weights[1] *= 0.45
+    print(
+        f"  Clean skin pixels: front={int(np.sum(clean_fp))} (med_luma={med_luma_fp:.3f}), "
+        f"34={int(np.sum(clean_tp))} (med_luma={med_luma_tp:.3f})"
+    )
+
     # Build (L=4, V, H, W) visibility array (key shadowed, fill/rim/ambient softly visible).
     vis_all = np.stack(
         [
@@ -997,9 +1150,13 @@ def run_distill(
         ],
         axis=0,
     )
-    delight_lights = _build_studio_lights_for_delight(rig_heykel)
+    delight_lights = _build_studio_lights_for_delight(rig_photo)
 
-    # Fair-58 human chromophore prior inside box (lo/hi accommodate full s0 variation cleanly).
+    # Fit smooth chromophores in Beer-Lambert delighter space, then convert to Nobody-style
+    # bounded relative DELTA field centered on exposed cheek/forehead median!
+    delight_prior = np.array([-2.3, -2.5, 0.72, 0.14, 0.48, 0.36], dtype=np.float64)
+    if subject_index == 1:
+        delight_prior = np.array([-1.15, -2.2, 0.70, 0.08, 0.48, 0.38], dtype=np.float64)
     delight_res = fit_skin_material_field(
         imgs_lin,
         uv_maps,
@@ -1010,9 +1167,11 @@ def run_distill(
         visibility=vis_all,
         field_dim=DEFAULT_FIELD_DIM,
         field_box=DEFAULT_FIELD_BOX,
-        prior_mean=np.array([-2.3, -2.5, 0.72, 0.14, 0.48, 0.36], dtype=np.float64),
-        lo=np.array([-5.5, -5.0, 0.25, 0.00, 0.00, 0.12], dtype=np.float64),
-        hi=np.array([-0.2, -0.3, 0.98, 1.10, 1.25, 0.90], dtype=np.float64),
+        prior_mean=delight_prior,
+        prior_weights=np.array([1.5e-3, 1.5e-3, 8e-2, 4e-2, 2e-2, 3e-2], dtype=np.float64),
+        smooth_weights=np.array([1.4e-2, 1.4e-2, 2.5e-1, 1.2e-1, 6e-2, 8e-2], dtype=np.float64),
+        lo=np.array([-5.5, -5.0, 0.25, 0.00, 0.12, 0.16], dtype=np.float64),
+        hi=np.array([-0.2, -0.3, 0.98, 1.10, 0.88, 0.72], dtype=np.float64),
         max_iters=8,
     )
     print(
@@ -1020,19 +1179,50 @@ def run_distill(
         f"({delight_res.iterations} iters, field={delight_res.field.shape})"
     )
 
+    # Convert channels 0..3 (log_mel, log_blood, oxy, bili) to Nobody-style bounded relative DELTAS
+    # centered at the exposed-skin median so Loft's Kubelka-Munk baseline stays physically exact
+    # (zero sunburn, zero black-eye bruises!). Keep channels 4..5 (oil, roughness) physical.
+    conf = delight_res.confidence.astype(np.float64)
+    conf_pos = conf > max(float(np.percentile(conf[conf > 0], 35.0)) if np.any(conf > 0) else 0.0, 1e-6)
+    f_raw = delight_res.field.astype(np.float64)
+    delta_field = np.zeros_like(f_raw, dtype=np.float64)
+    delta_lo = np.array([-0.55, -0.55, -0.18, -0.12, 0.12, 0.16], dtype=np.float64)
+    delta_hi = np.array([+0.55, +0.55, +0.18, +0.20, 0.88, 0.72], dtype=np.float64)
+    # Conservative KM-to-BL scale factor (0.58) keeps biological cheek flush & temple tanning crisp
+    # without pushing skin into artificial saturation.
+    km_scale = np.array([0.58, 0.55, 0.60, 0.50], dtype=np.float64)
+    ref_medians = []
+    for c in range(4):
+        med_c = float(np.median(f_raw[..., c][conf_pos])) if np.any(conf_pos) else float(delight_prior[c])
+        ref_medians.append(med_c)
+        # Smooth attenuation toward 0 in unobserved UV margins.
+        conf_w = np.clip(conf / max(float(np.percentile(conf[conf > 0], 25.0)) if np.any(conf > 0) else 1.0, 1e-6), 0.0, 1.0)
+        d_c = (f_raw[..., c] - med_c) * km_scale[c] * conf_w
+        # Extra gentle Gaussian smooth on low-confidence bridged sockets/beard to guarantee zero halos.
+        d_c = gaussian_filter(d_c, sigma=1.1)
+        delta_field[..., c] = np.clip(d_c, delta_lo[c], delta_hi[c])
+    delta_field[..., 4] = np.clip(gaussian_filter(f_raw[..., 4], sigma=0.8), delta_lo[4], delta_hi[4])
+    delta_field[..., 5] = np.clip(gaussian_filter(f_raw[..., 5], sigma=0.8), delta_lo[5], delta_hi[5])
+    delta_field_f32 = delta_field.astype(np.float32)
+    print(
+        f"  Delta field medians={np.round(ref_medians, 3).tolist()}, "
+        f"d_mel=[{delta_field[...,0].min():.3f},{delta_field[...,0].max():.3f}], "
+        f"d_bld=[{delta_field[...,1].min():.3f},{delta_field[...,1].max():.3f}]"
+    )
+
     # (d) Multiscale residual extraction (`extract_relief_marks` & `extract_pigment_marks`).
-    print(f"[s0-distill] (d) Extracting relief creases & pigment marks on {atlas_dim}x{atlas_dim} UV atlas ...")
-    # 1. Relief residual: combine fitted geometric h_mm + high-pass Gemini clay shading micro-relief in UV space.
+    print(f"[{hero_id}-distill] (d) Extracting relief creases & pigment marks on {atlas_dim}x{atlas_dim} UV atlas ...")
+    # 1. Relief residual: combine fitted geometric h_mm + high-pass bald Gemini clay micro-relief in UV space.
     h_uv_hp, h_valid, reg_grid = _project_vertex_heights_to_uv(bundle, clay_res.h_mm, atlas_dim=atlas_dim)
 
     # Project high-pass Gemini clay luminance (contains real forehead folds, crow's feet, lower-lid microfolds, pores!)
     gb_fc = _rasterize_gbuffer_attrs(
         clay_res.decoded_vertices_mm, clay_res.decoded_normals, bundle.mesh.refined_triangles,
-        bundle.tri_tissues, bundle.tri_corner_uvs, cam_0_full.resized(delight_size), rig_heykel,
+        bundle.tri_tissues, bundle.tri_corner_uvs, cam_0_full.resized(delight_size), rig_clay,
     )
     gb_tc = _rasterize_gbuffer_attrs(
         clay_res.decoded_vertices_mm, clay_res.decoded_normals, bundle.mesh.refined_triangles,
-        bundle.tri_tissues, bundle.tri_corner_uvs, cam_35_full.resized(delight_size), rig_heykel,
+        bundle.tri_tissues, bundle.tri_corner_uvs, cam_35_full.resized(delight_size), rig_clay,
     )
     clay_hp_uv_list: List[np.ndarray] = []
     clay_hp_w_list: List[np.ndarray] = []
@@ -1041,10 +1231,11 @@ def run_distill(
         (tc_norm, loft_tc_mask & tc_mask, gb_tc),
     ):
         c_small = _resize_img(clay_full[..., None], delight_size)[..., 0]
-        m_small = _resize_mask(m_full, delight_size) & gb_c["skin_mask"] & (c_small > 0.02)
+        rel_ok = _build_clay_relief_mask(gb_c["pos_map"], gb_c["skin_mask"], bundle.eye_globes)
+        m_small = _resize_mask(m_full, delight_size) & rel_ok & (c_small > 0.02)
         c_fill = _inpaint_grid_masked(c_small, m_small, sigma=2.0)
         # Local luminance detail converted to conservative mm relief proxy.
-        c_hp = np.where(m_small, (c_fill - gaussian_filter(c_fill, sigma=3.5)) * 1.35, 0.0)
+        c_hp = np.where(m_small, (c_fill - gaussian_filter(c_fill, sigma=3.5)) * 1.45, 0.0)
         ys, xs = np.nonzero(m_small)
         uv_s = gb_c["uv_map"][ys, xs]
         val_s = c_hp[ys, xs]
@@ -1056,9 +1247,9 @@ def run_distill(
     clay_w_tot = clay_hp_w_list[0] + clay_hp_w_list[1]
     clay_uv_hp = np.where(clay_w_tot > 1e-9, (clay_hp_uv_list[0] + clay_hp_uv_list[1]) / np.maximum(clay_w_tot, 1e-9), 0.0)
     relief_valid = (clay_w_tot > 0.0) | h_valid
-    relief_res_mm = np.where(relief_valid, 0.45 * h_uv_hp + clay_uv_hp, 0.0)
+    relief_res_mm = np.where(relief_valid, 0.50 * h_uv_hp + clay_uv_hp, 0.0)
 
-    # 2. Pigment residuals (log_mel, log_blood): project photo minus smooth delighted radiance via Beer-Lambert Jacobian.
+    # 2. Pigment residuals (log_mel, log_blood): project CLEAN photo minus smooth delighted radiance via Beer-Lambert Jacobian.
     x0, y0, bw, bh = DEFAULT_FIELD_BOX
     pig_m_num = np.zeros((atlas_dim, atlas_dim), dtype=np.float64)
     pig_b_num = np.zeros((atlas_dim, atlas_dim), dtype=np.float64)
@@ -1089,18 +1280,17 @@ def run_distill(
         )
         scale_v = float(delight_res.exposures[v_idx]) * delight_res.white_balance[v_idx].astype(np.float64)
         pred_s *= scale_v[None, :]
-        # Residual RGB relative to smooth delighted model.
+        # Residual RGB relative to smooth delighted model (conservative KM-scaled residuals).
         diff_rgb = imgs_lin[v_idx, ys, xs] - pred_s
-        # Regularized 2x2 least-squares projection onto (d log_mel, d log_blood).
         J2 = jac_s[..., :2] * scale_v[None, :, None]  # (K, 3, 2)
-        a00 = np.sum(J2[:, :, 0] ** 2, axis=1) + 0.04
+        a00 = np.sum(J2[:, :, 0] ** 2, axis=1) + 0.06
         a01 = np.sum(J2[:, :, 0] * J2[:, :, 1], axis=1)
-        a11 = np.sum(J2[:, :, 1] ** 2, axis=1) + 0.04
+        a11 = np.sum(J2[:, :, 1] ** 2, axis=1) + 0.06
         r0 = np.sum(J2[:, :, 0] * diff_rgb, axis=1)
         r1 = np.sum(J2[:, :, 1] * diff_rgb, axis=1)
         det = np.maximum(a00 * a11 - a01 * a01, 1e-8)
-        d_mel = np.clip((a11 * r0 - a01 * r1) / det, -1.2, 1.2)
-        d_bld = np.clip((-a01 * r0 + a00 * r1) / det, -1.2, 1.2)
+        d_mel = np.clip(0.55 * (a11 * r0 - a01 * r1) / det, -0.55, 0.55)
+        d_bld = np.clip(0.55 * (-a01 * r0 + a00 * r1) / det, -0.55, 0.55)
         w_s = weights[v_idx, ys, xs]
         gm, gw = _splat_to_uv_grid(uv_s, d_mel, w_s, atlas_dim)
         gb, _ = _splat_to_uv_grid(uv_s, d_bld, w_s, atlas_dim)
@@ -1115,6 +1305,9 @@ def run_distill(
     pig_mel_hp = np.where(pig_valid, pig_mel - gaussian_filter(_inpaint_grid_masked(pig_mel, pig_valid, 2.0), sigma=4.0), 0.0)
     pig_bld_hp = np.where(pig_valid, pig_bld - gaussian_filter(_inpaint_grid_masked(pig_bld, pig_valid, 2.0), sigma=4.0), 0.0)
 
+    # Use high-resolution 1024x1024 atlas extraction & conservative threshold so crisp
+    # forehead creases, crow's feet, lower-lid folds, freckles & capillaries fill the
+    # 12k relief / 17k pigment vector budget cleanly within the exact 506,000 B archive.
     relief_marks = extract_relief_marks(
         relief_res_mm,
         valid_mask=relief_valid,
@@ -1122,7 +1315,8 @@ def run_distill(
         chart_mm=DEFAULT_CHART_MM,
         max_marks=MAX_RELIEF_MARKS,
         view_support_weight=np.maximum(clay_w_tot, 0.1 * relief_valid.astype(np.float64)),
-        min_gain_per_byte=1e-5,
+        min_gain_per_byte=1e-7,
+        nms_radius_px=2,
     )
     pigment_marks = extract_pigment_marks(
         pig_mel_hp,
@@ -1132,30 +1326,31 @@ def run_distill(
         chart_mm=DEFAULT_CHART_MM,
         max_marks=MAX_PIGMENT_MARKS,
         view_support_weight=pig_w_tot,
-        min_gain_per_byte=1e-5,
+        min_gain_per_byte=1e-7,
+        nms_radius_px=2,
     )
     print(
         f"  Extracted marks: relief={relief_marks.count}/{MAX_RELIEF_MARKS}, "
         f"pigment={pigment_marks.count}/{MAX_PIGMENT_MARKS}"
     )
 
-    # (e) Pack verified LPSKPP01 container + region-shuffled falsification control.
-    print("[s0-distill] (e) Packing verified LPSKPP01 archive & region-shuffled control ...")
+    # (e) Pack verified LPSKPP01 container (in bounded relative DELTA mode!) + region-shuffled control.
+    print(f"[{hero_id}-distill] (e) Packing verified LPSKPP01 archive (delta mode) & region-shuffled control ...")
     real_blob, real_dec = _build_lpskpp_from_fit(
-        bundle, clay_res, delight_res.field, delight_res.lo, delight_res.hi,
+        bundle, clay_res, delta_field_f32, delta_lo, delta_hi,
         relief_marks, pigment_marks, seed=0,
     )
-    real_path = out_dir / "s0_photoskin.bin"
+    real_path = out_dir / f"{hero_id}_photoskin.bin"
     real_path.write_bytes(real_blob)
 
     shuf_relief = region_shuffle_marks(relief_marks, seed=shuffle_seed, patch_size_mm=20.0, chart_mm=DEFAULT_CHART_MM)
     shuf_pigment = region_shuffle_marks(pigment_marks, seed=shuffle_seed + 1, patch_size_mm=20.0, chart_mm=DEFAULT_CHART_MM)
-    shuf_field = region_shuffle_field(delight_res.field, seed=shuffle_seed + 2, patch_cells=8)
+    shuf_field = region_shuffle_field(delta_field_f32, seed=shuffle_seed + 2, patch_cells=8)
     shuf_blob, shuf_dec = _build_lpskpp_from_fit(
-        bundle, clay_res, shuf_field, delight_res.lo, delight_res.hi,
+        bundle, clay_res, shuf_field, delta_lo, delta_hi,
         shuf_relief, shuf_pigment, seed=shuffle_seed,
     )
-    shuf_path = out_dir / "s0_photoskin_shuffled.bin"
+    shuf_path = out_dir / f"{hero_id}_photoskin_shuffled.bin"
     shuf_path.write_bytes(shuf_blob)
 
     # Sanity-check shuffle preserved exact counts & gain/size code distributions!
@@ -1170,16 +1365,17 @@ def run_distill(
 
     wall_s = time.time() - t0
     stats: Dict[str, Any] = {
-        "hero_id": "s0",
+        "hero_id": hero_id,
+        "subject_index": int(subject_index),
         "elapsed_s": round(wall_s, 2),
         "asset_root": str(asset_root),
         "outputs": {
-            "s0_photoskin_bin": str(real_path),
-            "s0_photoskin_bytes": len(real_blob),
-            "s0_photoskin_sha256": hashlib.sha256(real_blob).hexdigest(),
-            "s0_photoskin_shuffled_bin": str(shuf_path),
-            "s0_photoskin_shuffled_bytes": len(shuf_blob),
-            "s0_photoskin_shuffled_sha256": hashlib.sha256(shuf_blob).hexdigest(),
+            f"{hero_id}_photoskin_bin": str(real_path),
+            f"{hero_id}_photoskin_bytes": len(real_blob),
+            f"{hero_id}_photoskin_sha256": hashlib.sha256(real_blob).hexdigest(),
+            f"{hero_id}_photoskin_shuffled_bin": str(shuf_path),
+            f"{hero_id}_photoskin_shuffled_bytes": len(shuf_blob),
+            f"{hero_id}_photoskin_shuffled_sha256": hashlib.sha256(shuf_blob).hexdigest(),
             "within_506000_cap": len(real_blob) <= MAX_CONTAINER_BYTES and len(shuf_blob) <= MAX_CONTAINER_BYTES,
         },
         "mesh": {
@@ -1191,12 +1387,14 @@ def run_distill(
         "alignment": alignment_reports,
         "photo_34_camera_choice": {
             "selected": photo_34_cam_full.name,
-            "iou_45_m2": iou_tp_45,
-            "iou_35_0": iou_tp_35,
+            "yaw_deg": float(photo_34_cam_full.yaw_deg),
+            "elevation_deg": float(photo_34_cam_full.elevation_deg),
+            "iou_best": float(iou_tp_best),
         },
         "shape_from_clay": {
             "light_anchor_mm": list(DEFAULT_LIGHT_ANCHOR_MM),
-            "clay_model": "hh2_matte_key_only_two_zone_softbox",
+            "clay_rig_id": 1,
+            "clay_model": "hh2_matte_key_only_two_zone_softbox_raking",
             "initial_tone_match": {
                 "front_clay": {"gain": e_fc, "ambient_lift": b_fc},
                 "34_clay": {"gain": e_tc, "ambient_lift": b_tc},
@@ -1211,8 +1409,13 @@ def run_distill(
             "region_displacement_mm": reg_disp,
         },
         "delight": {
-            "field_shape": list(delight_res.field.shape),
+            "field_mode": "delta",
+            "field_shape": list(delta_field_f32.shape),
             "field_box": list(DEFAULT_FIELD_BOX),
+            "field_lo": [float(v) for v in delta_lo],
+            "field_hi": [float(v) for v in delta_hi],
+            "exposed_medians_bl": [float(v) for v in ref_medians],
+            "clean_skin_pixels": {"front": int(np.sum(clean_fp)), "34": int(np.sum(clean_tp))},
             "initial_loss": float(delight_res.initial_loss),
             "final_loss": float(delight_res.final_loss),
             "iterations": int(delight_res.iterations),
@@ -1229,9 +1432,9 @@ def run_distill(
             "shuffle_preserves_counts_widths_gains": True,
         },
     }
-    stats_path = out_dir / "s0_distill_stats.json"
+    stats_path = out_dir / f"{hero_id}_distill_stats.json"
     stats_path.write_text(json.dumps(stats, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    print(f"\n[s0-distill] DONE in {wall_s:.1f}s -> {real_path} ({len(real_blob)} B), {shuf_path} ({len(shuf_blob)} B)")
+    print(f"\n[{hero_id}-distill] DONE in {wall_s:.1f}s -> {real_path} ({len(real_blob)} B), {shuf_path} ({len(shuf_blob)} B)")
     print(json.dumps(stats, indent=2))
     return stats
 
@@ -1239,18 +1442,21 @@ def run_distill(
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--asset-root", type=Path, default=Path("/Users/nicholasbardy/git/loft"))
+    parser.add_argument("--subject-index", type=int, default=0)
+    parser.add_argument("--hero-id", type=str, default=None)
     parser.add_argument("--targets-dir", type=Path, default=None)
     parser.add_argument("--loft-renders-dir", type=Path, default=None)
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--fit-size", type=int, default=256)
     parser.add_argument("--delight-size", type=int, default=512)
-    parser.add_argument("--atlas-dim", type=int, default=512)
-    parser.add_argument("--max-iters", type=int, default=6)
+    parser.add_argument("--atlas-dim", type=int, default=1024)
+    parser.add_argument("--max-iters", type=int, default=8)
     parser.add_argument("--shuffle-seed", type=int, default=20261230)
     args = parser.parse_args(argv)
 
     asset_root = args.asset_root
-    targets_dir = args.targets_dir or (asset_root / "out" / "photoskin_s0" / "targets")
+    hero_id = args.hero_id or f"s{args.subject_index}"
+    targets_dir = args.targets_dir or (asset_root / f"out/photoskin_{hero_id}/targets")
     loft_renders_dir = args.loft_renders_dir or (asset_root / "out" / "expedition_8h_heads" / "spurts" / "stage0_overhaul_v1")
     out_dir = args.out_dir or (asset_root / "out" / "photoskin")
 
@@ -1259,6 +1465,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         targets_dir=targets_dir,
         loft_renders_dir=loft_renders_dir,
         out_dir=out_dir,
+        subject_index=args.subject_index,
+        hero_id=hero_id,
         fit_size=args.fit_size,
         delight_size=args.delight_size,
         atlas_dim=args.atlas_dim,

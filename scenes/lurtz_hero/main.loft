@@ -12,6 +12,10 @@ use wgsl "pass_finish.wgsl" as post
 param clay: f = 0 in 0..1
 # Full portrait, snarl, eye, malar skin, palm print, locks, shoulder
 param closeup: f = 0 in 0..6
+# Distilled expression slot: 0=Neutral, 1=Serious Stare/Snarl, 2=Howl/War Cry, 3=Angry Yell
+param expr_mode: f = 0 in 0..3
+# Blend from legacy procedural snarl (0) to distilled multi-expression table (1)
+param expr_weight: f = 0 in 0..1
 # Amon Hen sun, Isengard fire, forest shade
 param light_mode: f = 0 in 0..2
 param pitch: f = 0 in -18..18
@@ -39,6 +43,8 @@ schedule Main {
   table(HeadTopo, row: Pair, from: "../../out/lurtz_hero/tables/HeadTopo.bin")
   table(HeadRing, row: Word, from: "../../out/lurtz_hero/tables/HeadRing.bin")
   table(LidCurves, row: Quad, from: "../../out/lurtz_hero/tables/LidCurves.bin")
+  table(ExprDeltas, row: Word, from: "../../out/lurtz_hero/tables/ExprDeltas.bin")
+  table(LurtzSkin104, row: Quad, from: "../../out/lurtz_hero/tables/LurtzSkin104.bin")
   table(Sculpt, row: Quad, capacity: 18203 * 3)
   # Pose, normal, rest, masks and four packed surface gradients per vertex.
   table(HeadPosed, row: Quad, capacity: 18203 * 7)
@@ -51,21 +57,21 @@ schedule Main {
   pass pigment on load writes [SkmLut as SkmLutOut] {
     dispatch(spectral::skm_bake_lut_cs, 256)
   }
-  pass pose on dirty(snarl) reads [HeadGeom] writes [Sculpt as SculptOut] {
+  pass pose on dirty(snarl, expr_mode, expr_weight) reads [HeadGeom, ExprDeltas] writes [Sculpt as SculptOut] {
     dispatch(rig::ur_rig_cs, 285)
   }
-  pass normals on dirty(snarl) reads [Sculpt, HeadTopo, HeadRing] writes [HeadPosed as PosedOut] {
+  pass normals on dirty(snarl, expr_mode, expr_weight) reads [Sculpt, HeadTopo, HeadRing] writes [HeadPosed as PosedOut] {
     dispatch(bake::ur_normals_cs, 285)
   }
   # 18044 quads x 24 corners + 27648 mantle and 64-seg plates + 304128 opaque groom.
   # The clay and beauty silhouettes each cast their own shadows.
-  pass key on dirty(snarl, clay, light_mode, pitch) reads [HeadPosed, HeadTopo, DreadMesh] writes [KeyZ] {
+  pass key on dirty(snarl, expr_mode, expr_weight, clay, light_mode, pitch) reads [HeadPosed, HeadTopo, DreadMesh] writes [KeyZ] {
     draw(head::ur_key_vs, head::ur_depth_fs, vertices: if clay < 0.5 { 764832 } else { 460704 }, cull: none)
   }
-  pass rim on dirty(snarl, clay, light_mode, pitch) reads [HeadPosed, HeadTopo, DreadMesh] writes [RimZ] {
+  pass rim on dirty(snarl, expr_mode, expr_weight, clay, light_mode, pitch) reads [HeadPosed, HeadTopo, DreadMesh] writes [RimZ] {
     draw(head::ur_rim_vs, head::ur_depth_fs, vertices: if clay < 0.5 { 764832 } else { 460704 }, cull: none)
   }
-  pass portrait reads [FrameUniform, HeadPosed, HeadTopo, SkmLut, LidCurves, DreadMesh, DfgLut, KeyZ, RimZ]
+  pass portrait reads [FrameUniform, HeadPosed, HeadTopo, SkmLut, LidCurves, DreadMesh, LurtzSkin104 as LurtzSkinField, DfgLut, KeyZ, RimZ]
     writes [Direct, Substrate, Guide, Z] {
     draw(head::ur_head_vs, head::ur_head_fs, vertices: if clay < 0.5 { 764832 } else { 460704 }, cull: none)
   }

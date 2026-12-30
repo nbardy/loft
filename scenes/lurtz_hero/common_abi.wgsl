@@ -3,14 +3,17 @@
 //@import "../../stdlib/character/uruk_anatomy.wgsl"
 const UR_SHAPE = UrukShape(6.1,5.8,8.2,23.5,.19);
 
-// Sorted scene parameters begin after the three reserved rows.
+// Sorted scene parameters begin after the three reserved rows:
+// 3: clay, 4: closeup, 5: expr_mode, 6: expr_weight, 7: light_mode, 8: pitch, 9: snarl, 10: yaw.
 @group(0) @binding(2) var<storage,read> loft_params: array<vec4f>;
 fn ur_clay() -> bool { return loft_params[3].x>=.5; }
 fn ur_crop() -> u32 { return u32(round(loft_params[4].x)); }
-fn ur_light() -> u32 { return u32(round(loft_params[5].x)); }
-fn ur_pitch() -> f32 { return loft_params[6].x; }
-fn ur_snarl() -> f32 { return saturate(loft_params[7].x); }
-fn ur_yaw() -> f32 { return loft_params[8].x; }
+fn ur_expr_mode() -> f32 { return clamp(loft_params[5].x, 0., 3.); }
+fn ur_expr_weight() -> f32 { return saturate(loft_params[6].x); }
+fn ur_light() -> u32 { return u32(round(loft_params[7].x)); }
+fn ur_pitch() -> f32 { return loft_params[8].x; }
+fn ur_snarl() -> f32 { return saturate(loft_params[9].x); }
+fn ur_yaw() -> f32 { return loft_params[10].x; }
 
 fn ur_camera(size: vec2f) -> PLENS_Camera {
     // 85 mm square crop. At profile, pivot on the whole skull including

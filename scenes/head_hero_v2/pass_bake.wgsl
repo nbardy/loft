@@ -225,34 +225,39 @@ fn hh2_capillaries(rest_mm: vec3f, seed: u32) -> f32 {
             let edge = min(min(pb.x, 1.0 - pb.x), min(pb.y, 1.0 - pb.y));
             box_w = smoothstep(0.0, 0.06, edge) * field_w * (1.0 - 0.85 * lip) * (1.0 - ear);
         }
+        let ps_skin_guard = (1.0 - 0.85 * lip) * (1.0 - ear);
+        let ps_pig_guard = ps_skin_guard * (1.0 - 0.75 * lid);
         if (!field_is_delta && field_w > 0.0) {
             if (in_box) {
-                log_pigment = mix(log_pigment, clamp(ps_pig.xy, vec2f(-6.5), vec2f(-0.35)), box_w);
+                log_pigment = mix(log_pigment, clamp(ps_pig.xy, vec2f(-6.5), vec2f(-0.35)), box_w * (1.0 - 0.75 * lid));
                 bili = mix(bili, clamp(ps_pig.z, 0.0, 1.2), box_w);
                 oxy_local = mix(oxy_local, clamp(ps_pig.w, 0.20, 0.98), box_w);
                 oil = mix(oil, clamp(ps_rel.w, 0.0, 1.0), box_w);
                 let ps_rough = clamp(ps_mom.w, 0.10, 0.90);
                 residual += box_w * max(0.0, ps_rough * ps_rough - 0.09) * 16000.0;
             } else if (pig_w > 0.0) {
-                log_pigment = clamp(log_pigment + pig_w * ps_pig.xy, vec2f(-6.5), vec2f(-0.35));
+                log_pigment = clamp(log_pigment + pig_w * ps_pig_guard * clamp(ps_pig.xy, vec2f(-0.75), vec2f(0.75)),
+                                    vec2f(-6.5), vec2f(-0.35));
             }
         } else {
-            let ps_pig_gain = select(pig_w, 1.0, in_box && field_w > 0.0);
+            let ps_pig_gain = select(pig_w * ps_pig_guard, box_w * (1.0 - 0.75 * lid), in_box && field_w > 0.0);
             if (ps_pig_gain > 0.0) {
-                log_pigment = clamp(log_pigment + vec2f(mel_damp, 1.0) * ps_pig_gain * ps_pig.xy,
+                let d_pig = clamp(ps_pig.xy, vec2f(-0.75), vec2f(0.75));
+                log_pigment = clamp(log_pigment + vec2f(mel_damp, 1.0) * ps_pig_gain * d_pig,
                                     vec2f(-6.5), vec2f(-0.35));
             }
             if (box_w > 0.0) {
-                bili = clamp(bili + box_w * ps_pig.z, 0.0, 1.2);
-                oxy_local = clamp(oxy_local + box_w * ps_pig.w, 0.20, 0.98);
+                bili = clamp(bili + box_w * clamp(ps_pig.z, -0.15, 0.25), 0.0, 1.2);
+                oxy_local = clamp(oxy_local + box_w * clamp(ps_pig.w, -0.20, 0.20), 0.20, 0.98);
                 if (ps_rel.w > 0.001) {
-                    oil = mix(oil, clamp(ps_rel.w, 0.0, 1.0), box_w);
+                    oil = mix(oil, clamp(ps_rel.w, 0.0, 1.0), 0.65 * box_w);
                 }
             }
         }
         if (rel_w > 0.0) {
-            grad += rel_w * ps_rel.yz;
-            pore_out = saturate(pore_out + rel_w * saturate(-ps_rel.x * 8.0));
+            let rw = rel_w * ps_skin_guard;
+            grad += rw * ps_rel.yz;
+            pore_out = saturate(pore_out + rw * saturate(-ps_rel.x * 8.0));
         }
     }
 

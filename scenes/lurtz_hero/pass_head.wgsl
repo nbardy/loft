@@ -14,6 +14,8 @@
 @group(1) @binding(1) var<storage,read> HeadTopo: array<vec2u>;
 // Slot 2 is the shared KM spectral table.
 @group(1) @binding(3) var<storage,read> LidCurves: array<vec4f>;
+// Slot 4 is DreadMesh; Slot 5 is distilled 104x104 Lurtz PhotoSkin++ field.
+@group(1) @binding(5) var<storage,read> LurtzSkinField: array<vec4f>;
 @group(3) @binding(0) var DfgLut: texture_2d<f32>;
 @group(3) @binding(1) var KeyZ: texture_depth_2d;
 @group(3) @binding(2) var RimZ: texture_depth_2d;
@@ -438,6 +440,28 @@ fn ur_paint(p: vec3f, dp: mat2x3f, contact: f32, wear: f32, flex: f32,
                                   hide_crack,hide_crack_grad,431u);
 }
 
+fn ur_sample_lurtz_skin(rest_mm: vec3f) -> vec4f {
+    if arrayLength(&LurtzSkinField) < 10816u { return vec4f(0.0); }
+    let u = (rest_mm.x + 92.0) / 184.0;
+    let v = (rest_mm.y - 180.0) / 212.0;
+    if u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0 { return vec4f(0.0); }
+    let fx = clamp(u * 103.0, 0.0, 102.999);
+    let fy = clamp(v * 103.0, 0.0, 102.999);
+    let ix = u32(floor(fx));
+    let iy = u32(floor(fy));
+    let tx = fx - f32(ix);
+    let ty = fy - f32(iy);
+    let r0 = iy * 104u + ix;
+    let r1 = (iy + 1u) * 104u + ix;
+    let c00 = LurtzSkinField[r0];
+    let c10 = LurtzSkinField[r0 + 1u];
+    let c01 = LurtzSkinField[r1];
+    let c11 = LurtzSkinField[r1 + 1u];
+    let edge = min(min(u, 1.0 - u), min(v, 1.0 - v));
+    let w = smoothstep(0.0, 0.05, edge) * smoothstep(62.0, 90.0, rest_mm.z);
+    return w * mix(mix(c00, c10, tx), mix(c01, c11, tx), ty);
+}
+
 fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
            pixel: mat2x3f, depth: f32) -> UR_Plate {
     let p = v.rest;
@@ -481,10 +505,13 @@ fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
         frown = front*ur_frown(p,dp,snarl);
     }
     let scar = shpm_scar_mm(p,vec2f(57,305),vec2f(45,252));
+    let ps_skin = ur_sample_lurtz_skin(p);
     let hide = hide_4k_micro(p,dp,basis,oil_zone,tension,scar,frown,7023u);
     var detail = hide.detail;
-    let mel = .245*exp(detail.log_mel_blood.x);
-    let hb = .044*exp(detail.log_mel_blood.y+.30*zygoma+.45*lid);
+    // Fuse measured PhotoSkin++ hide mottling & oxblood scars cleanly into KM chromophores.
+    let ps_guard = (1. - lip_base) * (1. - .80 * lid) * front;
+    let mel = .245*exp(clamp(detail.log_mel_blood.x + .55*ps_guard*ps_skin.y, -1.6, 1.2));
+    let hb = .044*exp(clamp(detail.log_mel_blood.y+.30*zygoma+.45*lid + .55*ps_guard*ps_skin.z, -1.6, 1.4));
     let base = skm_sample_albedo(mel,hb,.16,1.);
     let jaw = (1.-smoothstep(214.,258.,p.y))*smoothstep(13.,44.,x);
     let tone = mix(vec3f(1),vec3f(.68,.55,.56),lid)*mix(vec3f(1),vec3f(.88,.90,.92),jaw);
@@ -580,7 +607,9 @@ fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
     let brow = uruk_bell((x-35.)/13.)*uruk_bell((p.y-328.+.067*p.x)/12.);
     let wear = .14*hide.ridge+.32*zygoma*hide.ridge+.13*hide.wet+.26*sweat_patch+.42*brow;
     let hide_crack = vec4f(hide.crack_trench,hide.plate_edge,hide.ridge,hide.plate_id);
-    let paint = ur_paint(p,dp,pressure,wear,flex,hide_crack,hide.crack_grad);
+    // Fuse measured Weta White Hand warpaint silhouette (ps_skin.x) cleanly with procedural cracked clay.
+    let ps_paint_pressure = pressure * mix(1.0, 0.35 + 1.15 * saturate(ps_skin.x * 1.35), smoothstep(0.05, 0.45, ps_skin.x));
+    let paint = ur_paint(p,dp,ps_paint_pressure,wear,flex,hide_crack,hide.crack_grad);
     if paint.coverage>0. {
         // Thick bone-dry gypsum impasto fills micro-pores while following deep fissures.
         let through = mix(.78,.12,smoothstep(.020,.11,paint.thickness_mm));
