@@ -1,6 +1,7 @@
 """Score lossless pairs from generate_wave1_manifest.py --cycle1 --check-rgba."""
 
 import json
+import math
 import re
 import struct
 import sys
@@ -8,7 +9,7 @@ import sys
 import numpy as np
 from PIL import Image
 
-from bake_bare_clay_5archetypes import OUTPUT, digest, require
+from bake_bare_clay_5archetypes import OUTPUT, ROOT, digest, require
 from fit_groom import RECIPES
 
 
@@ -77,11 +78,28 @@ def warm_passes(labels):
     # The CLI lists authored frame passes, including cached bakes. The
     # timestamp stream instead includes standalone compute and omits
     # every load/dirty pass after 30 frames at constant parameters.
-    cached = {"bake_cavity", "dg_bake_np_lut", "dg_bake_album_lut", "dg_invalidate_bake",
-              "dg_light_volume", "chart", "padding", "bake_tier2", "mip_tier2", "sekme"}
+    # Start from the 36-pass cached schedule (key_depth, rim_depth, and the
+    # 12-pass UV transport chain are cached on dirty), and union any live
+    # `on load` / `on dirty` declarations from the schedules so this stays in sync.
+    cached = {
+        "bake_skm_lut", "bake_cavity", "key_depth", "rim_depth",
+        "dg_bake_np_lut", "dg_bake_album_lut", "dg_invalidate_bake",
+        "dg_light_volume", "chart", "padding", "bake_tier2", "mip_tier2",
+        "proxy", "bounds", "sekme", "irradiance", "topla", "isinim",
+        "yay05_x", "yay05_y", "yay1_x", "yay1_y", "yay2_x", "yay2_y",
+        "yay4_x", "yay4_y", "transport",
+    }
+    for rel in ("scenes/head_hero_v2/main.loft", "stdlib/groom/dual_groom_v2.loft"):
+        schedule = ROOT / rel
+        if schedule.is_file():
+            cached.update(re.findall(
+                r"^\s*pass\s+(\w+)\s+on\s+(?:load|dirty)\b", schedule.read_text(), re.M
+            ))
     active = [name for name in labels if name not in cached]
-    active.insert(active.index("key_depth"), "rig_eval")
-    active.insert(active.index("dg_prepare_bake"), "configure_groom")
+    if "rig_eval" not in active:
+        active.insert(0, "rig_eval")
+    if "configure_groom" not in active and "dg_prepare_bake" in active:
+        active.insert(active.index("dg_prepare_bake"), "configure_groom")
     return active
 
 
@@ -101,7 +119,10 @@ def profile(path, subject, angle, require_4080s=False):
             and np.allclose(samples.sum(axis=1), times) and len(data["frame_stamps"]) == len(times)
             and all(stamp["commands"] == len(passes) for stamp in data["frame_stamps"]),
             f"{path} invalid frame/pass census")
-    p50, p95 = np.percentile(times, [50, 95])
+    sorted_times = np.sort(times)
+    p50 = float(np.percentile(sorted_times, 50))
+    # Nearest-rank p95 (57th sorted sample of 60).
+    p95 = float(sorted_times[math.ceil(0.95 * len(sorted_times)) - 1])
     coils = subject == 1
     label = "dg_pose_coils" if coils else "dg_tile_raster"
     groom = np.median(samples[:, passes.index(label)])
@@ -111,10 +132,9 @@ def profile(path, subject, angle, require_4080s=False):
           f"dg_lock_surface={locks:.3f} dg_lock_fringe={fringe:.3f} ms", file=sys.stderr)
     require(locks > 0 and fringe > 0, f"{path} empty core or fringe draw")
     require(groom > (0. if coils else .15), f"{path} empty {label}")
-    if p95 > 9.5:
-        print(f"{path.stem} p95 exceeds 9.5 ms, inspect tile overlap and exterior coverage", file=sys.stderr)
-    budget = 9 if subject in (3, 4) and angle == "profile" else 10
-    require(p50 <= 9 and p95 < budget, f"{path} full-frame budget, p95 must be below {budget} ms")
+    budget = 9.0 if subject in (3, 4) and angle == "profile" else 9.5
+    require(p50 <= 9.0 and p95 < budget,
+            f"{path} full-frame budget, nearest-rank p95={p95:.3f} must be below {budget:.1f} ms")
 
 
 def eye_probes(name, portrait, normals, curves):
@@ -227,11 +247,33 @@ def groom_probes(s, read):
         require(np.count_nonzero(lashes > .01) >= 12, f"s{s} missing lashes at x={x}")
 
 
+def check_eyelid_diversity(optical, min_diff_mm=0.3):
+    start, stride, count, width = struct.unpack_from("<4I", optical, 48)
+    require((stride, count, width) == (16, 4, 4), "missing lid curves")
+    curves = np.frombuffer(optical, "<f4", offset=16*start).reshape(5, 2, 2, 4, 4)
+    w = np.array([1.0, 3.0, 3.0, 1.0]) / 8.0
+    apertures = np.einsum("k,sek->se", w, curves[:, 0, :, 2] - curves[:, 0, :, 3])
+    for s in range(5):
+        print(f"s{s} neutral apertures: right={apertures[s, 0]:.3f} mm left={apertures[s, 1]:.3f} mm",
+              file=sys.stderr)
+    for a in range(5):
+        for b in range(a + 1, 5):
+            for eye, label in ((0, "right"), (1, "left")):
+                diff = abs(float(apertures[a, eye] - apertures[b, eye]))
+                require(diff >= min_diff_mm,
+                        f"eyelid diversity failed: s{a}/s{b} {label} aperture diff {diff:.3f} mm < {min_diff_mm:.3f} mm")
+    return apertures
+
+
 def score(directory, optical, require_4080s=False):
     start, stride, count, width = struct.unpack_from("<4I", optical, 48)
     require((stride, count, width) == (16, 4, 4), "missing lid curves")
     curves = np.frombuffer(optical, "<f4", offset=16*start).reshape(5, 2, 8, 4)
     failures = []
+    try:
+        check_eyelid_diversity(optical)
+    except (OSError, ValueError, KeyError, IndexError) as exc:
+        failures.append(f"eyelid_diversity {exc}")
     for s in range(5):
         def read(label, roi=None):
             return linear(directory / f"s{s}_{label}.png", roi)

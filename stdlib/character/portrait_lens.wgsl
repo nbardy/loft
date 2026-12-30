@@ -41,6 +41,8 @@ fn plens_turntable_deg(angle_id: u32) -> vec2f {
         case 1u: { return vec2f(22.0, -2.0); }   // three-quarter
         case 2u: { return vec2f(82.0, 0.0); }    // profile
         case 3u: { return vec2f(-28.0, -14.0); } // low rim
+        case 4u: { return vec2f(0.0, 25.0); }    // high (+25 deg)
+        case 5u: { return vec2f(0.0, -25.0); }   // low-nostril (-25 deg)
         default: { return vec2f(0.0); }          // front
     }
 }

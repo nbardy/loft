@@ -129,35 +129,60 @@ def scene_contract():
 
     head = compact(SCENE / "pass_head.wgsl")
     eye = compact(Path("stdlib/character/wet_eye_optics.wgsl"))
+    lens = compact(Path("stdlib/character/portrait_lens.wgsl"))
     rig = compact(SCENE / "pass_rig.wgsl")
-    for name, az, el in (("k", (-38, -34), (18, 25)), ("f", (48, 54), (14, 17))):
-        rows = head.partition(f"let{name}=array<vec4f,5>(")[2].partition(")[s]")[0]
-        lamps = re.findall(r"vec4f\(([-.\d]+),([-.\d]+),", rows)
-        require(len(lamps) == 5 and all(az[0] <= float(x) <= az[1] and el[0] <= float(y) <= el[1]
-                                       for x, y in lamps), f"studio {name} outside eye clearance")
+    # Calibrated Nobody HEYKEL portrait studio shared by skin, eyes, groom, and clay.
+    require("plens_make_studio_rig(HH2_AIM,hh2_rig(),0.)" in head
+            and "letk=array<vec4f,5>(" not in head and "letf=array<vec4f,5>(" not in head,
+            "head must use the shared calibrated plens_make_studio_rig without low-angle overrides")
+    for marker in ("plens_make_softbox(c,-44,43,1300,1250,2100,1.0,",
+                   "plens_make_softbox(c,87,15,1700,3600,2400,0.13,",
+                   "plens_make_softbox(c,129,27,1400,300,1400,0.14,"):
+        require(marker in lens, f"missing calibrated HEYKEL studio lamp {marker}")
+    require("hh2_eye_fill(" not in head and "vec2f(42,14)" not in head
+            and "sm_ines_rational_clip(front+strip," not in head,
+            "removed legacy fake eye fill card or primary GGX clipping returned")
     for code, markers in (
-        (eye, ("letd=max(uv.x,uv.y)", "core_hot=1.0+1.50*(1.0-smoothstep(.45,.72,d))",
-               ".9*core*core_hot+.1*halo", "vec3f(.32,.28,.25)", "max(f,vec3f(.30,.27,.24))",
+        (eye, ("letseam_w0=0.04", "weye_bell((panel.x-0.42)/seam_w)",
+               "letiris_contact=0.65+0.35*contact", "letopen_gap=smoothstep(0.12,2.8,a+b)",
+               "vec3f(.32,.28,.25)*open_gap", "max(f,vec3f(.30,.27,.24)*open_gap)",
                "vec3f(.24,.19,.15)*(.35*ik+.65*ib+sky)", "upper=mix(.42,1.,smoothstep(0.,3.2,",
                "lower=mix(.76,1.,smoothstep(0.,1.4,", "corner=mix(.68,1.,smoothstep(0.,2.5,",
                "vec3f(mix(.54,1.,upper),upper,.96*upper)*lower*corner",
                "letfilm=0.20*mix(1.0,0.73,smoothstep(38.0,82.0,age))*select(1.0,0.55,side>0.0)",
                "0.012,0.025+0.06*(hi-lo)",
+               "letw_fil=sqrt(0.065*0.065+fp*fp/6.0)", "letline=(0.065/w_fil)*weye_bell(d/w_fil)",
                "0.58*dome+0.26*plica", "0.62*smoothstep(0.,.08,uv.y)*(1.0-skin)")),
-        (head, ("plens_direction(vec2f(42,14)),LTC_PI*max(fill.facing,vec3f(.34)),1.,vec2f(.15,.11)",
-                "letf=hh2_eye_fill(fill,axes)", "bitcast<vec4u>(SceneOpticalBuf[3])",
+        (head, ("fnhh2_eye_lamp(b:PLENS_Softbox,p:vec3f,axes:vec3f,vis:f32)->WEYE_Light",
+                "letk=hh2_eye_lamp(rig.key,p,axes,vis)",
+                "letf=hh2_eye_lamp(rig.fill,p,axes,hh2_eye_fill_vis(rig.fill,p,axes))",
+                "huy_pupil_radius_mm(180000.*flux_q,hh2_age())",
+                "fnhh2_nostril_atten(uv:vec2f,skin_ext:f32)->f32",
+                ".035+.965*exp(-t*sqrt(t))",
+                "letnose_atten=hh2_nostril_atten(v.uv,v.rest_skin.w)",
+                "letfill_vis=v.p_ao.w*v.p_ao.w*nose_atten",
+                "body*=nose_atten*lip_seal.rgb",
+                "*cav_ao*nose_atten*lip_seal.w",
+                "bitcast<vec4u>(SceneOpticalBuf[3])",
                 "info.x+info.y*hh2_subject()+select(0u,4u,left)",
                 "mix(SceneOpticalBuf[base+i],SceneOpticalBuf[base+8u+i],hh2_expr())",
                 "SM_Wetness(0.,0.,0.,1.)",
-                "sm_ines_rational_clip(front+strip,", "krg_eval_aniso_field(h,fp_major,",
-                "sm_skin_alpha_spatial(", "letradius=max(1.5,")),
+                "varsharp=hh2_reflection(skin.narrow,skin.f0,view,key,fill,rim,spec_vis,max(0.,1.+glint_delta))",
+                "sm_ines_rational_clip(sharp,wet_cov*SM_INES_LIP_CLIP_K)",
+                "krg_eval_aniso_field(h,fp_major,",
+                "sm_skin_alpha_spatial(", "letradius=max(.55,")),
     ):
         for marker in markers:
             require(marker in code, f"missing portrait invariant {marker}")
     require(0 < rig.find("shpm_globe_guard_mm(") < rig.find("p=hh2_contact(") < rig.find("PosedOut[dst]="),
             "lid contact must follow sculpt and precede the final store")
-    require("orbital>22.&&lid==0.&&all(mask.xyz==vec3f(0))" in rig,
-            "orbital displacement guard")
+    require("orbital>22.&&lid==0.&&all(mask.xyz==vec3f(0))" not in rig
+            and "shpm_orbital_relief(" in rig and "shpm_nasal_relief(" in rig
+            and "letfree_lid=1.-smoothstep(0.,.35,lid)" in rig
+            and "iflid>0.{disp_mm=clamp(disp_mm,-.18,.18);}" in rig
+            and "iflid>0.{p=hh2_contact(p,lid);}" in rig
+            and "q.z-front>=.14" in rig,
+            "orbital/nasal relief must be unlocked while preserving >0.14 mm lid contact")
     # A fractional lid weight must pin the mesh without erasing the
     # shading normals of the tarsal shelf on that same ring.
     require("letskin=smoothstep(.2,.95,mask.w)" in rig

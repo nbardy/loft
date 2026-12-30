@@ -11,13 +11,13 @@ import numpy as np
 
 
 # Family tags and counts from dual_groom_v2.wgsl, in dispatch order.
-BABY, BEARD, LIP, STUBBLE, BROW, FADE, VELLUS = 1, 2, 3, 4, 5, 7, 8
+BABY, BEARD, LIP, STUBBLE, BROW, SCALP, FADE, VELLUS = 1, 2, 3, 4, 5, 6, 7, 8
 RECIPES = (
-    ((BABY, 1750), (BEARD, 4800), (LIP, 1500), (STUBBLE, 2500), (BROW, 1700)),
-    ((FADE, 2650), (BABY, 950), (BEARD, 2250), (LIP, 1050), (STUBBLE, 1150), (BROW, 950)),
-    ((BABY, 2600), (BROW, 2200)),
-    ((FADE, 1450), (BROW, 1900), (BEARD, 4000), (STUBBLE, 1800), (BABY, 570)),
-    ((BABY, 3400), (BROW, 1850)),
+    ((BABY, 1300), (BEARD, 2000), (LIP, 900), (STUBBLE, 4700), (BROW, 1500), (SCALP, 1800)),
+    ((FADE, 1800), (SCALP, 2000), (BABY, 600), (BEARD, 1450), (LIP, 650), (STUBBLE, 1150), (BROW, 1350)),
+    ((BABY, 1400), (BROW, 1700), (SCALP, 3600)),
+    ((FADE, 600), (BROW, 1300), (BEARD, 4100), (LIP, 700), (STUBBLE, 2200), (BABY, 480), (SCALP, 1700)),
+    ((BABY, 1600), (BROW, 1350), (SCALP, 4400)),
 )
 
 
@@ -77,12 +77,28 @@ def weights(s, data):
     brow = .211-.024*u-.040*u*u+.006*np.sin(33*q+.5)
     width = .043-.025*smooth(.18, 1, u)
     arch = (1-smooth(.007, width, abs(y-brow)))*(1-smooth(.19, .285, abs(x-.38)))
-    f_lo = -.7*w if s == 1 else -.5*w
-    f_hi = (14, 34) if s == 1 else (8, 24)
+    f_lo = -.8*w if s == 1 else -.5*w
+    f_hi = (32, 52) if s == 1 else (8, 24)
+    fade_temple = (1.+.85*temple) if s == 1 else 1.
+    if s == 1:
+        scalp_w = smooth(10., 28., hair)*(.55+.45*smooth(-.45, .35, z))
+    elif s == 4:
+        dz = pz-32.
+        sweep = smooth(-66., -9., -dz)
+        part_c = -12.*(1.-.62*sweep)+1.35*np.sin(.11*dz)+.62*np.cos(.31*dz)
+        part_break = .52+.48*np.sin(.37*dz+1.1)
+        part_gap = (1.-smooth(.6, 4.2, np.abs(px-part_c)))*smooth(-35., 25., dz)*part_break
+        thin = .52+.48*smooth(-.6, .5, np.sin(.14*px+.09*dz)+.55*np.cos(.21*px-.17*dz))
+        scalp_w = smooth(-2., 12., hair)*(.50+.50*smooth(-.35, .45, z))*(1.-.55*part_gap)*thin*(1.-.30*temple)
+    elif s == 2:
+        scalp_w = smooth(-2., 12., hair)*(.42+.58*smooth(-.35, .45, z)+.45*temple)
+    else:
+        scalp_w = smooth(-2., 14., hair)*(.45+.55*smooth(-.35, .45, z)+.35*temple)
     result = {
-        BABY: skin*edge*(.32+.68*smooth(-.5, .25, z)+(2.65 if s == 4 else 1.15)*temple),
-        FADE: skin*smooth(f_lo, .5*w, hair)*(1-smooth(f_hi[0], f_hi[1], hair)),
+        BABY: skin*edge*(.32+.68*smooth(-.5, .25, z)+(1.85 if s == 4 else 1.15)*temple),
+        FADE: skin*smooth(f_lo, .5*w, hair)*(1-smooth(f_hi[0], f_hi[1], hair))*fade_temple,
         BROW: skin*arch*face*(1-scar)*(.72+.27*(np.sin(63*q+14*y)+.51*np.cos(114*q-32*y))),
+        SCALP: skin*scalp_w,
         VELLUS: live & (bare | (ear > .5)),
     }
     if s in (2, 4):
@@ -101,17 +117,36 @@ def weights(s, data):
     ragged = band*(.35+.65*smooth(-.65, .68, gaps))
     jaw = np.minimum(np.minimum(depth, 110*(y+.992)), 79.2*(z-rear))+noise
     margin = np.minimum(lip-1.12, tusk-1) if s == 3 else lip-1.12
-    jaw += face*(np.minimum(jaw, 14*margin)-jaw)-18*(smooth(.02, .18, mouth)+scar)
+    lip_scale = 32. if s == 3 else 14.
+    jaw += face*(np.minimum(jaw, lip_scale*margin)-jaw)-18*(smooth(.02, .18, mouth)+scar)
     width = (18 if s in (1, 3) else 14)+6*ragged
     fade = smooth(3.5*ragged if s == 1 else 0, width, jaw)
     tufts = 1.
     if s == 3:
-        tufts = (.35+.65*smooth(-.3, .4, np.sin(q*21+y*8)+np.cos(y*17)))*(.34+.66*(1-smooth(-.86, -.28, y)))
-    chin_acc = 1.+1.15*(1-smooth(.16, .58, x))*smooth(-.54, -.82, y) if s == 0 else 1.
-    edge_cut = .42 if s == 3 else .56
+        chin_core = (1-smooth(.16, .48, x))*smooth(-.92, -.62, y)*face
+        raw_tufts = (.35+.65*smooth(-.3, .4, np.sin(q*21+y*8)+np.cos(y*17)))*(.34+.66*(1-smooth(-.86, -.28, y)))
+        tufts = np.maximum(raw_tufts, .85*chin_core)
+    if s == 0:
+        chin_acc = 1.+1.05*(1-smooth(.16, .58, x))*smooth(-.54, -.82, y)
+    elif s == 3:
+        upper_chin = (1-smooth(.18, .48, x))*smooth(-.90, -.76, y)*(1-smooth(-.68, -.56, y))*face
+        cheek_bridge = smooth(.18, .55, x)*smooth(-.75, -.42, y)*(1-smooth(-.40, -.25, y))*face
+        chin_acc = 1.+2.2*upper_chin+.85*cheek_bridge
+    else:
+        chin_acc = 1.
+    edge_cut = .36 if s == 3 else .56
     lip_y = y+.12*smooth(.22, .48, x)
     result[BEARD] = skin*fade*tufts*chin_acc*(1-edge_cut*ragged)
-    result[STUBBLE] = skin*smooth(-.28*width-4*ragged, 0, jaw)*(1-fade)*(1-.68*ragged)
+    stubble_env = smooth(-.28*width-4*ragged, 2., jaw)
+    if s == 0:
+        stubble_int = .72+.28*fade+(1.-fade)*(.28*(1.-.65*ragged))
+        stubble_chin = 1.+.65*(1-smooth(.18, .55, x))*smooth(-.58, -.82, y)
+        result[STUBBLE] = skin*stubble_env*stubble_int*stubble_chin*(1.-.42*ragged*(1.-fade))
+    elif s == 3:
+        upper_chin_s = (1-smooth(.18, .48, x))*smooth(-.88, -.74, y)*(1-smooth(-.67, -.56, y))*face
+        result[STUBBLE] = skin*stubble_env*(.55+.45*fade+2.0*upper_chin_s)*(1.-.45*ragged*(1.-fade))
+    else:
+        result[STUBBLE] = skin*stubble_env*(.60+.40*fade)*(1.-.50*ragged*(1.-fade))
     result[LIP] = (skin*face*(1-smooth(.34, .54, x))*smooth(-.55, -.46, lip_y)
                    *(1-smooth(-.43, -.36, lip_y))*smooth(1.12, 1.36, lip)*(.55+.45*smooth(0, .08, x)))
     return result

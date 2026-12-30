@@ -46,11 +46,12 @@ fn clay_hand_mm(p: vec2f) -> vec4f {
     var mark = vec4f(46.*(1.-r),-46.*q/(r*radii),0);
     let outer_r = clay_drag(p,vec2f(-46.,352.),vec2f(-72.,284.),vec2f(9.6,4.6),-4.5);
     // Two unmistakable wide oblique diagonal finger bars across -X cheek with a
-    // stark 14 mm bare-skin channel between them and clean clearance past the mouth.
-    let diag_1 = clay_drag(p,vec2f(-32.,328.),vec2f(-70.,240.),vec2f(9.6,6.8),1.5);
-    let diag_2 = clay_drag(p,vec2f(-6.,320.),vec2f(-46.,224.),vec2f(9.4,6.4),1.4);
+    // stark 14 mm bare-skin channel between them; inner finger drags across the
+    // side of the nasal bridge and ends organically beside the mouth.
+    let diag_1 = clay_drag(p,vec2f(-32.,328.),vec2f(-70.,240.),vec2f(9.8,6.8),1.5);
+    let diag_2 = clay_drag(p,vec2f(4.,324.),vec2f(-42.,226.),vec2f(9.6,6.2),2.8);
     // Delicate worn +X nasal wing stroke (stops cleanly above the lip roll).
-    let inner_l = clay_drag(p,vec2f(10.,322.),vec2f(18.,256.),vec2f(6.2,3.6),-1.6);
+    let inner_l = clay_drag(p,vec2f(14.,322.),vec2f(21.,260.),vec2f(5.8,3.2),-1.4);
     // Crisp +X outer brow/temple thumb patch above the bare crimson cheek.
     let thumb_l = clay_drag(p,vec2f(37.,356.),vec2f(55.,306.),vec2f(9.8,4.8),3.6);
     mark = clay_union(mark,outer_r);
@@ -77,7 +78,7 @@ fn clay_fissure(field: vec4f, dp: mat2x3f, width: f32) -> vec4f {
 fn war_paint_clay_coupled(p: vec3f, dp: mat2x3f, stencil: vec4f, pressure: f32,
                           rub: f32, flex: f32, hide_crack: vec4f,
                           hide_crack_grad: vec3f, seed: u32) -> ClayPaint {
-    if pressure<=0. || stencil.x < -9. { return ClayPaint(); }
+    if pressure<=0. || stencil.x < -10. { return ClayPaint(); }
     let fp_major = sm_fp_major(dp);
     let hide_trench = hide_crack.x;
     let hide_edge = hide_crack.y;
@@ -115,16 +116,16 @@ fn war_paint_clay_coupled(p: vec3f, dp: mat2x3f, stencil: vec4f, pressure: f32,
     let edge_slope = raw_edge_slope*inverseSqrt(max(1.,dot(raw_edge_slope,raw_edge_slope)/1.44));
     let thick = smoothstep(.5,9.5,edge.x);
 
-    // Ragged, anisotropic streaky mineral flaking coupled to underlying hide
-    // cracks & dragged palm strokes (zero round Dalmatian cow-spots on forehead!).
+    // Couple mineral flaking tightly to deep hide fissures, brow creases &
+    // dragged palm streaks rather than isolated scattered grey dots.
     let flake_q = p*vec3f(.24,.13,.20)+.55*vec3f(streak.x,load.x,-streak.x);
     let chip_field = bcc_noise(flake_q,seed+31u);
-    let palm_chips = smoothstep(.32,.72,chip_field.x+.36*hide_trench+.28*hide_edge+.26*streak.x)*thick;
-    let pinhole = smoothstep(.56,.86,grit.x+.35*grain.x)*k_grit;
+    let palm_chips = smoothstep(.42,.78,chip_field.x+.55*hide_trench+.40*hide_edge+.45*flex+.28*streak.x)*thick;
+    let pinhole = smoothstep(.66,.92,grit.x+.30*grain.x)*k_grit;
     let wear = .30*streak-.22*grain-.20*load+.24*grit;
-    let plate_flake = .24*hide_edge+.16*hide_ridge+.22*(hide_plate-.5);
+    let plate_flake = .28*hide_edge+.18*hide_ridge+.22*(hide_plate-.5);
     let w = saturate((wear.x+rub+plate_flake+.14*(1.-thick)-.46)/.44);
-    let intact = (1.-w*w*(3.-2.*w))*(1.-.68*palm_chips)*(1.-.32*pinhole);
+    let intact = (1.-w*w*(3.-2.*w))*(1.-.64*palm_chips)*(1.-.12*pinhole);
     let worn_slope = (-6.*w*(1.-w)/.44)*wear.yzw - .45*palm_chips*(chip_field.yzw*vec3f(.24,.13,.20));
 
     // Couple dried clay fracturing directly to hide_4k_micro's desiccation
@@ -163,20 +164,20 @@ fn war_paint_clay_coupled(p: vec3f, dp: mat2x3f, stencil: vec4f, pressure: f32,
     let dry = saturate(.56+.34*load.x+.26*streak.x+.28*grit.x+.24*grain.x+.16*thick+.12*hide_edge);
     let coverage = saturate(deposit*(.82+.14*thick+.08*dry));
 
-    // Thin crisp 0.09-0.14 mm dry mineral chalk crust with coarse gypsum micro-relief.
-    let paste = .088+.036*load.x+.028*streak.x+.022*grit.x+.012*grain.x;
-    let grain_slope = .036*load.yzw+.028*streak.yzw+.042*grit.yzw+.024*grain.yzw;
+    // Thin crisp 0.09-0.14 mm dry mineral chalk crust with directional palm-drag tooth.
+    let paste = .092+.036*load.x+.034*streak.x+.024*grit.x+.012*grain.x;
+    let grain_slope = .036*load.yzw+.042*streak.yzw+.050*grit.yzw+.024*grain.yzw;
     let chip_slope = retained*worn_slope-intact*(1.-.84*buckle)*fracture_grad;
     let sheet_grad = sheet_deposit*grain_slope+paste*pressure*(chip*edge_slope+pad*chip_slope);
     let gradient = mix(sheet_grad,.34*hide_crack_grad,pack_share);
-    let variance = deposit*deposit*(.0012*(1.-fine*fine)+.0009*(1.-k_grit*k_grit)+.00038*(1.-k*k));
+    let variance = deposit*deposit*(.0014*(1.-fine*fine)+.0011*(1.-k_grit*k_grit)+.00052*(1.-k*k));
 
     // Weathered bone-white mineral gypsum/chalk pigment calibrated to film
-    // 00:06/00:55/01:52 — bold stark white hand over dark charcoal-umber hide.
-    let ash = mix(vec3f(.185,.180,.166),vec3f(.375,.366,.342),dry);
+    // 00:06/00:55/01:52 — ultra-matte thick impasto over dark charcoal-slate hide.
+    let ash = mix(vec3f(.178,.174,.164),vec3f(.358,.350,.332),dry);
     let crust_var = .90+.10*thick+.08*grit.x-.18*fracture_x;
     let color = ash*crust_var*mix(1.,.74,pack_share);
-    return ClayPaint(coverage,color,.82+.14*dry,paste*deposit,gradient,variance);
+    return ClayPaint(coverage,color,clamp(.90+.08*dry,.90,.98),paste*deposit,gradient,variance);
 }
 
 // Backward-compatible wrapper when no substrate desiccation crack field is passed.

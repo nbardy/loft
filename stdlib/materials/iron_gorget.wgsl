@@ -61,24 +61,25 @@ fn gorget_finish(p: vec3f, normal: vec3f, chart: vec3f, fp: f32) -> GorgetFinish
     let rust = smoothstep(.15,.66,patina.x+.38*pit.x);
     let split = abs(chart.x)*106.;
     let seam = exp(-.37*split*split);
-    let stitch = length(vec2f((fract(chart.x*20.)-.5)*5.3,(row-6.45)*12.));
-    let hole = (1.-smoothstep(.31,.79+fp,stitch))*(1.-steel);
+    // Soft embossed waxed leather seam indentation (no bright dashed collar marks).
+    let d_collar = (row-6.45)*5.5;
+    let collar_groove = exp(-d_collar*d_collar)*(1.-steel);
     let rivet = vec2f((fract(chart.x*4.)-.5)*31.,(row-12.)*10.);
     let r = length(rivet);
     let boss = 1.-smoothstep(2.3,3.05+fp,r);
-    // Mask steel rub strictly to steel rows so the dark oiled leather neck collar
-    // stays rich dark leather instead of speckled black-and-white zebra noise.
+    // Heavy oil-quenched blackened Isengard iron (no pewter/tin-foil gleam).
     let peen = bcc_noise(p/9.2,379u);
     let peen_grad = peen.yzw*(.55+.45*peen.x);
-    let rub = steel*saturate(lip+.36*max(0.,score.x)+.18*pit.x+boss);
-    let leather = vec3f(.028,.018,.013)*(.80+.34*patina.x+.18*pit.x);
-    let plate = mix(vec3f(.020,.023,.027),vec3f(.062,.028,.015),rust);
-    let base = mix(mix(leather,plate,steel),vec3f(.24,.235,.215),.64*rub);
+    let rub = steel*saturate(.65*lip+.28*max(0.,score.x)+.14*pit.x+.75*boss);
+    let leather = vec3f(.026,.017,.012)*(.80+.36*patina.x+.22*pit.x);
+    let plate = mix(vec3f(.010,.012,.015),vec3f(.038,.018,.010),rust);
+    let base = mix(mix(leather,plate,steel),vec3f(.125,.124,.118),.56*rub);
     let trans = vec3f(cos(chart.x),0,-sin(chart.x));
     let dent = boss*(rivet.x*trans-vec3f(0,rivet.y,0))*.28;
-    let grit = .088*pit.yzw+.11*steel*peen_grad+.032*score.yzw*(1.-smoothstep(.25,.65,fp));
-    let n = normalize(normal+dent+grit);
-    let alpha = mix(.56,.32,steel)+.12*rust-.18*rub;
-    let metal = steel*saturate(.84-.56*rust+.22*rub);
-    return GorgetFinish(base*(1.-.68*hole)*(1.-.84*seam),n,alpha,metal);
+    let groove_n = (d_collar*.22)*collar_groove*vec3f(0,1,0);
+    let grit = .092*pit.yzw+.115*steel*peen_grad+.028*score.yzw*(1.-smoothstep(.25,.65,fp));
+    let n = normalize(normal+dent+grit+groove_n);
+    let alpha = mix(.60,.44,steel)+.14*rust-.14*rub;
+    let metal = steel*saturate(.82-.54*rust+.18*rub);
+    return GorgetFinish(base*(1.-.22*collar_groove)*(1.-.82*seam),n,alpha,metal);
 }

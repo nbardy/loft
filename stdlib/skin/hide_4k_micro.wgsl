@@ -220,10 +220,10 @@ fn hide_4k_micro(p: vec3f, dp: mat2x3f, frame: mat3x3f, oil_zone: f32, tension: 
     var d: SM_Breakup;
     // Scale 1: 3-9 mm localized dried desiccated hide splits (pitch 6.6 mm).
     let k_c1 = sm_band_keep(fp_major,1.6,8.4);
-    let w_t1 = mix(.10,.22,dry_patch*tear_break);
-    let depth1 = (.48*crack_active)*loose;
-    let w_c1 = 2.35*w_t1;
-    let curl1 = (.24*crack_active)*loose;
+    let w_t1 = mix(.11,.24,dry_patch*tear_break);
+    let depth1 = (.44*crack_active)*loose;
+    let w_c1 = 2.45*w_t1;
+    let curl1 = (.16*crack_active)*loose;
     var trench1 = 0.;
     var lip1 = 0.;
     var crack_grad = vec3f(0);
@@ -252,10 +252,10 @@ fn hide_4k_micro(p: vec3f, dp: mat2x3f, frame: mat3x3f, oil_zone: f32, tension: 
     // Scale 2: 0.8-2.2 mm fine parched micro-fissures inside truly dry cores.
     let k_c2 = sm_band_keep(stretched_fp,.34,1.82);
     let sub_gain = crack_active*(.34+.66*lip1+.30*plate_rnd)*(1.-.68*trench1);
-    let w_t2 = mix(.042,.088,dry_patch);
-    let depth2 = (.19*sub_gain)*loose;
-    let w_c2 = 2.25*w_t2;
-    let curl2 = (.095*sub_gain)*loose;
+    let w_t2 = mix(.045,.092,dry_patch);
+    let depth2 = (.17*sub_gain)*loose;
+    let w_c2 = 2.35*w_t2;
+    let curl2 = (.075*sub_gain)*loose;
     var trench2 = 0.;
     var lip2 = 0.;
     if k_c2>0. && sub_gain>.06 {
@@ -280,35 +280,46 @@ fn hide_4k_micro(p: vec3f, dp: mat2x3f, frame: mat3x3f, oil_zone: f32, tension: 
     let crack_trench = saturate(trench1+.54*trench2*(1.-.45*trench1));
     let plate_edge = saturate(lip1+.50*lip2)*(1.-.82*crack_trench);
 
-    // Directional Langer-line fibrous leather tension grain so intact flesh
-    // reads as thick gnarled Weta prosthetic hide, never smooth rubber or reptile tiles.
-    let langer_scale = mix(vec3f(.24,.92,.45),vec3f(.88,.26,.45),brow_flow);
+    // Continuous 2-octave domain-warped ridged leather crinkle across 100% of bare
+    // hide so areas outside desiccation splits NEVER drop to soft blurry mud.
+    let langer_scale = mix(vec3f(.26,.94,.45),vec3f(.90,.28,.45),brow_flow);
     let langer_metric = dot(metric,langer_scale*langer_scale);
-    let k_lang = sm_band_keep(fp_major,.36,2.3);
-    let lw = .17*loose*(1.-.42*crack_active);
-    d.variance_trace += .584715*langer_metric*(lw*1.38)*(lw*1.38)*(1.-k_lang*k_lang);
+    let k_lang = sm_band_keep(fp_major,.30,2.5);
+    let lw = .24*loose*(1.-.28*crack_active);
+    let var_lang = .584715*langer_metric*(lw*1.48)*(lw*1.48)*(1.+.48*.48*2.15*2.15);
+    d.variance_trace += var_lang*(1.-k_lang*k_lang);
+    var crinkle_valley = 0.;
     if k_lang>0. {
-        let lf = bcc_noise(p*langer_scale*1.38,seed+331u);
-        d.height_mm += lw*k_lang*lf.x;
-        d.gradient += lw*k_lang*1.38*lf.yzw*langer_scale;
+        let p_lang = p*langer_scale;
+        let lf1 = bcc_noise(p_lang*1.48+.42*grain.yzw,seed+331u);
+        let lf2 = bcc_noise(p_lang*3.15+.28*lf1.yzw,seed+347u);
+        // Smooth ridged leather valleys between puffy gnarled foam-latex pads.
+        let r1 = sqrt(lf1.x*lf1.x+.036);
+        let r2 = sqrt(lf2.x*lf2.x+.042);
+        let dr1 = -lf1.x/r1;
+        let dr2 = -lf2.x/r2;
+        let fold_w = lw*k_lang;
+        d.height_mm += fold_w*(.65*lf1.x-.55*(r1-.24)+.48*(.32-r2));
+        d.gradient += fold_w*((.65+.55*dr1)*1.48*lf1.yzw+.48*3.15*dr2*lf2.yzw)*langer_scale;
+        crinkle_valley = k_lang*saturate(.55-.95*r1+.55*(.30-r2));
     }
 
     // Raised knotted keloid scars (negative depth lifts center with recessed
-    // fibrotic margin) + domain-warped organic prosthetic pores (zero grid dimples).
+    // fibrotic margin) + dense deep Weta foam-latex pores across 100% of bare hide.
     let keloid_zone = smoothstep(-.14,.50,macro24+.36*broad+.45*abs(scar.x));
     let welts = hide_pits(p,fp_major,metric_sum,12.2,5.1,-.78*loose*keloid_zone,.44,seed+109u);
-    let knots = hide_pits(p,fp_major,metric_sum,5.6,2.75,-.64*loose*(.40+.60*cluster),.60,seed+117u);
-    let pores = hide_pits((p+.55*grain.yzw)*stretch,stretched_fp,stretched_metric,.98,.33,
-                          .17*loose*(.55+.45*cluster)*(1.-.50*crack_trench),.54,seed+7u);
+    let knots = hide_pits(p,fp_major,metric_sum,5.6,2.75,-.64*loose*(.44+.56*cluster),.66,seed+117u);
+    let pores = hide_pits((p+.65*grain.yzw)*stretch,stretched_fp,stretched_metric,.90,.40,
+                          .28*loose*(.62+.38*cluster)*(1.-.40*crack_trench),.68,seed+7u);
     let knot_lift = saturate(2.3*max(0.,welts.height_mm+knots.height_mm));
     d.height_mm += welts.height_mm+knots.height_mm+pores.height_mm+.40*loose*mass;
     d.gradient += welts.gradient+knots.gradient+pores.gradient*stretch+(.40/5.2)*loose*k*grain.yzw;
     d.variance_trace += welts.variance_trace+knots.variance_trace+pores.variance_trace
         + .584715*metric_sum*(.40/5.2)*(.40/5.2)*loose*loose*(1.-k*k);
 
-    // Fine pebble leather grain inside intact flesh and dried hide plates.
-    let scale = vec2f(1.22,.56);
-    let amplitude = vec2f(.125,.046)*loose*(.50+.82*cluster);
+    // Stronger 1.45 mm + 0.58 mm pebble leather grain so 4K macros stay tack-sharp.
+    let scale = vec2f(1.45,.58);
+    let amplitude = vec2f(.195,.088)*loose*(.62+.70*cluster);
     var raised = knot_lift;
     for (var i=0u; i<2u; i++) {
         let pitch = scale[i];
@@ -331,8 +342,8 @@ fn hide_4k_micro(p: vec3f, dp: mat2x3f, frame: mat3x3f, oil_zone: f32, tension: 
     d.height_mm += injury.x;
     d.gradient += injury.yzw;
 
-    let trough = saturate(crack_trench-3.2*pores.height_mm-.70*injury.x);
-    let ridge = smoothstep(-.26,.44,.52*mass+.86*raised+.48*plate_edge-.84*trough);
+    let trough = saturate(crack_trench+.45*crinkle_valley-3.2*pores.height_mm-.70*injury.x);
+    let ridge = smoothstep(-.26,.44,.52*mass+.86*raised+.36*plate_edge-.84*trough);
     let vein = (1.-smoothstep(.018,.113+.05*fp_major,abs(grain.x+.22*broad)))
              *k*smoothstep(-.12,.56,-broad);
 
@@ -361,22 +372,22 @@ fn hide_4k_micro(p: vec3f, dp: mat2x3f, frame: mat3x3f, oil_zone: f32, tension: 
 }
 
 // Photographic Weta Uruk-hai hide albedo matching 01_daylight_front_clean_00m06s.png
-// & orc_34_uruk_hai_practical.jpg: smoky charcoal-graphite & dark scorched umber
-// interleaved with localized deep oxblood raw patches and bone-dry dusty rims.
+// & orc_34_uruk_hai_practical.jpg: smoky charcoal-slate & iron-ash hide with
+// localized raw oxblood lesions and organic cracks (no pale spiderweb outlines).
 fn hide_4k_albedo(h: Hide4K, spectral: vec3f) -> vec3f {
-    let umber = spectral*vec3f(.56,.52,.48)+vec3f(.020,.018,.017);
-    let slate = mix(vec3f(.074,.076,.078),vec3f(.022,.020,.021),h.bruise);
-    let base = mix(umber,slate,.50+.44*h.bruise)*(.82+.32*h.ridge);
-    // Warm-neutral dusty ash lifts upturned dry rims clearly on dark charcoal hide.
-    let dust_col = mix(vec3f(.102,.098,.092),vec3f(.144,.138,.128),h.plate_edge);
-    let dusty = mix(base,dust_col,saturate(.24*h.ash+.34*h.plate_edge*(1.-.80*h.wet)));
-    // Localized deep earthy oxblood / burnt-sienna raw cheek mottling (NOT magenta).
-    let raw_red = vec3f(.132,.034,.024)*(.76+.40*h.ridge);
-    let tissue = mix(dusty,raw_red,.52*h.abrasion*(1.-.28*h.plate_edge));
-    let keloid = mix(tissue,vec3f(.096,.052,.044),.38*h.healed);
-    // Natural crevice depth (0.36 max, crisp localized tears without cartoon ink grid).
-    let trench_col = mix(vec3f(.016,.012,.011),vec3f(.042,.008,.007),h.wet);
-    let cracked = mix(keloid,trench_col,.36*h.crack_trench);
-    let clot = mix(vec3f(.016,.003,.004),vec3f(.058,.006,.006),h.wet);
-    return mix(cracked,clot,.72*h.blood);
+    let umber = spectral*vec3f(.42,.43,.46)+vec3f(.016,.017,.020);
+    let slate = mix(vec3f(.082,.088,.095),vec3f(.021,.023,.026),h.bruise);
+    let base = mix(umber,slate,.68+.28*h.bruise)*(.80+.38*h.ridge);
+    // Restrained dusty ash on upturned edges (cut .34 -> .11 to kill spiderweb Voronoi decals).
+    let dust_col = mix(vec3f(.105,.106,.104),vec3f(.130,.129,.126),h.plate_edge);
+    let dusty = mix(base,dust_col,saturate(.24*h.ash+.11*h.plate_edge*(1.-.82*h.wet)));
+    // Concentrated raw oxblood lesions on abraded/scarred zones only.
+    let raw_red = vec3f(.122,.026,.020)*(.76+.44*h.ridge);
+    let tissue = mix(dusty,raw_red,.44*smoothstep(.28,.84,h.abrasion)*(1.-.32*h.plate_edge));
+    let keloid = mix(tissue,vec3f(.082,.048,.046),.30*h.healed);
+    // Natural fissure depth blended organically into dark charcoal-slate hide.
+    let trench_col = mix(vec3f(.013,.012,.013),vec3f(.036,.007,.007),h.wet);
+    let cracked = mix(keloid,trench_col,.30*h.crack_trench);
+    let clot = mix(vec3f(.015,.003,.004),vec3f(.050,.005,.005),h.wet);
+    return mix(cracked,clot,.64*h.blood);
 }

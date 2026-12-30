@@ -130,7 +130,9 @@ fn hh2_capillaries(rest_mm: vec3f, seed: u32) -> f32 {
     let malar_cap = face*smoothstep(16.,28.,abs(rest.x))*(1.-smoothstep(46.,60.,abs(rest.x)))
                   * smoothstep(254.,265.,rest.y)*(1.-smoothstep(288.,300.,rest.y))*smoothstep(88.,108.,rest.z);
     let lid = 1.-smoothstep(6.,16.,distance(vec2f(abs(rest.x),rest.y),vec2f(31,303)));
-    let beard = array<f32,5>(.50,.80,0,1,0)[s]*face*(1.-lip)*(1.-smoothstep(211.,253.,rest.y));
+    // True bald mode (style == 3) suppresses all beard/stubble melanin and relief deposition.
+    let bald = hh2_bald();
+    let beard = select(array<f32,5>(.50,.80,0,1,0)[s]*face*(1.-lip)*(1.-smoothstep(211.,253.,rest.y)),0.,bald);
     let sun_mask = face*(.38+.62*smoothstep(240.,315.,rest.y))*(1.-.85*lip)*(1.-.75*lid);
     // Crisp tiny lentigines/freckles (0.22-0.52 mm sharp cores) + tame diffuse sun clouds.
     let fine_sp = hh2_voronoi_speckle(rest,2.5,.22,.52,.38,seed+11u);
@@ -139,7 +141,7 @@ fn hh2_capillaries(rest_mm: vec3f, seed: u32) -> f32 {
     let nose_freckle = 1.0 + 0.30*nose_bridge;
     let spots = saturate((fine_sp*nose_freckle+.74*age_sp)*sun_mask*r.film.w*(.55+.75*aged));
     let sun_patch = (mottle_sun-0.36)*sun_mask*r.film.w*(0.40+0.65*aged);
-    let stubble = beard*hh2_voronoi_speckle(rest,1.35,.18,.32,.55,seed+73u);
+    let stubble = select(beard*hh2_voronoi_speckle(rest,1.35,.18,.32,.55,seed+73u),0.,bald);
     // Broken red capillaries around alar crease, nose sidewalls, and malar cheeks.
     let cap_zone = saturate(1.20*alar + 0.65*nose_bridge + 0.78*malar_cap)*(1.-lip)*(1.-lid);
     let cap_gain = array<f32,5>(1.25,.14,.30,.42,1.45)[s]*(0.45+0.80*aged);

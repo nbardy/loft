@@ -948,7 +948,7 @@ def render_plan(doc, loft_bin, out_dir):
             or defaults["time"] != 0 or defaults["warmup"] != 30 or defaults["frames"] != 60
             or defaults["timeout_s"] <= 0):
         raise ValueError("invalid portrait render or timing settings")
-    count = {"heads_w1": 60, "heads_p1": 55, "heads_c1": 216}[doc["tag"]]
+    count = {"heads_w1": 65, "heads_p1": 55, "heads_c1": 216}[doc["tag"]]
     if (len(doc["jobs"]) != count or len({job["id"] for job in doc["jobs"]}) != count
             or sum(job["also_profile"] is True for job in doc["jobs"]) != 20):
         raise ValueError("incomplete or duplicate portrait jobs")

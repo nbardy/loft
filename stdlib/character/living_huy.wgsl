@@ -118,6 +118,12 @@ fn huy_pupil_radius_mm(F: f32, age: f32) -> f32 {
     return clamp(0.5 * d, 0.9, 3.9);
 }
 
+// Incident-rig pupil response (neutral studio = 1.0), computed from pre-exposure
+// rig luminance so camera EV changes do not alter pupil size.
+fn huy_pupil_radius_rig_mm(rig_lux_ratio: f32, age: f32) -> f32 {
+    return huy_pupil_radius_mm(180000.0 * clamp(rig_lux_ratio, 0.1, 8.0), age);
+}
+
 fn huy_pupil_delay_s(age: f32) -> f32 {
     return 0.23 + 0.04 * saturate((age - 58.0) / 32.0);
 }

@@ -11,8 +11,8 @@ const DREAD_SIDES = 12u;
 const DREAD_STEPS = 64u;
 const DREAD_COAT = 48u*32u*6u;
 const DREAD_COUNT = DREAD_COAT+DREAD_LOCKS*DREAD_SIDES*DREAD_STEPS*6u;
-const DREAD_FRIZZ_PER_LOCK = 16u;
-const DREAD_FRIZZ_STEPS = 36u;
+const DREAD_FRIZZ_PER_LOCK = 32u;
+const DREAD_FRIZZ_STEPS = 18u;
 const DREAD_FRIZZ_COUNT = DREAD_LOCKS*DREAD_FRIZZ_PER_LOCK*DREAD_FRIZZ_STEPS*6u;
 const DREAD_ROWS = DREAD_LOCKS*(DREAD_STEPS+1u)*DREAD_SIDES*3u;
 const DREAD_TAU = 6.283185307;
@@ -95,10 +95,10 @@ fn dread_guide(id: u32, seed: u32) -> DreadPath {
     var path = dread_back(arc);
     let lift = rnd(seed+13u)-.5;
     let pull = rnd(seed+41u)-.5;
-    // Tuck roots deeper into the scalp with natural setback variance so locks
-    // emerge mattedly from the hairline instead of bulbous forehead sausages.
-    path[0] += vec3f(6.*pull,11.*lift-4.,9.*lift-12.);
-    path[1] += vec3f(14.*pull,9.*lift,11.*lift);
+    // Tuck roots deeper into the scalp asymmetrically so crown locks melt
+    // organically out of the ash-grey hairline instead of scalloped caterpillars.
+    path[0] += vec3f(9.*pull,18.*lift-8.,14.*lift-18.);
+    path[1] += vec3f(14.*pull,7.*lift-5.,9.*lift-3.);
     path[2] += vec3f(-11.*lift,12.*lift,9.*pull);
     path[3] += vec3f(15.*lift,12.*pull,-13.*lift);
     path[4] += vec3f(21.*pull,13.*lift,21.*lift);
@@ -140,19 +140,21 @@ fn dread_section(center: vec3f, tangent: vec3f, axis: vec3f, t: f32,
     let cross_deriv = flat*b*cos(angle)-axis*sin(angle);
     let a3 = 3.*angle+10.*t+phase;
     let a5 = 5.*angle-17.*t;
-    let scallop = 1.+.145*sin(a3)+.072*cos(a5);
-    let slope = .435*cos(a3)-.360*sin(a5);
-    let lump = 1.+.162*sin(31.*t+phase)+.085*cos(57.*t-3.*phase);
+    let tip_calm = 1.-.72*smoothstep(.48,.92,t);
+    let scallop = 1.+.135*sin(a3)+.032*tip_calm*cos(a5);
+    let slope = .405*cos(a3)-.160*tip_calm*sin(a5);
+    let lump = 1.+.155*sin(31.*t+phase)+.078*cos(57.*t-3.*phase);
     // 18 coarse guides clear the finer, compressed mat with this seed.
     let rank = rnd(seed+67u);
     let radius0 = select(3.2+4.8*rnd(seed+71u),8.+5.5*rnd(seed+97u),rank>.765);
     let radius = clamp(radius0*lump,2.5,14.);
-    let root = .10+.90*smoothstep(0.,.16+.09*rnd(seed+79u),t);
-    // Slender ragged matted taper (no chopped cylinder stump, no needle cone);
-    // frayed tip escape wisps continue naturally past t=1 into coarse horsehair.
-    let tip_fray = 1.+.16*sin(5.*angle+19.*t+phase)*smoothstep(.68,.98,t);
-    let taper = 1.-.91*smoothstep(.76+.12*rnd(seed+89u),1.,t);
-    let r = radius*root*taper*tip_fray;
+    let root = .05+.95*smoothstep(.04,.28+.12*rnd(seed+79u),t);
+    // Taper early and smoothly to a hidden recessed point tucked completely
+    // inside 12 soft curved frayed hair wisps (zero origami splinter cones).
+    let tip_start = .54+.16*rnd(seed+89u);
+    let taper_lin = 1.-smoothstep(tip_start,1.,t);
+    let taper = .02+.98*taper_lin*sqrt(max(0.,taper_lin));
+    let r = radius*root*taper;
     return DreadSection(center+radial*(scallop*r),
         cross_deriv*scallop+radial*slope,radial,along);
 }
@@ -261,34 +263,34 @@ fn dread_finish(fiber: vec4f, n: vec3f, flow: vec3f, fp: f32) -> DreadFinish {
     let strand = mix(.5,grain3(q*vec3f(8.2,8.2,.36)),keep_fine);
     let tip_bleach = smoothstep(130.,300.,z);
     let dirt = saturate(smoothstep(.44,.80,cake+.26*(bundle-.5)+.12*rnd(seed+11u))+.18*tip_bleach);
-    let grease = (1.-.75*dirt)*smoothstep(.24,.66,bundle+.52*(streak-.5)+.20*(rnd(seed+17u)-.5));
-    let base = mix(vec3f(.018,.014,.012),vec3f(.064,.052,.042),dirt);
+    let grease = (1.-.78*dirt)*smoothstep(.28,.70,bundle+.52*(streak-.5)+.20*(rnd(seed+17u)-.5));
+    let base = mix(vec3f(.017,.014,.012),vec3f(.088,.074,.062),dirt);
     let contact = (.46+.54*smoothstep(.08,.68,bundle))*(.62+.38*smoothstep(0.,61.,z));
-    let fiber_hi = .52+.68*streak+.34*(strand-.5);
-    let bend = (.76*(bundle-.5)+.88*(streak-.5)+.45*(strand-.5))*cross(n,flow);
-    let tangent = safely(flow+bend+n*(.30*(cake-.5)+.28*(streak-.5)+.18*(strand-.5)),flow);
+    let fiber_hi = .46+.82*streak+.52*(strand-.5);
+    let bend = (.78*(bundle-.5)+.96*(streak-.5)+.54*(strand-.5))*cross(n,flow);
+    let tangent = safely(flow+bend+n*(.30*(cake-.5)+.30*(streak-.5)+.20*(strand-.5)),flow);
     return DreadFinish(base*fiber_hi,tangent,grease,contact);
 }
 
 fn dread_light(f: DreadFinish, n: vec3f, v: vec3f, l: vec3f) -> vec3f {
     let h = safely(v+l,n);
     let along = dot(f.tangent,h);
-    let broad = .038*exp(-20.*along*along);
-    let film = .068*exp(-108.*(along+.083)*(along+.083));
+    let broad = .030*exp(-20.*along*along);
+    let film = .042*exp(-92.*(along+.083)*(along+.083));
     let sheen = (.20+.80*saturate(dot(n,h)))*(broad*(.26+.74*f.grease)+film*f.grease);
     let diffuse = f.color*(.14+.86*saturate(dot(n,l)));
-    // Tightly localized golden-brown backlit glow ONLY along grazing lock edges.
-    let back = smoothstep(.14,.88,-dot(v,l));
+    // Soft dusty golden-ash backlit glow along grazing lock edges.
+    let back = smoothstep(.10,.86,-dot(v,l));
     let grazing = 1.-saturate(dot(n,v));
     let rim_edge = grazing*grazing*grazing;
-    let transmit = vec3f(.105,.068,.040)*back*rim_edge*(.40+.60*(1.-.45*f.grease));
-    return f.visibility*(diffuse+vec3f(.94,.86,.74)*sheen)+transmit*(.42+.58*f.visibility);
+    let transmit = vec3f(.145,.105,.068)*back*rim_edge*(.45+.55*(1.-.40*f.grease));
+    return f.visibility*(diffuse+vec3f(.92,.85,.74)*sheen)+transmit*(.45+.55*f.visibility);
 }
 
-// Sixteen wild coarse horsehair tufts per lock:
-// - 0..5: frayed tip escape wisps extending 10-28 mm past lock ends (kills polygon cones)
-// - 6..9: crown/hairline halo wisps shattering scalloped forehead sausages
-// - 10..15: mid-shaft wild backlit mane flyaways & tangled fibre bundles
+// 32 wild coarse horsehair wisps per lock (2048 total, same vertex count as C2):
+// - 0..11: soft curved frayed tip wisps completely veiling lock endings
+// - 12..21: low-lying dusty-ash crown/temple baby-hair curtains breaking hairline
+// - 22..31: mid-shaft wild backlit mane halo flyaways
 struct DreadTuft {
     p: vec3f,
     t: vec3f,
@@ -306,17 +308,17 @@ fn dread_tuft(i: u32) -> DreadTuft {
     let seed = 10093u+tuft*59u;
     let u = f32((i/6u)%DREAD_FRIZZ_STEPS+end)/f32(DREAD_FRIZZ_STEPS);
     let side = hash_u(seed)%DREAD_SIDES;
-    let is_tip = local<6u;
-    let is_crown = local>=6u && local<10u;
+    let is_tip = local<12u;
+    let is_crown = local>=12u && local<22u;
 
-    var span = 10.+18.*rnd(seed+19u);
+    var span = 12.+18.*rnd(seed+19u);
     var start = 2.+(59.-span)*rnd(seed+13u);
     if is_tip {
-        start = 48.+9.*rnd(seed+13u);
-        span = 18.+12.*rnd(seed+19u);
+        start = 40.+14.*rnd(seed+13u);
+        span = 22.+16.*rnd(seed+19u);
     } else if is_crown {
-        start = 1.+6.*rnd(seed+13u);
-        span = 12.+14.*rnd(seed+19u);
+        start = .5+5.5*rnd(seed+13u);
+        span = 11.+13.*rnd(seed+19u);
     }
     let station_raw = start+span*u;
     let station = min(station_raw,61.999);
@@ -333,34 +335,36 @@ fn dread_tuft(i: u32) -> DreadTuft {
     let across = cross(n,dir0);
     let phase = DREAD_TAU*rnd(seed+23u);
 
-    // Tip-fray wisps emerge organically past lock tips; crown strands lie low
-    // along the windswept hairline (no tall corkscrew wires above the dome).
-    let bow = select(sin(3.14159265*u),smoothstep(0.,.24,u)*(.42+.58*u),is_tip);
-    let dbow = select(3.14159265*cos(3.14159265*u),select(.58,1.9,u<.24),is_tip);
-    let curl_base = select(select(3.6+8.4*rnd(seed+31u),1.2+2.8*rnd(seed+31u),is_crown),
-                           2.0+4.8*rnd(seed+31u),is_tip);
+    // Smooth low-frequency sinusoidal curves (no kinks across 18 steps, no stiff broom needles).
+    let bow = select(sin(3.14159265*u),smoothstep(0.,.22,u)*(.38+.62*u),is_tip);
+    let dbow = select(3.14159265*cos(3.14159265*u),select(.62,1.9,u<.22),is_tip);
+    let curl_base = select(select(3.8+9.2*rnd(seed+31u),1.0+3.2*rnd(seed+31u),is_crown),
+                           2.2+6.4*rnd(seed+31u),is_tip);
     let splay = (rnd(seed+29u)-.5)*2.;
-    let lateral = select(select(4.6,2.4,is_crown),5.6*splay,is_tip);
-    let delta = n*(curl_base+select(2.2,1.1,is_crown)*sin(10.*u+phase))
-              + across*(lateral+select(2.6,1.4,is_crown)*cos(8.*u-phase));
-    let speed = n*select(22.,11.,is_crown)*cos(10.*u+phase)-across*select(20.8,11.2,is_crown)*sin(8.*u-phase);
-    let p_base = path[0]+over*path[1]+vec3f(0.,-.14*over*over,0.);
-    let dp_base = span*(path[1]+vec3f(0.,-.28*over,0.));
+    let lateral = select(select(5.2*splay,4.8*splay,is_crown),7.2*splay,is_tip);
+    let w_amp = select(select(2.6,1.8,is_crown),2.9,is_tip);
+    let delta = n*(curl_base+w_amp*sin(5.2*u+phase))
+              + across*(lateral+w_amp*1.15*cos(4.6*u-phase));
+    let speed = n*(w_amp*5.2*cos(5.2*u+phase))-across*(w_amp*1.15*4.6*sin(4.6*u-phase));
+    let p_base = path[0]+over*path[1]+vec3f(0.,-.16*over*over,0.);
+    let dp_base = span*(path[1]+vec3f(0.,-.32*over,0.));
     let t = dp_base+bow*speed+dbow*delta;
     let width = select(
-        select(.026+.046*rnd(seed+37u),.018+.028*rnd(seed+37u),is_crown),
-        .044+.068*rnd(seed+41u),
+        select(.036+.056*rnd(seed+37u),.048+.062*rnd(seed+37u),is_crown),
+        .082+.086*rnd(seed+41u),
         is_tip || local%5u==2u
     );
-    let tip_env = smoothstep(0.,.14,u)*(1.-.85*smoothstep(.38,1.,u));
-    let radius = width*select(.26+.74*bow,tip_env,is_tip);
+    let tip_env = smoothstep(0.,.14,u)*(1.-.86*smoothstep(.34,1.,u));
+    let crown_env = smoothstep(0.,.16,u)*(1.-.78*smoothstep(.32,1.,u));
+    let radius = width*select(select(.26+.74*bow,crown_env,is_crown),tip_env,is_tip);
     return DreadTuft(p_base-.38*n+bow*delta,safely(t,vec3f(0,-1,0)),radius,edge);
 }
 
 fn dread_scatter(t: vec3f, v: vec3f, l: vec3f) -> vec3f {
     let along = dot(t,safely(l+v,l));
     let back = smoothstep(.04,.84,-dot(v,l));
-    let shine = exp(-26.*along*along);
-    // Warm dusty golden-brown backlit mane halo (zero neon-white wires).
-    return vec3f(.028,.022,.018)+vec3f(.82,.66,.46)*(.075*shine+back*(.48+.72*shine));
+    let shine = exp(-24.*along*along);
+    // Warm dusty golden-ash backlit mane halo, clamped to prevent neon laser strands.
+    let s = vec3f(.032,.026,.021)+vec3f(.74,.64,.50)*(.065*shine+back*(.38+.54*shine));
+    return min(s,vec3f(.95));
 }

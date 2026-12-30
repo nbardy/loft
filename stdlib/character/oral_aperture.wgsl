@@ -355,6 +355,18 @@ fn oral_inner_lip(vermilion: vec3f, xy_mm: vec2f, is_upper: bool,
     return ORAL_Surface(tissue,vec3f(0),slope,alpha,0.035,mix(0.32,0.95,wet),0.68);
 }
 
+// Exterior lip-seal darkening and vascular compression (Nobody agiz/dudakboya.wgsl).
+// Chromatic transmission extinguishes green and blue faster than red as the lips
+// press together, releasing smoothly to vec3f(1.0) once the gap exceeds 4.5 mm.
+fn oral_exterior_lip_seal(gap_mm: f32, dist_mm: f32, width_mm: f32) -> vec3f {
+    let p = 1.0 - smoothstep(0.4, 4.5, gap_mm);
+    let u = max(dist_mm, 0.0) / max(width_mm, 0.1);
+    let g = exp(-select(0.0, pow(u, 1.6), u > 0.0));
+    let r = mix(1.0, 1.0 - 0.52 * p * g, 1.0);
+    let gb = pow(r, 1.6);
+    return vec3f(r, gb, gb);
+}
+
 // dilNokta. Isolated saliva lenses near the tip, on a coarser 1.05 mm
 // lattice independent of the papillae. Return coverage and height slope.
 fn oral_saliva(xy_mm: vec2f, fp: f32) -> vec3f {

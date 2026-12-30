@@ -16,10 +16,19 @@
 @group(3) @binding(3) var Z: texture_depth_2d;
 @group(3) @binding(4) var Fibers: texture_2d<f32>;
 @group(3) @binding(5) var Coils: texture_2d<f32>;
-// CelPlate for composite, LitPlate for camera development.
+// CelPlate for composite, LitPlate for bloom_x/finish, BloomX for bloom_y.
 @group(3) @binding(6) var ColorInput: texture_2d<f32>;
-@group(3) @binding(7) var BloomSrc: texture_2d<f32>;
+@group(3) @binding(7) var WetZ: texture_depth_2d;
 @group(3) @binding(8) var Linear: sampler;
+
+fn hh2_build_camera(angle_id: u32, closeup_id: u32, yaw_offset_deg: f32, viewport_px: vec2f) -> PLENS_Camera {
+    if angle_id <= 3u {
+        return plens_build_camera(angle_id, closeup_id, yaw_offset_deg, viewport_px);
+    }
+    let shot = plens_framing_mm(closeup_id);
+    let angles = hh2_turntable_deg(angle_id) + vec2f(yaw_offset_deg, 0.0);
+    return plens_camera_at(shot.xyz, shot.w, PLENS_FOCAL_MM, angles, viewport_px);
+}
 
 fn hh2_over(base: vec3f, layer: vec4f) -> vec3f {
     return layer.rgb+(1.-saturate(layer.a))*base;
@@ -42,18 +51,19 @@ fn hh2_crown(eye: vec3f, ray: vec3f) -> vec3f {
 }
 
 fn hh2_illustrate(base: vec3f, backdrop: vec3f, bg: bool, pixel: vec2i,
-                  wet: vec4f, coils: vec4f, fibers: vec4f, amount: f32) -> vec3f {
+                  wet: vec4f, coils: vec4f, fibers: vec4f, front_fibers: f32, amount: f32) -> vec3f {
     var p = styl_preset(1u);
     p.style_mix = amount;
     let size = vec2i(textureDimensions(Z));
-    let cam = plens_build_camera(hh2_angle(),hh2_closeup(),hh2_yaw(),vec2f(size));
+    let cam = hh2_build_camera(hh2_angle(),hh2_closeup(),hh2_yaw(),vec2f(size));
     var s: STYL_Inputs;
     s.key = GroomCfg[1].xyz;
     s.cel = backdrop;
     s.wet = wet;
-    // Keep the front-to-back order and apply coverage exactly once. Hair
-    // may be visible outside the head even where the depth buffer is clear.
-    s.hair = fibers+(1.-saturate(fibers.a))*coils;
+    // Match depth-ordered front-to-back hair order and apply coverage once.
+    let coils_first = coils+(1.-saturate(coils.a))*fibers;
+    let fibers_first = fibers+(1.-saturate(fibers.a))*coils;
+    s.hair = mix(coils_first,fibers_first,front_fibers);
     if !bg {
         let cel = textureLoad(ColorInput,pixel,0);
         s.cel = cel.rgb;
@@ -122,22 +132,38 @@ fn hh2_triangle_audit(i: u32) -> vec4f {
         if p.x<32 && p.y<48 { coverage=f32((BinStats[u32(p.y)]>>u32(p.x))&1u); }
         return vec4f(coverage,textureLoad(Coils,p,0).a,blue,1);
     }
-    let bg = textureLoad(Z,p,0)>=1.;
+    let z_face = textureLoad(Z,p,0);
+    let bg = z_face>=1.;
     let diffuse = textureLoad(Plate,p,0).rgb;
     if hh2_audit()!=0u { return vec4f(select(diffuse,vec3f(0),bg),1); }
     if hh2_clay() { return vec4f(vec3f(select(diffuse.x,.14,bg)),1); }
     let backdrop = array<vec3f,5>(vec3f(.032,.034,.038),vec3f(.024,.026,.030),
         vec3f(.028,.034,.036),vec3f(.020,.022,.020),vec3f(.036,.036,.040))[hh2_subject()];
     let body = select(diffuse+textureLoad(SpecPlate,p,0).rgb,backdrop,bg);
-    let film = textureLoad(WetPlate,p,0);
+    // WetPlate already applies the single smooth depth fade in hh2_wet_fs;
+    // keep only hard occlusion rejection against WetZ here (no double fade).
+    let z_wet = textureLoad(WetZ,p,0);
+    var film = vec4f(0);
+    if z_wet<1. {
+        let cam = hh2_build_camera(hh2_angle(),hh2_closeup(),hh2_yaw(),vec2f(textureDimensions(Z)));
+        let dz_mm = plens_linear_depth_mm(cam,z_wet)-plens_linear_depth_mm(cam,z_face);
+        if bg || dz_mm<=.65 { film = textureLoad(WetPlate,p,0); }
+    }
+    let wet = hh2_over(body,film);
+    // True bald mode (style == 3): omit all hair/coils/fibers cleanly.
+    if hh2_bald() { return vec4f(wet,1); }
     let coils = textureLoad(Coils,p,0);
     let fibers = textureLoad(Fibers,p,0);
-    let wet = hh2_over(body,film);
-    let hair = hh2_over(wet,coils);
-    let base = hh2_over(hair,fibers);
+    // Opaque locks (coils.a -> 1) own DG_LockZ, so any surviving Fibers pixel
+    // was hardware depth-tested in front of them; translucent Coils (lashes,
+    // 3D coils, overhanging fringes) sit in front of skin-hugging vellus/fibers.
+    let front_fibers = smoothstep(.86,.98,coils.a);
+    let coils_over_fibers = hh2_over(hh2_over(wet,fibers),coils);
+    let fibers_over_coils = hh2_over(hh2_over(wet,coils),fibers);
+    let base = mix(coils_over_fibers,fibers_over_coils,front_fibers);
     let style = hh2_style();
     if style<=0. { return vec4f(base,1); }
-    return vec4f(hh2_illustrate(base,backdrop,bg,p,film,coils,fibers,style),1);
+    return vec4f(hh2_illustrate(base,backdrop,bg,p,film,coils,fibers,front_fibers,style),1);
 }
 
 // Half resolution at the 1024² evaluation size. Bilinear samples at
@@ -148,7 +174,7 @@ fn hh2_bloom(uv: vec2f, axis: vec2f) -> vec4f {
     var mass = 0.;
     for (var i=-6;i<=6;i++) {
         let w = exp(-.125*f32(i*i));
-        sum += w*textureSampleLevel(BloomSrc,Linear,uv+axis*f32(i),0.).rgb;
+        sum += w*textureSampleLevel(ColorInput,Linear,uv+axis*f32(i),0.).rgb;
         mass += w;
     }
     return vec4f(sum/mass,1);
@@ -178,7 +204,7 @@ fn hh2_luma(p: vec2i, last: vec2i) -> f32 {
     let style = hh2_style();
     var scene = color;
     if style<1. {
-        let bloom = textureSampleLevel(BloomSrc,Linear,uv,0.).rgb;
+        let bloom = textureSampleLevel(Plate,Linear,uv,0.).rgb;
         scene = pcam_mix_bloom(color,bloom);
         if style>0. { scene = mix(scene,color,style); }
     }

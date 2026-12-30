@@ -208,40 +208,63 @@ fn sm_epidermis(rest_mm: vec3f, fp_major: f32, pore_gain: f32, seed: u32) -> SM_
     return sm_epidermis_split(rest_mm,fp_major,pore_gain,pore_gain,seed);
 }
 
-// Two crossing organic Langer-tension micro-groove axes forming broad flat
-// diamond skin-cell plateaus separated by sharp recessed micro-grooves.
-// Axes place |a_xy|^2 = 2/3 on frontal faces for isotropic zoom variance
-// conservation while remaining crisp across 3/4 and profile cheeks.
+// Two independently rotated, domain-warped, non-periodic Gaussian-sulcus
+// dermal micro-furrow networks (primary 1.18 mm + secondary 0.74 mm).
+// Replaces the old periodic cos(u) crossing axes to eliminate diagonal
+// Fourier lattice spikes while preserving organic dermal grain and exact
+// zoom-conserved tangent slope variance.
 fn sm_diamond_grooves(rest_mm: vec3f, fp_major: f32, pore_gain: f32, seed: u32) -> SM_Breakup {
     var out: SM_Breakup;
     out.spec_mul = 1.0;
-    let pitch = 0.88;
-    let k = sm_band_keep(fp_major,0.36*pitch,1.65*pitch);
-    let amp = 0.0195*(0.48+0.52*saturate(pore_gain));
-    let freq = 2.0*OP_PI/pitch;
-    // Two independent crossing axes, tangent projection factor 2/3, E[(g')²] = 0.625,
-    // calibrated by the 0.65 finite-tilt normalization factor.
-    let power = 0.65*2.0*(2.0/3.0)*0.625*(amp*freq)*(amp*freq);
-    out.variance_trace = power*(1.0-k*k);
-    if k <= 0.0 { return out; }
-    let warp = bcc_noise(rest_mm/3.2,seed+607u);
-    let w_amp = 0.34;
-    let a1 = normalize(vec3f(0.46, 0.674, 0.577));
-    let a2 = normalize(vec3f(-0.46, 0.674, 0.577));
-    let u1 = freq*(dot(a1,rest_mm)+w_amp*warp.x);
-    let u2 = freq*(dot(a2,rest_mm)-w_amp*warp.x*0.85+0.19*pitch);
-    let g1 = cos(u1)-0.25*cos(2.0*u1);
-    let g2 = cos(u2)-0.25*cos(2.0*u2);
-    let dg1 = -sin(u1)+0.50*sin(2.0*u1);
-    let dg2 = -sin(u2)+0.50*sin(2.0*u2);
-    let da1 = a1 + (w_amp/3.2)*warp.yzw;
-    let da2 = a2 - (w_amp*0.85/3.2)*warp.yzw;
-    let h = k*amp*(g1+g2);
+    let gain = 0.48 + 0.52*saturate(pore_gain);
+    let k1 = sm_band_keep(fp_major,0.24,1.12);
+    let k2 = sm_band_keep(fp_major,0.15,0.68);
+    // Unit-gain tangent slope powers (2/3)*E[|grad|^2] calibrated by 100k-point
+    // Monte Carlo integration of the exact chain-rule gradients below.
+    let g2 = gain*gain;
+    out.variance_trace = g2*(0.003540*(1.0-k1*k1) + 0.003551*(1.0-k2*k2));
+    if k1 <= 0.0 && k2 <= 0.0 { return out; }
+    let w_scale = 3.1;
+    let warp = bcc_noise(rest_mm/w_scale,seed+607u);
+    var h = 0.0;
+    var grad = vec3f(0.0);
+    var sulcus = 0.0;
+    if k1 > 0.0 {
+        let p1_mm = 1.18;
+        let a1 = 0.028*gain;
+        let r1 = mat3x3f(vec3f(2,-6,-3),vec3f(6,3,-2),vec3f(3,-2,6))*(1.0/7.0);
+        let ax1 = vec3f(0.58,-0.44,0.68);
+        let q1 = r1*(rest_mm + (0.62*warp.x)*ax1);
+        let f1 = bcc_noise(q1/p1_mm,seed+613u);
+        let gr1 = (transpose(r1)*f1.yzw)/p1_mm;
+        let gt1 = gr1 + (dot(ax1,gr1)*(0.62/w_scale))*warp.yzw;
+        let inv1 = 1.0/(0.155*0.155);
+        let e1 = exp(-0.5*f1.x*f1.x*inv1);
+        let c1 = 0.34525 - e1;
+        h += k1*a1*c1;
+        grad += (k1*a1*f1.x*inv1*e1)*gt1;
+        sulcus += k1*0.62*c1;
+    }
+    if k2 > 0.0 {
+        let p2_mm = 0.74;
+        let a2 = 0.017*gain;
+        let r2 = mat3x3f(vec3f(4,-8,-1),vec3f(7,4,-4),vec3f(4,1,8))*(1.0/9.0);
+        let ax2 = vec3f(-0.52,0.64,0.56);
+        let q2 = r2*(rest_mm + (0.48*warp.x)*ax2);
+        let f2 = bcc_noise(q2/p2_mm,seed+619u);
+        let gr2 = (transpose(r2)*f2.yzw)/p2_mm;
+        let gt2 = gr2 + (dot(ax2,gr2)*(0.48/w_scale))*warp.yzw;
+        let inv2 = 1.0/(0.145*0.145);
+        let e2 = exp(-0.5*f2.x*f2.x*inv2);
+        let c2 = 0.32552 - e2;
+        h += k2*a2*c2;
+        grad += (k2*a2*f2.x*inv2*e2)*gt2;
+        sulcus += k2*0.38*c2;
+    }
     out.height_mm = h;
-    out.gradient = (k*amp*freq)*(dg1*da1+dg2*da2);
-    // Sharp micro-grooves drop film coverage while diamond plateaus catch oil.
-    let valley = 0.5*(g1+g2);
-    out.spec_mul = clamp(1.0 + 0.38*k*valley, 0.36, 1.44);
+    out.gradient = grad;
+    // Recessed sulci drop film coverage matte while irregular plateaus catch oil.
+    out.spec_mul = clamp(1.0 + 0.85*sulcus, 0.42, 1.38);
     return out;
 }
 
@@ -402,17 +425,25 @@ fn sm_tzone_f0_mul(tzone_f0: f32, tzone_mask: f32, dark_mask: f32) -> f32 {
     return mix(1.0,clamp(tzone_f0,0.0,cap),saturate(tzone_mask));
 }
 
-// Bound the hue guide before restoring unit luminance. Even very dark
-// or nonhuman pigments retain a mostly dielectric highlight.
+// Coupled expression-driven malar/canthal skin appearance residual (Humanoit
+// adaptation). Returns (d_log_hb, d_alpha_narrow, oil_mul); exact identity
+// (0.0, 0.0, 1.0) at neutral (smile == 0 or squint == 0) and outside mask_malar.
+fn sm_expr_skin_delta(smile: f32, squint: f32, mask_malar: f32) -> vec3f {
+    let interaction = saturate(smile) * saturate(squint) * saturate(mask_malar);
+    return vec3f(0.10*interaction, 0.04*interaction, 1.0 - 0.18*interaction);
+}
+
+// Preserve full dielectric Fresnel luminance across all melanin levels so
+// dark skin retains natural grazing sheen and diffuse DFG debit matches
+// specular. Keep only a subtle unit-luminance substrate tint for warmth.
 fn sm_grazing_spec_rolloff(n: vec3f, view: vec3f, rho: vec3f, dark_mask: f32) -> vec3f {
     let d = saturate(dark_mask);
     let x = 1.0-saturate(dot(n,view));
     let g = x*x*x;
     let lw = vec3f(0.2126,0.7152,0.0722);
-    let raw = clamp(rho/max(dot(rho,lw),1e-4),vec3f(0.55),vec3f(1.45));
+    let raw = clamp(rho/max(dot(rho,lw),1e-4),vec3f(0.65),vec3f(1.35));
     let chroma = raw/dot(raw,lw);
-    let atten = 1.0 - (0.12+0.30*d)*g;
-    return atten*mix(vec3f(1),chroma,(0.06+0.32*g)*d+0.04*g);
+    return mix(vec3f(1.0),chroma,(0.04+0.10*g)*d+0.02*g);
 }
 
 // Returns the SH increment to add once. At oblique angles a high-melanin
@@ -427,10 +458,15 @@ fn sm_ines_sidelight_sh(diffuse: vec3f, sh: vec3f, view_head_x: f32, dark_mask: 
     return mix(sh, guide * (0.40*tanh(lum*2.45)), oblique);
 }
 
-// Optional display rolloff for the integrated lipid/lip highlight only.
-// Pass SM_INES_CLIP_K for the calibrated response. Keep transport linear.
+// Gentle high-threshold C1 rational shoulder for secondary film/lip glare only.
+// Preserves exact linear dielectric Fresnel energy below knee = 0.85 so diffuse
+// DFG debit matches primary GGX specular and unbiased glints stay zero-mean.
 fn sm_ines_rational_clip(spec: vec3f, k: f32) -> vec3f {
-    return spec / (1.0 + k*spec);
+    let s = max(spec,vec3f(0.0));
+    let ke = 0.25*max(k,0.0);
+    let knee = vec3f(0.85);
+    let over = max(s-knee,vec3f(0.0));
+    return min(s,knee) + over/(1.0 + ke*over);
 }
 
 struct SM_Lobe {
@@ -539,7 +575,7 @@ const SM_SPATIAL = array<vec4f,8>(
 
 fn sm_burley_d_mm(blood: f32) -> vec3f {
     let ratio = clamp(blood,0.004,0.15)/0.02;
-    return vec3f(0.52,0.138,0.096) * pow(vec3f(ratio),vec3f(-0.13,-0.37,-0.27));
+    return vec3f(0.36,0.128,0.096) * pow(vec3f(ratio),vec3f(-0.13,-0.37,-0.27));
 }
 
 fn sm_burley_weights(d: f32) -> array<f32,7> {
@@ -547,7 +583,7 @@ fn sm_burley_weights(d: f32) -> array<f32,7> {
     for (var j = 1u; j < 7u; j++) {
         if d > SM_D_MM[j] { i = j; }
     }
-    let t = saturate(log(d/SM_D_MM[i]) / log(SM_D_MM[i+1u]/SM_D_MM[i]));
+    let t = saturate(log(max(d,SM_D_MM[0])/SM_D_MM[i]) / log(SM_D_MM[i+1u]/SM_D_MM[i]));
     let a = mix(SM_LOCAL[i], SM_LOCAL[i+1u], t);
     let b = mix(SM_SPATIAL[i], SM_SPATIAL[i+1u], t);
     // Rounded fit rows need renormalization (e.g. the red row sums to 1.001).

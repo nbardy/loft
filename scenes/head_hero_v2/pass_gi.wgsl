@@ -81,6 +81,8 @@ fn hh2_trace_cs(@builtin(global_invocation_id) id: vec3u) {
 @group(3) @binding(13) var Band1mm: texture_2d<f32>;
 @group(3) @binding(14) var Band2mm: texture_2d<f32>;
 @group(3) @binding(15) var Band4mm: texture_2d<f32>;
+@group(3) @binding(16) var Tier2Albedo: texture_2d<f32>;
+@group(3) @binding(17) var RestMask: texture_2d<f32>;
 
 // Store the weighted wide bands and unpigmented bounce side by side.
 // Sample them with the same chart coordinates as the two local lobes.
@@ -93,8 +95,15 @@ fn hh2_trace_cs(@builtin(global_invocation_id) id: vec3u) {
     }
     let uv = ugi_dikis(vec2u(q),vec2u(512));
     if uv.x<0. { return vec4f(0); }
-    let blood = HH2_RECIPES[hh2_subject()].pigment.y;
-    let d = sm_burley_d_mm(blood)*HH2_RECIPES[hh2_subject()].sss;
+    let s = hh2_subject();
+    let rec = HH2_RECIPES[s];
+    // Evaluate 7-band SSS using the exact canonical spatially varying local blood
+    // shared with hh2_skin (Tier2Albedo mip-1 + RestMask + rec.pigment.z).
+    let uv_q = clamp(vec2i(uv*512.),vec2i(0),vec2i(511));
+    let log_hb = textureLoad(Tier2Albedo,vec2i(1024,0)+uv_q,0).y;
+    let rest = textureLoad(RestMask,uv_q,0).xyz+vec3f(0,300,0);
+    let local_blood = hh2_sss_blood(log_hb,rest,s,rec.pigment.z);
+    let d = sm_burley_d_mm(local_blood)*rec.sss;
     let r = sm_burley_weights(d.x);
     let g = sm_burley_weights(d.y);
     let b = sm_burley_weights(d.z);

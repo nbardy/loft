@@ -93,7 +93,7 @@ def check_rgba(directory, phase=False, cycle=False, require_4080s=False):
             require(min(raw[::4]) < max(raw[::4]), f"empty clay plate: {path}")
         if not phase and not cycle and job["angle"] == "groom":
             from check_cycle1 import groom_probes, linear
-            groom_probes(int(key[1]), lambda label: linear(path))
+            groom_probes(int(job["id"][1]), lambda label: linear(path))
         if require_4080s and not cycle and job["also_profile"]:
             params = dict(setting.split("=", 1) for setting in job["set"])
             profile(directory / (job["id"]+"_profile.json"), int(params["subject"]), job["angle"], True)

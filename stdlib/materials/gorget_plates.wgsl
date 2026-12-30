@@ -80,58 +80,71 @@ fn gorget_plate_finish(p: vec3f, n: vec3f, chart: vec3f, fp: f32) -> GorgetFinis
     let peen_a = bcc_noise(p/9.2,911u);
     let grit = bcc_noise(p/1.15,897u);
     let pebble = bcc_noise(p/.78,947u);
-    let scour_a = bcc_noise(p*vec3f(.20,2.35,.55),919u);
     let soot_zone = smoothstep(-.16,.48,bcc_noise(p/34.,929u).x);
     let edge = chart.y;
     let keep = 1.-smoothstep(.22,.82,fp);
     let keep_fine = 1.-smoothstep(.12,.48,fp);
 
-    // Concave hammered dimples without white contour-ring artifacts.
+    // Concave hammered dimples + directional brushed forge scratches (ZERO
+    // abs(noise - c) topographic contour-loop worms!).
     let peen_grad = peen_a.yzw*(.55+.45*peen_a.x);
-    let scuff_zone = smoothstep(.18,.68,age.x+.42*peen_a.x);
-    let gouge_a = (1.-smoothstep(.014,.058+.035*fp,abs(scour_a.x-.16)))*keep*scuff_zone;
-    let oxide = smoothstep(.14,.68,age.x+.32*grit.x-.18*peen_a.x);
-    let wear = saturate((1.-smoothstep(1.2,5.2,edge))*(1.-.72*oxide)*(1.-.38*soot_zone)+.55*gouge_a);
+    let d_u = dot(p,vec3f(.76,.48,.44));
+    let d_v = dot(p,vec3f(-.44,.82,-.36));
+    let streak_a = bcc_noise(vec3f(d_u*.055,d_v*2.4,p.z*.12),919u);
+    let streak_b = bcc_noise(vec3f(d_u*1.9,d_v*.065,p.z*.14),937u);
+    let patch_mask = smoothstep(.18,.72,bcc_noise(p/7.5,941u).x);
+    let scuff_zone = smoothstep(.24,.74,age.x+.36*peen_a.x);
+    let gouge_a = smoothstep(.42,.86,streak_a.x)*patch_mask*keep*scuff_zone;
+    let gouge_b = smoothstep(.48,.88,streak_b.x)*keep*scuff_zone*.52;
+    let scratch = saturate(gouge_a+gouge_b);
+    let scratch_g = gouge_a*vec3f(-.44,.82,-.36)*streak_a.z*.38
+                  + gouge_b*vec3f(.76,.48,.44)*streak_b.y*.26;
+    let oxide = smoothstep(.16,.70,age.x+.32*grit.x-.18*peen_a.x);
+    let edge_lip = smoothstep(.28,1.0,edge)*(1.-smoothstep(.9,3.2,edge));
+    let bevel_ao = mix(.58,1.,smoothstep(0.,2.4,edge));
+    let wear = saturate(edge_lip*(1.-.68*oxide)*(1.-.42*soot_zone)+.26*scratch);
     // Chalky Isengard ash dust trapped inside concave hammer hollows & seam bevels.
     let ash_trap = smoothstep(.18,.72,-peen_a.x+.35*soot_zone-.42*wear)*smoothstep(-.15,.48,age.x);
-    let seam_ash = smoothstep(5.8,1.2,edge)*smoothstep(.12,.62,soot_zone+.35*age.x)*(1.-wear);
-    let ash = saturate(.46*ash_trap+.64*seam_ash);
+    let seam_ash = smoothstep(5.4,1.2,edge)*smoothstep(.14,.64,soot_zone+.35*age.x)*(1.-wear);
+    let ash = saturate(.46*ash_trap+.56*seam_ash);
 
-    // Deep oiled blackened forged iron (NOT bright satin blue steel).
-    let iron = mix(vec3f(.019,.022,.026),vec3f(.058,.027,.014),oxide);
-    let darkened = iron*mix(1.,.54,soot_zone);
-    let burnish = mix(darkened,vec3f(.23,.23,.215),wear);
-    let metal_col = mix(burnish,vec3f(.125,.120,.112),.48*ash);
+    // Heavy oil-quenched blackened Isengard iron (orc_34_uruk_hai_practical.jpg).
+    let iron = mix(vec3f(.010,.012,.014),vec3f(.038,.018,.010),oxide);
+    let darkened = iron*mix(1.,.46,soot_zone);
+    let burnish = mix(darkened,vec3f(.125,.125,.120),wear);
+    let metal_col = mix(burnish,vec3f(.096,.093,.088),.44*ash)*bevel_ao;
 
-    // Real 3D normal-mapped saddle-stitching & cracked pebbled leather grain.
+    // Real 3D normal-mapped waxed-thread saddle-stitching & pebbled leather grain.
     let u_hat = normalize(cross(vec3f(0,1,0),n+vec3f(1e-4,0.,0.)));
     let v_hat = cross(n,u_hat);
     let stitch_u = (fract(chart.x/6.2)-.5)*6.2;
     let d_groove = edge-3.8;
     let groove_env = exp(-d_groove*d_groove/.55)*keep;
     let hole_d = length(vec2f(stitch_u,d_groove));
-    let hole = (1.-smoothstep(.36,.78+fp,hole_d))*keep;
-    let span = vec2f(max(0.,1.35-abs(stitch_u)),d_groove);
+    let hole = (1.-smoothstep(.34,.74+fp,hole_d))*keep;
+    let span = vec2f(max(0.,.95-abs(stitch_u)),d_groove);
     let thread_d = length(span);
-    let thread = (1.-smoothstep(.24,.56+fp,thread_d))*keep;
+    let thread = (1.-smoothstep(.24,.54+fp,thread_d))*keep;
     let groove_n = (d_groove/.55)*groove_env*v_hat*.42;
-    let hole_n = (vec2f(stitch_u,d_groove)/max(.15,hole_d))*hole*.45;
-    let thread_n = (-span/max(.12,thread_d))*thread*.55;
+    let hole_n = (vec2f(stitch_u,d_groove)/max(.15,hole_d))*hole*.40;
+    let thread_n = (-span/max(.12,thread_d))*thread*.46;
     let stitch_grad = groove_n + (hole_n.x*u_hat+hole_n.y*v_hat) + (thread_n.x*u_hat+thread_n.y*v_hat);
-    let cord_wear = .42+.52*smoothstep(-.34,.52,age.x+.45*grit.x);
-    let edge_rub = (1.-smoothstep(.8,3.2,edge))*(.45+.55*age.x);
-    let leather_base = vec3f(.034,.021,.014)*(.78+.38*age.x+.28*pebble.x*keep_fine);
-    let leather_worn = mix(leather_base,vec3f(.066,.042,.028),.44*edge_rub);
-    let leather_dust = mix(leather_worn,vec3f(.105,.098,.088),.26*groove_env*soot_zone);
-    let cord = mix(leather_dust,vec3f(.125,.092,.058)*cord_wear,thread)*(1.-.66*hole-.22*groove_env);
+    let cord_wear = (.35+.55*smoothstep(-.38,.52,age.x+.52*grit.x))*(1.-.38*soot_zone);
+    let edge_rub = (1.-smoothstep(.8,3.2,edge))*(.42+.52*age.x);
+    let leather_base = vec3f(.030,.019,.013)*(.78+.38*age.x+.28*pebble.x*keep_fine);
+    let leather_worn = mix(leather_base,vec3f(.058,.038,.025),.42*edge_rub);
+    let leather_dust = mix(leather_worn,vec3f(.086,.080,.072),.24*groove_env*soot_zone);
+    // Dark waxed brown-charcoal thread (eliminates bright dashed-highway collar markings).
+    let thread_col = vec3f(.048,.036,.026)*cord_wear;
+    let cord = mix(leather_dust,thread_col,thread)*(1.-.46*hole-.24*groove_env);
 
-    let metal_n = normalize(n+.115*peen_grad+.042*age.yzw+.082*keep*grit.yzw+.095*gouge_a*scour_a.yzw);
+    let metal_n = normalize(n+.115*peen_grad+.042*age.yzw+.082*keep*grit.yzw+.024*scratch_g);
     let leather_n = normalize(n+.055*age.yzw+.11*keep_fine*pebble.yzw+.07*keep*grit.yzw+stitch_grad);
     let final_n = normalize(mix(metal_n,leather_n,chart.z));
 
-    let metal_alpha = clamp(.38+.18*oxide+.14*soot_zone+.20*ash-.24*wear,.15,.74);
-    let leather_alpha = clamp(.56+.12*groove_env-.16*edge_rub-.10*thread,.34,.72);
+    let metal_alpha = clamp(.48+.16*oxide+.16*soot_zone+.18*ash-.22*wear,.26,.78);
+    let leather_alpha = clamp(.56+.12*groove_env-.16*edge_rub-.10*thread,.36,.74);
     let alpha = mix(metal_alpha,leather_alpha,chart.z);
-    let metal = saturate(.90-.52*oxide-.20*soot_zone-.42*ash+.22*wear)*(1.-chart.z);
+    let metal = saturate(.86-.50*oxide-.22*soot_zone-.40*ash+.18*wear)*(1.-chart.z);
     return GorgetFinish(mix(metal_col,cord,chart.z),final_n,alpha,metal);
 }

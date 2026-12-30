@@ -228,6 +228,190 @@ def laplacian_smooth_region(p, tri, weights, iters, lam):
         p[rows] += (lam*weights[rows, None])*(mean-p[rows])
 
 
+def extend_bust_shoulders(p, template, g, tri):
+    """Extend and gently close the lower cut shoulder shell past the bust frame.
+
+    Keeps the exact GNM vertex and triangle counts while lowering boundary
+    rings 0..4 well below y_ndc = -1.05 in front, 3/4, profile, and low-rim views.
+    """
+    ends = np.stack((tri, np.roll(tri, -1, axis=1)), axis=2).reshape(-1, 2)
+    e, count = np.unique(np.sort(ends, axis=1), axis=0, return_counts=True)
+    bnd = np.unique(e[count == 1].ravel())
+    sbv = bnd[g["skin_exterior"][bnd]]
+    require(len(sbv) == 110, f"unexpected shoulder boundary count {len(sbv)}")
+
+    # Partition rings 0..4 outward from the cut edge via BFS (max y ~= 144 mm,
+    # well below jaw, ears, hockey mask, and scalp).
+    ring_id = np.full(len(p), -1, dtype=int)
+    ring_id[sbv] = 0
+    frontier = np.zeros(len(p), dtype=bool)
+    frontier[sbv] = True
+    a, b = e.T
+    for r in range(1, 5):
+        nxt = np.zeros(len(p), dtype=bool)
+        nxt[a[frontier[b]]] = True
+        nxt[b[frontier[a]]] = True
+        nxt &= ring_id < 0
+        ring_id[nxt] = r
+        frontier = nxt
+
+    # Drop every boundary vertex smoothly down to y <= 8 mm (below the bottom
+    # edge of every portrait/low-rim/profile frustum) and tuck slightly inward
+    # so the bust silhouette reads as a solid closed torso instead of a thin rim.
+    center_xz = template[sbv][:, [0, 2]].mean(axis=0)
+    y_target = 8.0
+    drop_frac = (1.0, 0.72, 0.42, 0.16, 0.0)
+    tuck_frac = (0.985, 0.995, 1.00, 1.00, 1.00)
+    for r, (df, tf) in enumerate(zip(drop_frac, tuck_frac)):
+        if df == 0.0 and tf == 1.0:
+            continue
+        ids = np.flatnonzero(ring_id == r)
+        if len(ids) == 0:
+            continue
+        drop = np.maximum(p[ids, 1] - y_target, 0.0) * df
+        p[ids, 1] -= drop
+        if tf != 1.0:
+            p[ids, 0] = center_xz[0] + (p[ids, 0] - center_xz[0]) * tf
+            p[ids, 2] = center_xz[1] + (p[ids, 2] - center_xz[1]) * tf
+
+
+def apply_archetype_anatomy(p, template, subject, g):
+    """Distinct per-archetype orbital, lid, brow, cheek, nose, lip, and jaw anatomy.
+
+    Evaluated smoothly in template coordinates across the entire eye-socket wall
+    (anterior + posterior margins move cohesively, preserving tarsal thickness)
+    and wrapped tangentially along each globe sphere so neutral apertures differ
+    by >= 0.4 mm across all five identities while staying clear of the cornea.
+    """
+    ramp = smoothstep_np
+    tx, ty, tz = template.T
+    ax = np.abs(tx)
+    side = np.where(tx >= 0.0, 1.0, -1.0)
+    non_rigid = ~(g["eyes"] | g["upper_teeth_and_gums"] | g["lower_teeth_and_gums"] | g["tongue"])
+    skin_ext = g["skin_exterior"] & ~g["eye_sockets"] & ~g["upper_lip"] & ~g["lower_lip"] & ~g["ears"]
+    mouth_ok = g["skin_exterior"] | g["upper_lip"] | g["lower_lip"] | g["mouth_sock"]
+
+    # (upper_dy, lower_dy, canthal_tilt_mm, width_dx_mm, hood_drop_mm, hood_fwd_mm,
+    #  bag_fwd_mm, trough_back_mm, brow_dy_mm, brow_fwd_mm, malar_fwd_mm,
+    #  nasolabial_back_mm, alar_back_mm, lip_fwd_mm, jowl_drop_mm, neck_sag_mm)
+    specs = (
+        # s0 Fair-58M: mature hooded upper lid (~9.4 mm), distinct lower-lid bag
+        # rolling into cheek, deeper nasolabial & alar return.
+        (-0.88, -0.10, -0.45, 0.05, 0.72, 0.65, 1.15, 0.62, -0.45, 0.75, 0.45, 0.95, 0.70, 0.00, 0.35, 0.25),
+        # s1 Dark-46M: broader sculpted brow ridge & lateral orbital plane (~9.8 mm),
+        # slight upward canthal tilt & fuller malar/lip structure.
+        (-0.40, -0.04, 0.60, 0.72, 0.18, 0.45, 0.25, 0.15, -0.25, 1.75, 1.25, 0.25, 0.20, 0.85, 0.00, 0.00),
+        # s2 Silvan-28F: crisp upward almond canthal tilt (~10.9 mm), delicate upper
+        # lid fold & refined lip roll.
+        (0.58, -0.08, 1.65, 0.85, -0.10, 0.00, 0.00, 0.00, 0.65, 0.15, 0.65, 0.00, 0.10, 0.55, 0.00, 0.00),
+        # s3 Orc-45M: heavy loaded predatory brow socket compressing upper aperture
+        # (~8.3 mm), recessed orbital shadow & rugged brow/jaw.
+        (-1.24, 0.46, 0.20, 0.35, 1.25, 1.60, 0.40, 0.45, -2.15, 3.10, 1.10, 0.80, 0.65, 0.35, 0.00, 0.00),
+        # s4 Elder-74F: drooping upper hood (~8.9 mm), pronounced lower-lid tear
+        # trough, cheek descent & submental/neck aging.
+        (-1.22, 0.08, -0.95, -0.10, 1.10, 0.80, 1.05, 1.25, -0.85, 0.35, -0.40, 1.35, 0.80, -0.25, 1.55, 1.45),
+    )
+    (up_dy, lo_dy, tilt_mm, width_dx, hood_drop, hood_fwd,
+     bag_fwd, trough_back, brow_dy, brow_fwd, malar_fwd,
+     nl_back, alar_back, lip_fwd, jowl_drop, neck_sag) = specs[subject]
+
+    # Per-eye local coordinates (ox increases medially->laterally).
+    left = tx >= 0.0
+    centers = GLOBE_CENTERS[left.astype(int)]
+    ox = side * (tx - centers[:, 0])
+    oy = ty - centers[:, 1]
+    oz = tz - centers[:, 2]
+    r_xy = np.hypot(ox, oy)
+    in_orbit = non_rigid * ramp(100.0, 105.5, tz) * ramp(21.5, 15.0, r_xy)
+    # Tight lid band spans medial (-10.2) to lateral (+12.8) mm across the socket.
+    t_canth = np.clip((ox + 10.2) / 23.0, 0.0, 1.0)
+    arch = np.sin(np.pi * t_canth)
+    upper_w = ramp(-3.2, 0.4, oy) * ramp(11.0, 5.2, oy)
+    lower_w = ramp(-1.8, -4.6, oy) * ramp(-13.5, -7.8, oy)
+    lat_w = ramp(0.45, 1.0, t_canth)
+    med_w = ramp(0.55, 0.0, t_canth)
+
+    # Record pre-edit socket displacement so we can project dz along the globe.
+    old_dy = p[:, 1] - centers[:, 1]
+    dy_orb = in_orbit * (
+        up_dy * upper_w * (0.45 + 0.55 * arch)
+        + lo_dy * lower_w * (0.40 + 0.60 * arch)
+        + tilt_mm * (lat_w - 0.30 * med_w) * ramp(9.0, 2.0, np.abs(oy + 2.4))
+    )
+    dx_orb = in_orbit * width_dx * side * lat_w * ramp(10.0, 3.0, np.abs(oy + 2.3))
+
+    # Project vertical/horizontal eyelid motion onto the globe shell (R ~= 14.95 mm)
+    # so lids maintain smooth tangential curvature instead of shearing into the cornea.
+    sock_w = np.where(g["eye_sockets"], 1.0, 0.0) * ramp(15.5, 12.0, r_xy)
+    r_sphere = 14.95
+    old_d2 = np.minimum((p[:, 0] - centers[:, 0])**2 + old_dy**2, r_sphere**2 - 4.0)
+    new_d2 = np.minimum((p[:, 0] + dx_orb - centers[:, 0])**2 + (old_dy + dy_orb)**2, r_sphere**2 - 4.0)
+    dz_wrap = sock_w * (np.sqrt(r_sphere**2 - new_d2) - np.sqrt(r_sphere**2 - old_d2))
+    # Subtle socket recess for the predatory orc under-brow plane.
+    dz_recess = -0.85 * (subject == 3) * in_orbit * ramp(14.5, 9.5, r_xy) * ramp(-2.0, 4.0, oy) * (1.0 - sock_w)
+
+    p[:, 0] += dx_orb
+    p[:, 1] += dy_orb
+    p[:, 2] += dz_wrap + dz_recess
+
+    # Upper-lid hooding & brow ridge / lateral orbital plane.
+    brow_env = np.exp(-0.5 * (((ox - 1.5) / 14.5)**2 + ((oy - 13.5) / 6.2)**2)) * ramp(96.0, 110.0, tz)
+    hood_env = np.exp(-0.5 * (((ox - 4.8) / 8.8)**2 + ((oy - 6.8) / 3.8)**2)) * ramp(102.0, 108.5, tz)
+    hood_mask = skin_ext * (1.0 - ramp(0.0, 1.0, sock_w))
+    p[:, 1] += skin_ext * (brow_dy * brow_env - hood_drop * hood_env)
+    p[:, 2] += skin_ext * brow_fwd * brow_env + hood_mask * hood_fwd * hood_env
+    if subject == 1:
+        # Broader sculpted lateral orbital plane on Dark-46M.
+        lat_orb = skin_ext * np.exp(-0.5 * (((ax - 46.5) / 8.5)**2 + ((ty - 303.0) / 11.0)**2)) * ramp(78.0, 98.0, tz)
+        p[:, 0] += side * 1.15 * lat_orb
+        p[:, 2] += 0.90 * lat_orb
+    if subject == 3:
+        # Glabellar predatory overhang scowl.
+        glab = skin_ext * np.exp(-0.5 * ((ax / 11.0)**2 + ((ty - 315.5) / 7.0)**2)) * ramp(108.0, 122.0, tz)
+        p[:, 1] -= 1.3 * glab
+        p[:, 2] += 2.2 * glab
+
+    # Lower-lid fat bag & tear trough / lid-cheek break.
+    bag = skin_ext * np.exp(-0.5 * (((ox + 0.5) / 9.2)**2 + ((oy + 10.6) / 3.6)**2)) * ramp(102.0, 111.0, tz)
+    trough = skin_ext * np.exp(-0.5 * (((ox + 2.8) / 9.5)**2 + ((oy + 15.8) / 3.2)**2)) * ramp(102.0, 112.0, tz)
+    p[:, 2] += bag_fwd * bag - trough_back * trough
+    if bag_fwd > 0.5:
+        p[:, 1] -= 0.40 * bag_fwd * bag
+
+    # Malar eminence.
+    malar = skin_ext * np.exp(-0.5 * (((ax - 42.0) / 14.0)**2 + ((ty - 279.0) / 14.0)**2)) * ramp(82.0, 106.0, tz)
+    p[:, 2] += malar_fwd * malar
+    p[:, 0] += side * 0.45 * malar_fwd * malar
+
+    # Nasolabial fold crease & alar base return.
+    # Line runs from alar rim (|x|=16, y=262) down-outward to (|x|=34, y=224).
+    nl_u = np.clip(((ax - 16.0) * 18.0 + (ty - 262.0) * -38.0) / (18.0**2 + 38.0**2), 0.0, 1.0)
+    nl_dist = np.hypot(ax - (16.0 + 18.0 * nl_u), ty - (262.0 - 38.0 * nl_u))
+    nl_fold = skin_ext * ramp(6.2, 1.6, nl_dist) * ramp(0.0, 0.15, nl_u) * ramp(1.0, 0.80, nl_u) * ramp(104.0, 120.0, tz)
+    nl_ridge = skin_ext * np.exp(-0.5 * ((nl_dist - 6.8) / 3.6)**2) * ramp(0.0, 0.2, nl_u) * ramp(1.0, 0.82, nl_u) * ramp(102.0, 118.0, tz)
+    alar = skin_ext * np.exp(-0.5 * (((ax - 18.5) / 4.2)**2 + ((ty - 262.5) / 5.0)**2)) * ramp(112.0, 124.0, tz)
+    p[:, 2] += -nl_back * nl_fold + 0.55 * nl_back * nl_ridge - alar_back * alar
+
+    # Lip body & refined vermilion roll.
+    if lip_fwd != 0.0:
+        lip_env = mouth_ok * np.exp(-0.5 * ((ax / 18.5)**2 + ((ty - 232.0) / 8.0)**2)) * ramp(118.0, 129.0, tz)
+        p[:, 2] += lip_fwd * lip_env
+        if subject == 2:
+            roll = (g["upper_lip"] | g["lower_lip"]) * np.exp(-0.5 * ((ax / 15.0)**2 + ((ty - 232.5) / 5.5)**2)) * ramp(122.0, 131.0, tz)
+            p[:, 2] += 0.35 * roll
+
+    # Cheek descent, jowl fullness & submental/anterior neck aging.
+    if jowl_drop > 0.0:
+        jowl = skin_ext * np.exp(-0.5 * (((ax - 35.0) / 14.0)**2 + ((ty - 216.0) / 13.0)**2)) * ramp(68.0, 98.0, tz)
+        p[:, 1] -= jowl_drop * jowl
+        p[:, 0] += side * 0.55 * jowl_drop * jowl
+        p[:, 2] += 0.50 * jowl_drop * jowl
+    if neck_sag > 0.0:
+        subm = skin_ext * np.exp(-0.5 * ((ax / 28.0)**2 + ((ty - 178.0) / 17.0)**2)) * ramp(42.0, 82.0, tz)
+        p[:, 1] -= neck_sag * subm
+        p[:, 2] += 0.85 * neck_sag * subm
+
+
 def repair_archetype_neutral(p, template, subject, g, tri, mirror):
     """Repair the decoded cage before subdivision and drape frame construction."""
     tx, y, z = template.T
@@ -252,8 +436,6 @@ def repair_archetype_neutral(p, template, subject, g, tri, mirror):
         # displacement, preserving the template's spacing across the seam.
         p[:, 0] -= (p[:, 0]-tx)*neck*ramp(10, 0, x)
         relax(neck, 8, .50*.85)
-        upper = (~g["eyes"])*ramp(18, 24, x)*ramp(44, 38, x)*ramp(303.2, 305.5, y)
-        p[:, 1] += .8*upper*ramp(316, 310.5, y)*ramp(102, 109, z)
         glabella = exterior*ramp(14, 6, x)*np.exp(-.5*((y-314)/8)**2)*ramp(105, 118, z)
         laplacian_smooth_region(p, tri, glabella, 6, .45)
     if subject == 2:
@@ -299,6 +481,9 @@ def repair_archetype_neutral(p, template, subject, g, tri, mirror):
         delta = p-template
         laplacian_smooth_region(delta, tri, corridor, 8, .45)
         p[corridor > 0] = (template+delta)[corridor > 0]
+
+    apply_archetype_anatomy(p, template, subject, g)
+    extend_bust_shoulders(p, template, g, tri)
 
 
 def expand(body, subject, template, basis, g, tri, mirror):
@@ -559,7 +744,220 @@ def lip_feather(p, tri, masks):
     return offset
 
 
-def mesh_rows(p, expr, drape, masks, quads, uv, pose, has_tusks):
+def hemisphere_cavity_ao(p, n, active_tri, active_verts, ray_count=16, radius=24.0):
+    """Deterministic pure-numpy cosine-weighted hemisphere solid-angle AO.
+
+    Clusters active vertices into 16 mm 3D cells, culls triangles by bounding
+    sphere and cell half-space, and runs vectorized scalar Moller-Trumbore
+    occlusion with smooth far fade (full solid-angle block inside 0.55*radius).
+    """
+    n_verts = len(p)
+    ao = np.ones(n_verts, dtype=np.float32)
+    tri_p = p[active_tri].astype(np.float32)
+    v0 = tri_p[:, 0]
+    e1 = tri_p[:, 1] - v0
+    e2 = tri_p[:, 2] - v0
+    tc = tri_p.mean(axis=1)
+    tr = np.sqrt(np.max(np.sum((tri_p - tc[:, None, :]) ** 2, axis=2), axis=1))
+    v0x, v0y, v0z = v0[:, 0], v0[:, 1], v0[:, 2]
+    e1x, e1y, e1z = e1[:, 0], e1[:, 1], e1[:, 2]
+    e2x, e2y, e2z = e2[:, 0], e2[:, 1], e2[:, 2]
+
+    # Fixed golden-angle cosine-weighted hemisphere directions in local frame.
+    idx = np.arange(ray_count, dtype=np.float32)
+    u = (idx + 0.5) / ray_count
+    sin_t = np.sqrt(u)
+    cos_t = np.sqrt(np.maximum(0.0, 1.0 - u))
+    phi = idx * np.float32(2.399963229728653)
+    local_dirs = np.stack((sin_t * np.cos(phi), sin_t * np.sin(phi), cos_t), axis=1)
+
+    vids_all = np.flatnonzero(active_verts)
+    pts = p[vids_all].astype(np.float32)
+    nrm = n[vids_all].astype(np.float32)
+    cell_size = np.float32(16.0)
+    keys = np.floor((pts - pts.min(axis=0)) / cell_size).astype(np.int32)
+    flat_key = keys[:, 0] * 4096 + keys[:, 1] * 64 + keys[:, 2]
+    order = np.argsort(flat_key, kind="stable")
+    flat_key = flat_key[order]
+    vids_all = vids_all[order]
+    pts = pts[order]
+    nrm = nrm[order]
+    cuts = np.flatnonzero(np.r_[True, flat_key[1:] != flat_key[:-1], True])
+
+    rad = np.float32(radius)
+    t_full = np.float32(0.55 * radius)
+    inv_fade = np.float32(1.0 / (0.45 * radius))
+    t_min = np.float32(0.18)
+    for start, stop in zip(cuts[:-1], cuts[1:]):
+        cp = pts[start:stop]
+        cn = nrm[start:stop]
+        cc = 0.5 * (cp.min(axis=0) + cp.max(axis=0))
+        cr = float(np.sqrt(np.sum((cp - cc) ** 2, axis=1).max()))
+        lim = cr + float(rad)
+        d_tri = tc - cc
+        d2 = d_tri[:, 0] ** 2 + d_tri[:, 1] ** 2 + d_tri[:, 2] ** 2
+        bound = lim + tr
+        cand = np.flatnonzero(d2 <= bound * bound)
+        if len(cand) == 0:
+            continue
+        # Conservative positive-hemisphere culling when cell normals agree.
+        cn_m = cn.mean(axis=0)
+        cn_len = float(np.linalg.norm(cn_m))
+        if cn_len > 0.35:
+            cn_u = cn_m / cn_len
+            min_dot = float((cn @ cn_u).min())
+            if min_dot > 0.2:
+                sin_th = float(np.sqrt(max(0.0, 1.0 - min_dot * min_dot)))
+                rel = d_tri[cand]
+                dist_est = np.maximum(0.0, np.sqrt(d2[cand]) - tr[cand])
+                keep = (rel @ cn_u) + tr[cand] + cr + dist_est * sin_th >= -0.5
+                cand = cand[keep]
+                if len(cand) == 0:
+                    continue
+
+        # Stable orthonormal tangent frame per vertex.
+        up = np.where(np.abs(cn[:, 2:3]) > 0.9,
+                      np.array([1.0, 0.0, 0.0], np.float32),
+                      np.array([0.0, 0.0, 1.0], np.float32))
+        tx = np.cross(up, cn)
+        tx /= np.maximum(np.linalg.norm(tx, axis=1, keepdims=True), 1e-8)
+        ty = np.cross(cn, tx)
+        rays = (local_dirs[None, :, 0:1] * tx[:, None, :]
+                + local_dirs[None, :, 1:2] * ty[:, None, :]
+                + local_dirs[None, :, 2:3] * cn[:, None, :])
+        orig = cp + t_min * cn
+        sv0x, sv0y, sv0z = v0x[cand], v0y[cand], v0z[cand]
+        se1x, se1y, se1z = e1x[cand], e1y[cand], e1z[cand]
+        se2x, se2y, se2z = e2x[cand], e2y[cand], e2z[cand]
+
+        m = len(cp)
+        occ_max = np.zeros((m, ray_count), dtype=np.float32)
+        ox, oy, oz = orig[:, 0:1], orig[:, 1:2], orig[:, 2:3]
+        for r in range(ray_count):
+            dx, dy, dz = rays[:, r, 0:1], rays[:, r, 1:2], rays[:, r, 2:3]
+            best = occ_max[:, r]
+            for cs in range(0, len(cand), 512):
+                ce = min(cs + 512, len(cand))
+                a1x = se1x[cs:ce][None, :]
+                a1y = se1y[cs:ce][None, :]
+                a1z = se1z[cs:ce][None, :]
+                a2x = se2x[cs:ce][None, :]
+                a2y = se2y[cs:ce][None, :]
+                a2z = se2z[cs:ce][None, :]
+                hx = dy * a2z - dz * a2y
+                hy = dz * a2x - dx * a2z
+                hz = dx * a2y - dy * a2x
+                det = a1x * hx + a1y * hy + a1z * hz
+                valid = np.abs(det) > 1e-7
+                inv = np.zeros_like(det)
+                inv[valid] = 1.0 / det[valid]
+                txv = ox - sv0x[cs:ce][None, :]
+                tyv = oy - sv0y[cs:ce][None, :]
+                tzv = oz - sv0z[cs:ce][None, :]
+                u_b = (txv * hx + tyv * hy + tzv * hz) * inv
+                valid &= (u_b >= 0.0) & (u_b <= 1.0)
+                if not valid.any():
+                    continue
+                qx = tyv * a1z - tzv * a1y
+                qy = tzv * a1x - txv * a1z
+                qz = txv * a1y - tyv * a1x
+                v_b = (dx * qx + dy * qy + dz * qz) * inv
+                valid &= (v_b >= 0.0) & (u_b + v_b <= 1.0)
+                if not valid.any():
+                    continue
+                t_hit = (a2x * qx + a2y * qy + a2z * qz) * inv
+                valid &= (t_hit >= t_min) & (t_hit < rad)
+                if valid.any():
+                    # Full solid-angle hit inside 0.55*radius, smooth fade to radius.
+                    fade = np.clip((rad - t_hit) * inv_fade, 0.0, 1.0)
+                    fade = fade * fade * (3.0 - 2.0 * fade)
+                    w = np.where(valid, fade, 0.0).max(axis=1)
+                    np.maximum(best, w, out=best)
+
+        ao[vids_all[start:stop]] = np.clip(1.0 - occ_max.mean(axis=1), 0.035, 1.0)
+    return ao
+
+
+def cavity_depth_ao(p, n, masks, base_ao, nose_mask):
+    """Apply explicit nasal-interior, ear-bowl, and oral-corner occlusion.
+
+    Nostril interiors drop below AO=0.15 (down to ~0.04) using Nobody's
+    exponential depth curve A_nose = 0.035 + 0.965 * exp(-(d/2.6)^1.5),
+    without touching the exterior nose tip, bridge, columella, or alar wing.
+    Strictly keeps AO >= 0.035 so pass_head.wgsl's v.p_ao.w > 0 check holds.
+    """
+    ao = base_ao.copy()
+    ramp = smoothstep_np
+    skin = masks[:, 0] > 0.5
+    ear = masks[:, 8] > 0.5
+    lip = (masks[:, 6] + masks[:, 7]) > 0.5
+    oral_sock = masks[:, 12] > 0.5
+
+    if nose_mask is not None:
+        nose = (nose_mask > 0.5) & skin
+        nose_pts = p[nose]
+        if len(nose_pts):
+            # Locate the anterior tip apex (median of frontmost 5% nose verts)
+            # so long/drooped nose tips (s0/s1/s2) never clip the nostril dome.
+            tip_y = float(np.median(nose_pts[nose_pts[:, 2] >= np.percentile(nose_pts[:, 2], 95), 1]))
+            for side in (-1.0, 1.0):
+                sn = nose & (side * p[:, 0] > 1.8) & (p[:, 1] < tip_y + 0.5)
+                pocket = sn & (n[:, 1] < -0.58) & (side * p[:, 0] < 15.8) & (p[:, 1] < tip_y - 0.5)
+                if not pocket.any():
+                    continue
+                pp = p[pocket]
+                rim_z = float(np.percentile(pp[:, 2], 88))
+                rim_y = float(np.percentile(pp[:, 1], 18))
+                cx = float(np.median(pp[:, 0]))
+                cy_top = float(np.percentile(pp[:, 1], 88))
+                sx = side * p[:, 0]
+                # Elliptical aperture spans each nostril opening while excluding
+                # the exterior columella (|x| < 2.2), outer alar wing (|x| > 15),
+                # nose tip (z > rim_z + 1.0), and lower philtrum (y < rim_y - 3.6).
+                x_in = ramp(2.4, 4.6, sx) * ramp(14.8, 12.2, sx)
+                # Posterior cavity wall (behind rim_z - 0.8) and dome ceiling (n.y < -0.35).
+                back_depth = np.maximum(0.0, (rim_z - 0.8) - p[:, 2]) * ramp(rim_y - 4.0, rim_y - 0.5, p[:, 1]) * ramp(cy_top + 2.2, cy_top + 0.1, p[:, 1])
+                ceil_depth = np.maximum(0.0, p[:, 1] - (rim_y - 1.2)) * ramp(-0.35, -0.68, n[:, 1]) * ramp(rim_z + 2.0, rim_z - 0.5, p[:, 2])
+                inner_wall = np.maximum(0.0, (13.6 - np.abs(p[:, 0] - cx)) * 0.45) * ramp(-0.20, -0.60, n[:, 1]) * ramp(rim_z + 1.5, rim_z - 1.8, p[:, 2]) * ramp(rim_y - 1.2, rim_y + 0.8, p[:, 1])
+                d_nose = sn * x_in * (1.05 * back_depth + 1.65 * ceil_depth + 0.70 * inner_wall)
+                # Ensure the deepest cavity interior (both ceiling and recessed +Z back wall)
+                # reaches Nobody-level dark occlusion (< 0.15) cleanly.
+                a_nose = 0.035 + 0.965 * np.exp(-np.power(d_nose / 2.6, 1.5))
+                ao = np.minimum(ao, a_nose)
+
+    # Ear concha bowl & external auditory meatus occlusion.
+    if ear.any():
+        ep = p[ear]
+        for side in (-1.0, 1.0):
+            se = ear & (side * p[:, 0] > 0.0)
+            if not se.any():
+                continue
+            sx = side * p[:, 0]
+            x_outer = float(np.percentile(sx[se], 90))
+            depth_x = np.maximum(0.0, x_outer - sx - 5.5)
+            bowl_y = np.exp(-0.5 * ((p[:, 1] - 269.0) / 13.5)**2)
+            bowl_z = np.exp(-0.5 * ((p[:, 2] - 18.5) / 8.5)**2)
+            d_ear = se * depth_x * bowl_y * bowl_z * 0.85
+            a_ear = 0.08 + 0.92 * np.exp(-np.power(d_ear / 3.2, 1.4))
+            ao = np.minimum(ao, a_ear)
+
+    # Oral corners (commissures) & inner oral lining.
+    if lip.any():
+        lp = p[lip]
+        corner_x = float(np.percentile(np.abs(lp[:, 0]), 94))
+        corner_y = float(np.median(lp[np.abs(lp[:, 0]) > corner_x - 3.5, 1]))
+        corner_z = float(np.median(lp[np.abs(lp[:, 0]) > corner_x - 3.5, 2]))
+        d_corner = np.hypot((np.abs(p[:, 0]) - corner_x) / 3.8, (p[:, 1] - corner_y) / 3.2)
+        in_corner = (skin | lip | oral_sock) * ramp(1.4, 0.2, d_corner) * ramp(corner_z + 4.0, corner_z - 1.5, p[:, 2])
+        a_corner = 0.10 + 0.90 * (1.0 - 0.82 * in_corner)
+        ao = np.minimum(ao, a_corner)
+    if oral_sock.any():
+        ao = np.where(oral_sock, np.minimum(ao, 0.18), ao)
+
+    return np.clip(ao, 0.035, 1.0)
+
+
+def mesh_rows(p, expr, drape, masks, quads, uv, pose, has_tusks, nose_mask=None, base_ao=None):
     tri = triangles(quads)
     charts = triangles(uv)
     comp = np.argmax(masks[:, :6], axis=1)
@@ -579,6 +977,8 @@ def mesh_rows(p, expr, drape, masks, quads, uv, pose, has_tusks):
     expr = np.vstack((expr, jaw))
     drape = np.vstack((drape, np.zeros_like(tooth)))
     masks = np.vstack((masks, np.zeros((len(tooth), masks.shape[1]))))
+    if nose_mask is not None:
+        nose_mask = np.r_[nose_mask, np.zeros(len(tooth))]
     lid = masks[:, 9]*masks[:, 10]
     neutral = p.copy()
     endpoint = p+expr+drape
@@ -597,22 +997,30 @@ def mesh_rows(p, expr, drape, masks, quads, uv, pose, has_tusks):
     if not has_tusks:
         n[-len(tooth):] = end[-len(tooth):] = (0, 0, 1)
 
-    # One-ring normal rate (per mm) and signed concavity. Repeated edges
-    # contribute once for each adjacent triangle, identically on all CPUs.
+    # One-ring normal rate (per mm). Repeated edges contribute once for each
+    # adjacent triangle, identically on all CPUs.
     a, b = tri.ravel(), np.roll(tri, -1, axis=1).ravel()
     edge = neutral[b]-neutral[a]
     length = np.maximum(.02, np.linalg.norm(edge, axis=1))
     degree = np.maximum(1, np.bincount(a, minlength=len(p)))
     curvature = np.bincount(a, np.linalg.norm(n[b]-n[a], axis=1)/length, minlength=len(p))/degree
     concave = np.bincount(a, np.sum(n[a]*edge, axis=1)/length, minlength=len(p))/degree
-    ao = np.clip(1-1.8*concave, .35, 1)
+    if base_ao is None:
+        active_verts = np.zeros(len(p), dtype=bool)
+        active_verts[active.ravel()] = True
+        ray_ao = hemisphere_cavity_ao(neutral, n, active, active_verts)
+    else:
+        ray_ao = np.r_[base_ao, np.ones(len(tooth))]
+    ao = cavity_depth_ao(neutral, n, masks, ray_ao, nose_mask)
+    if not has_tusks:
+        ao[-len(tooth):] = 1.0
     # The ear field distinguishes the convex helix from its hollow. The
     # film only needs the magnitude of the same one-ring normal rate.
     curvature[(masks[:, 8] > .5) & (concave < 0)] *= -1
     geom = np.column_stack((neutral, curvature, n, ao, masks[:, 6:10]))
     motion = np.column_stack((expr, lid, end, masks[:, 11], drape, lip_feather(neutral, tri, masks)))
     return (geom.reshape(-1, 4), motion.reshape(-1, 4), topo,
-            neutral[:-len(tooth)], endpoint[:-len(tooth)], safety)
+            neutral[:-len(tooth)], endpoint[:-len(tooth)], safety, ray_ao[:-len(tooth)])
 
 
 def pack(magic, tiers):
@@ -698,6 +1106,8 @@ def bake(asset_root=ROOT):
     masks = np.column_stack([g[key] for key in channels]).astype(float)
     # Classify the shared faces once. Subject crease weights only move points.
     refined_masks = refine(masks, CREASES[0])
+    nose_mask = g["nose_region"].astype(float)
+    refined_nose_mask = refine(nose_mask[:, None], CREASES[0])[:, 0]
     base, smooth, optics, archives = [], [], [], []
     lids, planes = [], []
     geom, motion, topo = [[], []], [[], []], [[], []]
@@ -731,9 +1141,15 @@ def bake(asset_root=ROOT):
         refined = refine(np.column_stack((p, expr, drape)), CREASES[s])
         require(refined.shape == (70956, 9), "incorrect subdivided vertex count")
         tiers, skull = [], []
+        ray_ao_tier0 = None
         for tier, args in enumerate(((p, expr, drape, masks, q, uv),
                                      (*np.hsplit(refined, 3), refined_masks, child, child_uv))):
-            a, b, c, posed, endpoint, safety = mesh_rows(*args, pose, has_tusks)
+            tier_nose = nose_mask if tier == 0 else refined_nose_mask
+            tier_base_ao = None if tier == 0 else refine(ray_ao_tier0[:, None], CREASES[s])[:, 0]
+            a, b, c, posed, endpoint, safety, ray_ao = mesh_rows(
+                *args, pose, has_tusks, nose_mask=tier_nose, base_ao=tier_base_ao)
+            if tier == 0:
+                ray_ao_tier0 = ray_ao
             tiers.append(safety)
             mask = args[3]
             scalp = (mask[:, 9] > .5) & (mask[:, 8] < .5) & (posed[:, 1] >= 205)

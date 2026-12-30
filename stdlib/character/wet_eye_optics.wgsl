@@ -685,26 +685,64 @@ fn weye_incident(lamp: WEYE_Light) -> vec3f {
     return max(lamp.irradiance,vec3f(0.0))*saturate(lamp.visibility);
 }
 
-// Tangent-plane rectangle with a sharp core and diffuse edge.
-// Normalize by a small-box approximation to projected solid angle.
+// Exact frontal projected solid angle of a tangent-plane rectangle with
+// angular half-tangents s = (width/(2*dist), height/(2*dist)).
+fn weye_rect_form_factor(s: vec2f) -> f32 {
+    let inv = inverseSqrt(vec2f(1.0) + s * s);
+    let terms = (s * inv) * atan(s.yx * inv);
+    return 2.0 * (terms.x + terms.y);
+}
+
+// Odd-extended Abramowitz-Stegun 7.1.26 error function (max error < 1.5e-7).
+fn weye_erf(x: f32) -> f32 {
+    let a = abs(x);
+    let t = 1.0 / (1.0 + 0.3275911 * a);
+    let p = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741
+            + t * (-1.453152027 + t * 1.061405429))));
+    let r = 1.0 - p * exp(-a * a);
+    return select(-r, r, x >= 0.0);
+}
+
+// Tangent-plane two-zone nested softbox (0.65 outer diffuser, 0.35 inner 55% core)
+// normalized by its exact nested projected solid angle so radiance matches
+// plens_make_softbox / ltc_softbox_two_zone with zero fill/key inflation mismatch.
+// Retain signed panel coordinates before abs() so the diffuser seam is single.
 fn weye_softbox(ray: vec3f, lamp: WEYE_Light, blur: f32) -> vec3f {
     let l = weye_unit(lamp.direction);
-    let z = dot(ray,l);
+    let z = dot(ray, l);
     if (lamp.visibility <= 0.0 || z <= 0.0) { return vec3f(0); }
-    let up = select(vec3f(0,1,0),vec3f(0,0,1),abs(l.y)>0.98);
-    let x = weye_unit(cross(up,l));
-    let y = cross(l,x);
-    let size = max(lamp.half_size,vec2f(0.01));
-    let uv = abs(vec2f(dot(ray,x),dot(ray,y)))/(max(z,0.01)*size);
-    let d = max(uv.x,uv.y);
-    let w = clamp(blur/min(size.x,size.y),0.025,1.0);
-    let core = 1.0-smoothstep(1.0-w,1.0+w,d);
-    let halo_width = clamp(0.12/min(size.x,size.y),w,1.0);
-    let halo = 1.0-smoothstep(1.0-halo_width,1.0+halo_width,d);
-    let projected = 3.35*size.x*size.y/(1.0+0.57*dot(size,size));
-    // Nested diffuser. Concentrate flux inside the central 55% rectangle.
-    let core_hot = 1.0+1.50*(1.0-smoothstep(.45,.72,d));
-    return weye_incident(lamp)*(smoothstep(0.0,.25,z)*(.9*core*core_hot+.1*halo)/projected);
+    let up = select(vec3f(0, 1, 0), vec3f(0, 0, 1), abs(l.y) > 0.98);
+    let x = weye_unit(cross(up, l));
+    let y = cross(l, x);
+    let size = max(lamp.half_size, vec2f(0.01));
+    let panel = vec2f(dot(ray, x), dot(ray, y)) / (max(z, 0.01) * size);
+    let uv = abs(panel);
+    let w = clamp(vec2f(blur) / size, vec2f(0.025), vec2f(1.0));
+    let edge = vec2f(1.0) - smoothstep(vec2f(1.0) - w, vec2f(1.0) + w, uv);
+    let outer = edge.x * edge.y;
+    let hw = clamp(vec2f(0.12) / size, w, vec2f(1.0));
+    let halo_edge = vec2f(1.0) - smoothstep(vec2f(1.0) - hw, vec2f(1.0) + hw, uv);
+    let halo = halo_edge.x * halo_edge.y;
+    let wi = min(w, vec2f(0.55));
+    let core_edge = vec2f(1.0) - smoothstep(vec2f(0.55) - wi, vec2f(0.55) + wi, uv);
+    let inner = core_edge.x * core_edge.y;
+    let f_outer = weye_rect_form_factor(size);
+    let f_core = weye_rect_form_factor(0.55 * size);
+    let projected = mix(f_core, f_outer, 0.65);
+    let profile = 0.65 * (0.94 * outer + 0.06 * halo) + 0.35 * inner;
+    // Single off-axis vertical diffuser seam on signed panel.x, energy-normalized
+    // across outer and core zones so integrated reflected flux stays within 1%.
+    let seam_w0 = 0.04;
+    let seam_w = sqrt(seam_w0 * seam_w0 + 0.1225 * w.x * w.x);
+    let seam_a = 0.28 * (seam_w0 / seam_w);
+    let seam = 1.0 - seam_a * weye_bell((panel.x - 0.42) / seam_w);
+    let seam_area = seam_a * seam_w * 0.886226925;
+    let loss_outer = 0.5 * seam_area
+        * (weye_erf((1.0 - 0.42) / seam_w) + weye_erf((1.0 + 0.42) / seam_w));
+    let loss_core = (1.0 / 1.1) * seam_area
+        * (weye_erf((0.55 - 0.42) / seam_w) + weye_erf((0.55 + 0.42) / seam_w));
+    let seam_norm = projected / max(1e-6, projected - (0.65 * f_outer * loss_outer + 0.35 * f_core * loss_core));
+    return weye_incident(lamp) * (smoothstep(0.0, 0.25, z) * profile * seam * seam_norm / max(projected, 1e-6));
 }
 
 // One lash distribution for both the aperture shadow and visible ribbons.
@@ -855,10 +893,11 @@ fn weye_shade_eye_with_rim(eye: WEYE_Eye, h: WEYE_Hit, key: WEYE_Light, fill: WE
     if (open <= 0.0) { return vec3f(0); }
     let seed = h.optics.seed;
     let f = weye_entry_light(eye,p,fl,0.74+fp,fp,seed);
+    let u = saturate((p.x-eye.span_mm.x)/max(.001,eye.span_mm.y-eye.span_mm.x));
+    let lids = weye_lids(eye,u);
     var tissue = vec3f(0);
     if (h.iris_weight < 1.0) {
         let k = max(weye_entry_light(eye,p,kl,1.15+fp,fp,seed),vec3f(.24,.21,.19));
-        let lids = weye_lids(eye,(p.x-eye.span_mm.x)/max(.001,eye.span_mm.y-eye.span_mm.x));
         let upper = mix(.42,1.,smoothstep(0.,3.2,lids.y-p.y));
         let lower = mix(.76,1.,smoothstep(0.,1.4,p.y-lids.x));
         let side = min(p.x-eye.span_mm.x,eye.span_mm.y-p.x);
@@ -868,11 +907,21 @@ fn weye_shade_eye_with_rim(eye: WEYE_Eye, h: WEYE_Hit, key: WEYE_Light, fill: WE
                                       + ib*f*saturate((dot(n,fl)+.22)/1.22));
     }
     if (h.iris_weight > 0.0) {
+        // Humanoit asymmetric eyelid margin contact on iris indirect/bounce light,
+        // plus open-eye gap gating on residual light so closed lids never glow.
+        let a = lids.y - p.y;
+        let b = p.y - lids.x;
+        let corners = smoothstep(0.02, 0.31, u) * (1.0 - smoothstep(0.76, 1.0, u));
+        let contact = (0.16 + 0.84 * smoothstep(-0.6, 4.8, a))
+                    * (0.33 + 0.67 * smoothstep(-0.13, 1.87, b))
+                    * mix(0.47, 1.0, corners);
+        let iris_contact = 0.65 + 0.35 * contact;
+        let open_gap = smoothstep(0.12, 2.8, a + b);
         let entry = vec3f(caustic.entry_mm,weye_cap_z(caustic.entry_mm));
         // Scattered eyelid light survives a blocked chief ray. Keep the
         // separate geometric flags on the view and the specular ray.
-        let k = max(weye_entry_light(eye,entry*scale,kl,1.55+fp,fp,seed),vec3f(.32,.28,.25));
-        let fill_entry = max(f,vec3f(.30,.27,.24));
+        let k = max(weye_entry_light(eye,entry*scale,kl,1.55+fp,fp,seed),vec3f(.32,.28,.25)*open_gap);
+        let fill_entry = max(f,vec3f(.30,.27,.24)*open_gap);
         let bounce = vec3f(.24,.19,.15)*(.35*ik+.65*ib+sky);
         let shadow = weye_crypt_shadow(h,caustic.entry_mm);
         let iris_n = weye_stroma(h.iris_mm.xy,h.pupil,seed,h.fp).normal;
@@ -881,7 +930,7 @@ fn weye_shade_eye_with_rim(eye: WEYE_Eye, h: WEYE_Hit, key: WEYE_Light, fill: WE
         let tilt = clamp(dot(iris_n,incoming)/max(0.15,incoming.z),0.0,2.0);
         let direct = max(vec3f(0),caustic.rgb)*smoothstep(0.0,0.05,kl.z)*k*shadow*tilt;
         let root = 0.34*smoothstep(4.0,5.6,length(h.iris_mm.xy))*saturate(kl.z)*k;
-        let iris = h.iris_color*(sky+bounce+ik*(direct+root)
+        let iris = h.iris_color*((sky+bounce)*iris_contact*open_gap+ik*(direct+root)
                               + ib*fill_entry*(.35+.65*saturate(dot(iris_n,fl))));
         tissue = mix(tissue,iris,h.iris_weight);
     }
@@ -1099,6 +1148,10 @@ fn weye_shade_wet_vertex(wet: WEYE_Vertex, view: vec3f, key: WEYE_Light,
 // loses coverage instead of becoming a full pixel of white.
 fn weye_shade_tear_meniscus(eye: WEYE_Eye, uv: vec2f, side: f32, age: f32, fp_mm: f32,
                             view: vec3f, key: WEYE_Light, fill: WEYE_Light, ambient: vec3f) -> vec4f {
+    let lids = weye_lids(eye,uv.x);
+    let open_eye = smoothstep(0.12,2.8,lids.y-lids.x);
+    let lid_open = smoothstep(0.06,0.30,lids.y-lids.x);
+    if (lid_open <= 0.0) { return vec4f(0); }
     let arc = weye_tear_arc(eye,uv.x,side,age);
     let du = weye_margin(eye,saturate(uv.x+0.001),side)
            - weye_margin(eye,saturate(uv.x-0.001),side);
@@ -1120,7 +1173,22 @@ fn weye_shade_tear_meniscus(eye: WEYE_Eye, uv: vec2f, side: f32, age: f32, fp_mm
         sum += w*weye_shade_wet_vertex(wet,view,key,fill,ambient);
         weight += w;
     }
-    return sum/max(weight,5.0*fp/max(hi-lo,0.0001));
+    var tear = (sum/max(weight,5.0*fp/max(hi-lo,0.0001)))*lid_open;
+    // Metric lower tear meniscus filament in mm along the projected arc:
+    // variance-matched filter W^2 = 0.065^2 + fp^2/6 with gain 0.065/W conserves
+    // integrated flux across 2x zoom and drops cleanly to 0 on lid closure.
+    if (side < 0.0 && open_eye > 0.0) {
+        let mid = weye_arc_point(arc,0.5);
+        let arc_height = abs(dot(axis,arc[2]-arc[0]));
+        let shift = min(0.035,0.2*arc_height)*sin(41.0*uv.x);
+        let d = dot(axis,weye_arc_point(arc,uv.y)-mid)-shift;
+        let w_fil = sqrt(0.065*0.065+fp*fp/6.0);
+        let line = (0.065/w_fil)*weye_bell(d/w_fil);
+        let corners = smoothstep(0.02,0.20,uv.x)*(1.0-smoothstep(0.80,0.98,uv.x));
+        let fil_energy = (0.22*weye_incident(key)+0.35*weye_incident(fill))/3.14159265;
+        tear = vec4f(tear.rgb+open_eye*corners*line*tear.a*fil_energy,tear.a);
+    }
+    return tear;
 }
 
 // gzPinarYuk / gzPinarIsil. Re-evaluate on the interpolated patch UV.
