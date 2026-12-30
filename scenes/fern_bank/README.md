@@ -2,6 +2,35 @@
 
 A procedural limestone gorge, close studies and an immersed camera. The [rendering notes](../../docs/ravine/loft-fern-bank.md) explain how the rock, plants, daylight and water fit together. The [verification notes](verify/README.md) describe the numerical limits. No downloaded assets are needed to render the scene.
 
+## Around the bend
+
+![Afternoon light behind the crossing](../../docs/ravine/figures/fern-bend.webp)
+
+Run this from the repository root. The original shot remains the default. This view holds the camera above the pool with an exposed bank on the right and a narrower approach to the source.
+
+```sh
+mkdir -p out/fern-bank
+tools/gpu_lock.sh target/lab/loft render scenes/fern_bank/main.loft \
+  --size 2304x1296 --repeat open_sample..remember=33 --live pixel_width=0.174078 \
+  --live meander=1 --live cascade=.91 --live skylight=1 --live patina=.94 \
+  --live silt=1.89 --live season_s=2.34 --live aperture_mm=3 --live sun_power=1.5 \
+  --live air=1.24 --live width=12.210921 --live yaw=3.195578 --live pitch=.425848 \
+  --live focal_mm=23.8 --live aim_x=.73 --live aim_y=1.37 --live aim_z=-4.23 \
+  --live sun_yaw=-108 --live sun_pitch=61 --live seed=12 \
+  --out out/fern-bank/bend.webp
+```
+
+For a 960 × 540 comparison use 9 samples and `pixel_width=0.333333`. To see another distribution of trees and light, change seed to 73, sun yaw to −104, pitch of the sun to 62, season time to 1.32, cascade to .84 and air to 1.53.
+
+* `meander` reshapes the sand and fractured ledges, opens the glade behind the arch and moves the plants that root in those surfaces. Use 0 or 1 for the two layouts. A change invalidates geometry and shadow caches. The tilted shelves and chipped sill are also in the reflected and shadow views.
+* `cascade` adds a second strand, drifting foam, droplets, impact spray and mist. For launch speed v and drop y, age is 2y/(v + √(v² + 2gy)). Evaluating each parcel at shutter time minus age gives the lower sheet its own stretching pattern.
+* `skylight` moves the canopy opening and its lighting target together. The light on the river, airborne mist and wet rocks depends on the openings in the actual scene.
+* `patina` varies exposed stone, moss, wet specular response and leaf age. Above 0.5 the trunks switch to [procedural fibrous bark](../bark_lens/README.md). To compare the two bark shaders in isolation use the dedicated study there.
+
+On a Vast RTX 4080 Super with Vulkan, both 960 × 540 nine-sample images reproduced the same PNG hash across two runs each. With all four controls zero, 7 of 518,400 default pixels differed from the initial frame by a single 8-bit level. These checks establish repeatability on that device. They do not establish a speedup or cross-device equality.
+
+Three independent model reviewers preferred the Ravine reference to the pre-polish view at 960 × 540. Two preferred that Loft view to the earlier Fern Bank. A last reviewer ranked the reference, the smaller broken palm crowns, the earlier large crowns, then the original view. Rock faces and moss still need more irregular transitions. Keep the earlier view available as a control.
+
 ## First picture
 
 From the Loft root with the lab binaries already built, use the following commands on the shared Mac. Elsewhere use the same Loft commands with the local binary paths and the appropriate device reservation.

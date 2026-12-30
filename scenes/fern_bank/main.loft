@@ -54,6 +54,11 @@ param moss_fibre: f = 1 in 0..1
 # exposure use about 1/sqrt(N). Leave at one for a single pinhole ray.
 param pixel_width: f = 1 in 0.0625..1
 
+param meander: f = 0 in 0..1
+param cascade: f = 0 in 0..1
+param skylight: f = 0 in 0..1
+param patina: f = 0 in 0..1
+
 fn specimen() -> v4 { [subject,form,finish,growth] }
 fn habitat() -> v4 { [seed,water_y,season_s,fill] }
 fn lens() -> v4 { [width,yaw,pitch,focal_mm] }
@@ -62,6 +67,7 @@ fn source() -> v4 { [sun_yaw,sun_pitch,sun_power,directionality] }
 fn readings() -> v4 { [channel,bounce,sky,air] }
 
 fn footprint() -> f { pixel_width }
+fn river_bend() -> v4 { [meander,cascade,skylight,patina] }
 fn aperture_light() -> f { openings }
 fn river() -> v4 { [leaf_light,surface_waves,shoal,silt] }
 fn detail() -> v4 { [relief,aperture_mm,cuticle,moss_fibre] }
@@ -94,7 +100,7 @@ target Previous: rgba16f view
 target Exposure: rgba16f view
 
 schedule Main {
-  table(Controls,row: Quartet,capacity: 10)
+  table(Controls,row: Quartet,capacity: 11)
   table(Sites,row: Pair,capacity: 153728)
   table(Mesh,row: Vertex,capacity: 5588736)
   table(Banks,row: Packed,capacity: 6992640)
@@ -107,7 +113,7 @@ schedule Main {
   pass settings reads [FrameUniform] writes [Controls] {
     dispatch("settings.wgsl","set_controls",1,specimen: specimen,habitat: habitat,
       lens: lens,look: look,source: source,readings: readings,detail: detail,aperture_light: aperture_light,
-      river: river,footprint: footprint)
+      river: river,footprint: footprint,river_bend: river_bend)
   }
   # Root positions are barycentric points on the displaced, submitted mesh.
   pass rocks reads [FrameUniform,Controls] writes [Mesh as OutMesh] {

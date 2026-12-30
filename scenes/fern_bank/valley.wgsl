@@ -29,24 +29,40 @@ fn bar_line(z:f32)->f32 {
     // A narrow scour channel at the head widens below the arch.
     // The dry clasts and wrack use the same contour as the sand.
     let scour=.418*exp(-.284*(z+3.124)*(z+3.124));
+    // The bypass behind the downstream boulder undercuts the reveal.
+    // Let the same contour carry the scattered gravel around the turn.
+    let inlet=1.76*exp(-1.36*(z+5.14)*(z+5.14));
     return 1.319+scour+.223*(z+2.)+.186*max(0.,z+3.11)*(z+3.11)
-        +.136*head*head+.114*cos(z*2.73+.41)+.047*cos(6.61*z+2.32);
+        +.136*head*head+.114*cos(z*2.73+.41)+.047*cos(6.61*z+2.32)
+        +bend().x*(inlet+.19*exp(-1.18*(z+3.14)*(z+3.14)));
 }
 fn valley_floor(xz:vec2f)->f32 {
     let x=xz.x;
     let z=xz.y;
     let river=x-.04-.862*cos(.46*z);
-    let bend=exp(-.278*river*river);
-    let deep=-.312-1.164*bend-.32*exp(-.67*dot(xz-vec2f(-.9,-10.4),xz-vec2f(-.9,-10.4)));
+    let pool=exp(-.278*river*river);
+    let deep=-.312-1.164*pool-.32*exp(-.67*dot(xz-vec2f(-.9,-10.4),xz-vec2f(-.9,-10.4)));
     let dx=x-bar_line(z)+.054*cos(8.72*x+1.49*z);
     let steep=smoothstep(-4.56,-2.737,z);
     // Saturated sand rolls over into the pool at a steeper angle.
     // Keep the exposed slope and its surveyed waterline unchanged.
     let bank=.108*dx+(.445+.264*steep)*min(0.,dx)+.279*max(0.,dx-1.58)
         -.214*smoothstep(.067,.926,-dx);
-    let wet_terrace=1.-smoothstep(.51,1.94,length((xz-vec2f(2.57,-6.03))*vec2f(.728,.82)));
+    let terrace=1.-smoothstep(.51,1.94,length((xz-vec2f(2.57,-6.03))*vec2f(.728,.82)));
+    // The far shoal tapers obliquely into the water, leaving the rock
+    // surrounded by a continuous shallow channel at ordinary water level.
+    let wet_terrace=terrace*(1.-bend().x*smoothstep(-6.38,-5.51,z-.38*(x-2.)));
     let high=.41*max(0.,-x-1.46);
-    let h=max(deep+high,mix(bank,.116+.071*(x-2.21),wet_terrace));
+    // A crescent of sand banks against the upstream cliff. Lift the
+    // back of the shoal into the light, sloping down to the bypass.
+    let shoreward=smoothstep(1.24,2.53,x+.147*(z+7.));
+    let rise=.41*smoothstep(6.05,8.42,-z);
+    let berm=bend().x*shoreward*smoothstep(-9.31,-8.31,z)*rise;
+    let bed=max(deep+high,mix(bank,.116+.071*(x-2.21),wet_terrace)+berm);
+    // Leave a submerged plinth beneath the outer foot and its apron.
+    // A continuous trench through the rock would strand it in midwater.
+    let apron=(xz-vec2f(.787,-5.124))*vec2f(1.067,.764);
+    let h=bed+bend().x*max(0.,-.209-.583*max(0.,dot(apron,apron)-.62)-bed);
     return h+.028*sin(5.13*x+3.28*z)*sin(4.91*z-1.93*x)
         +.013*cos(12.*x+18.1*z+.76*sin(13.*x))+.045*cos(.72*x+2.31*z);
 }
@@ -82,7 +98,14 @@ fn valley_stone(id:u32)->Stone {
     let seed=seed_of_bank();
     let k=seed+id*641u;
     if id==1u {return Stone(vec3f(-.787,-.146,1.747),vec3f(1.239,.768,.924),-.379,seed);}
-    if id==BRIDGE {return Stone(vec3f(2.013,.237,-4.849),vec3f(1.56,1.34,.72),-.283,k);}
+    if id==BRIDGE {
+        let t=bend().x;
+        // Translating the breach preserves the bedding angle and keeps
+        // the original yaw constant for shader trigonometry.
+        let home=Stone(vec3f(2.013,.237,-4.849),vec3f(1.56,1.34,.72),-.283,k);
+        if t==0. {return home;}
+        return Stone(home.centre+t*vec3f(.187,0.,-.551),home.size,home.yaw,k);
+    }
     if id>=GRAVEL {
         // Sorted into bars parallel to the submerged toe. Boulders
         // catch the coarser grains where the bed flattens.
@@ -108,7 +131,18 @@ fn valley_stone(id:u32)->Stone {
             vec3f(.649,1.166,1.212),vec3f(.451,.322,.696),
             vec3f(.573,.429,.61),vec3f(.623,.807,.779),
             vec3f(.681,.504,.974),vec3f(.897,.523,.91));
-        return Stone(centres[id-2u],sizes[id-2u],(rand(k+318u)-.5)*1.41,k);
+        var centre=centres[id-2u];
+        var size=sizes[id-2u];
+        if id==6u {
+            centre+=bend().x*vec3f(.016,-.041,-.452);
+            size+=bend().x*vec3f(.036,.013,.087);
+        }
+        if id==7u {
+            // Broken footfall laps over the upstream joint.
+            centre+=bend().x*vec3f(.036,-.084,-.178);
+            size+=bend().x*vec3f(.079,-.122,.065);
+        }
+        return Stone(centre,size,(rand(k+318u)-.5)*1.41,k);
     }
     if id>=173u {
         // Secondary shoulders break the high skyline and occlude the ends
@@ -123,7 +157,12 @@ fn valley_stone(id:u32)->Stone {
             vec3f(.867,1.864,1.592),vec3f(1.164,2.576,1.59),
             vec3f(.612,1.91,1.283),vec3f(1.259,1.629,1.472),
             vec3f(1.521,1.901,1.236),vec3f(1.886,2.687,2.184));
-        return Stone(centres[id-173u],sizes[id-173u],.91*(rand(k)-.6),k);
+        var centre=centres[id-173u];
+        // A notch right through the high strata admits light above
+        // the shoal, even at the back edge of the low arch.
+        if id==178u {centre+=bend().x*vec3f(.717,.153,.428);}
+        if id==180u {centre+=bend().x*vec3f(1.048,.0,-.958);}
+        return Stone(centre,sizes[id-173u],.91*(rand(k)-.6),k);
     }
     let small=id>=42u;
     if id<15u {
@@ -148,6 +187,10 @@ fn valley_stone(id:u32)->Stone {
     let gravel_bar=select(.0,.51+.592*rand(k+62u),small && id%3u==0u);
     var xz=vec2f(line+drift+gravel_bar,z);
     if id%5u==3u {xz=vec2f(-1.12-.26*rand(k),2.38-4.91*rand(k+127u));}
+    if small && id%11u==3u {
+        let shoal=vec2f(1.968+.631*rand(k+17u),-6.15-.58*rand(k+27u));
+        xz+=bend().x*(shoal-xz);
+    }
     let r=select(.053+.109*pow(rand(k+1u),2.),.016+.054*pow(rand(k+1u),2.),small);
     let axes=r*vec3f(1.,.283+.491*rand(k+3u),.47+.63*rand(k+4u));
     return Stone(horizontal(xz,on_bar(xz)+axes.y*(.063+.194*rand(k+5u))),axes,

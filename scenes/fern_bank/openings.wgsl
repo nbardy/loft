@@ -2,12 +2,24 @@
 // from the sandbar. Each has its own central shadow projection.
 struct Aperture { origin:vec3f, frame:mat3x3f, slope:f32, radius:f32 }
 fn light_opening(i:u32)->Aperture {
+    let arch=bend().x;
+    let light=bend().z;
+    // The glade opens behind the vault. Keep its projection on the dry
+    // side of the inlet as the lip of the bridge moves upstream.
+    let glade=mix(vec3f(1.993,1.459,-5.94),vec3f(2.28,1.92,-6.97),arch);
+    // Centre the reflected patch on the sand that is still above water
+    // after the bypass opens. Its penumbra now reaches the east wall.
+    let bar=mix(vec3f(1.799,.361,-3.61),vec3f(2.184,.423,-2.842),arch);
     let origins=array<vec3f,6>(vec3f(.316,3.81,.328),vec3f(1.186,3.288,-1.527),
-        vec3f(-.719,2.216,-3.339),vec3f(1.799,.361,-3.61),vec3f(-.53,5.178,-7.57),vec3f(1.993,1.459,-5.94));
-    let aim=array<vec3f,6>(vec3f(-1.962,1.867,-.27),vec3f(2.66,.077,-1.54),
-        vec3f(1.086,.779,-4.48),vec3f(1.731,1.87,-4.58),vec3f(-.592,2.83,-10.78),vec3f(2.366,.0,-5.753));
-    let radii=array<f32,6>(1.432,1.416,1.344,1.029,1.762,.84);
-    let slope=array<f32,6>(.919,1.17,1.636,1.63,1.551,2.18);
+        vec3f(-.719,2.216,-3.339),bar,crown_gap(),glade);
+    let aim=array<vec3f,6>(
+        mix(vec3f(-1.962,1.867,-.27),vec3f(-1.92,1.87,-.63),light),vec3f(2.66,.077,-1.54),
+        mix(vec3f(1.086,.779,-4.48),vec3f(1.08,.82,-4.95),arch),
+        mix(vec3f(1.731,1.87,-4.58),vec3f(2.87,1.79,-3.73),arch),
+        crown_target(),
+        mix(vec3f(2.366,.0,-5.753),vec3f(2.31,.23,-6.78),arch));
+    let radii=array<f32,6>(1.432,1.416,1.344,mix(1.029,1.271,arch),1.762,mix(.84,1.1,arch));
+    let slope=array<f32,6>(.919,mix(1.17,.93,light),1.636,mix(1.63,1.93,arch),mix(1.551,1.39,light),mix(2.18,1.41,light));
     let p=origins[i];
     let d=normalize(aim[i]-p);
     let x=normalize(cross(UP,d));
@@ -79,7 +91,14 @@ fn from_opening(i:u32,source:u32)->vec4f {
         } else {
             let gap=outside(p,UP);
             let green=select(vec3f(.703,.828,.673),vec3f(.90,.917,.693),i==1u);
-            light+=green*gap+sun*vec3f(.523,.594,.241);
+            // A break in the crown admits cool open sky. The two lower
+            // gaps look through dry leaves onto the sunlit gravel.
+            let low=i==1u || i==5u;
+            let ambient=select(vec3f(.591,.704,.706),vec3f(.892,.683,.382),low);
+            let overhead=select(ambient,vec3f(.855,.923,.986),i==4u);
+            let transmitted=select(vec3f(.443,.518,.285),vec3f(.793,.505,.197),low);
+            let beam=select(transmitted,vec3f(.526,.526,.472),i==4u);
+            light+=mix(green,overhead,bend().z)*gap+sun*mix(vec3f(.523,.594,.241),beam,bend().z);
         }
         seen+=v;
     }
@@ -111,7 +130,10 @@ fn aperture_visibility(a:Aperture,i:u32,p:vec3f,n:vec3f,quality:u32)->f32 {
     let projection=clip.xy*vec2f(.5,-.5)/clip.w+.5;
     let radial=length(projection-.5)*2.;
     if radial>=1. {return 0.;}
-    let fade=1.-smoothstep(.612,1.,radial);
+    // Spread the penumbra of the high opening across the cliff. A hard
+    // core makes the first exposed rock read like a vertical light strip.
+    let core=select(.441,.155,i==4u);
+    let fade=1.-smoothstep(mix(.612,core,bend().z),1.,radial);
     let cosine=max(.234,abs(facing)/max(.001,length(a.origin-p)));
     let tilt=vec2f(dot(front,a.frame[0]),-dot(front,a.frame[1]))/cosine;
     let dims=vec2i(textureDimensions(WallZ));
@@ -165,6 +187,7 @@ fn aperture_visibility(a:Aperture,i:u32,p:vec3f,n:vec3f,quality:u32)->f32 {
 fn opening_light(p:vec3f,n:vec3f,m:Tissue,v:vec3f,quality:u32)->vec3f {
     if !wilderness() || Controls[6].w<=0. {return vec3f(0.);}
     let scale=array<f32,6>(2.384,2.673,6.212,7.914,4.698,4.829);
+    let gap_scale=array<f32,6>(3.24,2.56,4.82,4.89,5.69,1.63);
     var sum=vec3f(0.);
     for(var i=0u;i<6u;i++){
         let bounce=select(1.,Controls[5].y,i==3u);
@@ -182,12 +205,17 @@ fn opening_light(p:vec3f,n:vec3f,m:Tissue,v:vec3f,quality:u32)->vec3f {
         let area=a.radius*a.radius;
         let projected=area/(area+r*r);
         let falloff=smoothstep(.17,1.206,r)*(1.-smoothstep(3.772,6.643,r));
-        let direct=dl*visibility*scale[i]*projected*falloff*bounce;
+        let direct=dl*visibility*mix(scale[i],gap_scale[i],bend().z)*projected*falloff*bounce;
         let lambert=m.body*max(0.,cosine)+m.transmission*max(0.,-cosine);
         let glossy_n=safe_unit(mix(m.normal,m.water_normal,m.film));
         let rough=mix(m.rough,m.water_rough,m.film);
         let disk_width=clamp(sqrt(rough*rough+sqrt(projected)*.601),.32,1.);
-        let spec=ggx(glossy_n,d,v,disk_width,.027,UP,1.);
+        // A disk of angular radius theta adds sin²(theta)/4 variance
+        // per axis. Half-vector slopes move half as far as light rays.
+        // Combine the trace with GGX alpha² before recovering roughness.
+        let width=sqrt(sqrt(rough*rough*rough*rough+.125*projected));
+        let film=bend().w*m.film;
+        let spec=ggx(glossy_n,d,v,mix(disk_width,clamp(width,.252,1.),film),mix(.027,.021,film),UP,1.);
         sum+=direct*(lambert*m.cavity*.969+spec);
     }
     return Controls[6].w*sum;

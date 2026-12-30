@@ -14,14 +14,21 @@ fn bamboo(i:u32)->BankVertex {
     let origins=array<vec2f,4>(vec2f(3.628,-1.124),vec2f(3.957,-.631),
         vec2f(3.283,-6.47),vec2f(3.293,-3.551));
     let off=polar(2.39996323*f32(j)+.36*rand(k))*sqrt(.005+.046*rand(k+3u));
-    let xz=origins[stand]+off;
+    // Move the two closest clumps up the slope. Only the tips of the
+    // leaning canes emerge from the fern skirt beside the sand.
+    let thicket=array<vec2f,4>(vec2f(4.595,-.523),vec2f(4.302,.138),
+        vec2f(3.59,-6.683),vec2f(3.986,-3.255));
+    let t=bend().x;
+    let xz=origins[stand]+off+t*(thicket[stand]-origins[stand]);
     let base=horizontal(xz,on_bar(xz)-.061);
     let h=3.726+2.36*rand(k+4u);
     // Rhizomes spread laterally. Older outside culms bow over the
     // stream while the younger stems reach up through the middle.
     let rim=smoothstep(-.124,.194,-off.x);
     let lean=vec2f(-(.547+1.171*rand(k+5u)+1.138*rim),1.349*(rand(k+6u)-.5));
-    let v=river_bamboo_vertex(i%BMB_VERTICES,k,base,lean+off*2.522,h,clock_s());
+    let height=h*(1.-t*select(.236,.419,stand<2u));
+    let arc=(lean+off*2.522)*(1.-t*select(.429,.581,stand<2u));
+    let v=river_bamboo_vertex(i%BMB_VERTICES,k,base,arc,height,clock_s());
     return point(v.p,v.n,v.uv,plant_code(u32(v.kind),v.age,v.tone));
 }
 

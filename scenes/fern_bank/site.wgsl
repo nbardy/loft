@@ -1,6 +1,11 @@
 //@import "packed.wgsl"
 // Coordinates in metres. +Y up. Camera and light use the same compass.
 @group(1) @binding(0) var<storage,read> Controls:array<vec4f>;
+
+// Keep the source visible to spray and the opening that admits the light together.
+fn bend()->vec4f {return Controls[10];}
+fn crown_gap()->vec3f {return mix(vec3f(-.53,5.178,-7.57),vec3f(-.38,3.65,-7.62),bend().z);}
+fn crown_target()->vec3f {return mix(vec3f(-.592,2.83,-10.78),vec3f(-1.62,1.89,-9.12),bend().z);}
 const UP=vec3f(0,1,0);
 const TURN=6.28318530718;
 const CLAY=2u;

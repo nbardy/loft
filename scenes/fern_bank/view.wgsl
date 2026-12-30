@@ -273,7 +273,13 @@ fn sun_visibility(p:vec3f,n:vec3f,pixel:f32,quality:u32)->f32 {
     return vis*inv_q;
 }
 fn key_rgb()->vec3f {
-    if wilderness() {return Controls[4].z*vec3f(3.268,2.909,2.374);}
+    if wilderness() {
+        // Longer paths redden direct sunlight while the open sky stays cool.
+        let slant=clamp(1./max(.2,sunlight().y)-1.,0.,1.7);
+        let beam=vec3f(3.268,2.909,2.374);
+        let tint=exp(vec3f(-.046,-.238,-.584)*slant);
+        return Controls[4].z*beam*mix(vec3f(1.),tint,bend().z);
+    }
     return Controls[4].z*select(vec3f(2.04,1.80,1.45),vec3f(1.66,1.55,1.36),studio()!=0u);
 }
 fn outside(p:vec3f,d:vec3f)->vec3f {

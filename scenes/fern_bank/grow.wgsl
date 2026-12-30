@@ -44,6 +44,17 @@ fn stone_corner(i:u32,res:u32,first:u32)->BankVertex {
     if wilderness() && (id==174u || id==177u || id==173u) {
         return living_rock(cut_shoulder(v,id,s),id,s,res);
     }
+    if wilderness() && id==6u && bend().x>0. {
+        // Rolling abrasion softens the outline of the detached block.
+        // Scale each dimensionless radius r to (1-k)r+k. The radial
+        // eigenvalue is 1-k, giving the inverse transpose below.
+        let q=v.p/s.size;
+        let r=length(q);
+        let k=.469*bend().x;
+        let p=v.p*(1.-k+k/r);
+        let n=v.n+(k*dot(v.n,v.p)/((1.-k)*r*r*r))*(q/s.size);
+        return living_rock(BedrockVertex(p,normalize(n)),id,s,res);
+    }
     return living_rock(v,id,s,res);
 }
 fn living_rock(v:BedrockVertex,id:u32,s:Stone,res:u32)->BankVertex {
@@ -67,7 +78,9 @@ fn cliff_vertex(i:u32)->BankVertex {
         let s=stone(BRIDGE);
         let v=rock_bridge_vertex(i-405504u,s.key);
         let scaled=BedrockVertex(v.p*REVEAL,normalize(v.n/REVEAL));
-        return living_rock(scaled,BRIDGE,s,64u);
+        // Keep the original branch free of the deformed normal transform.
+        if bend().x==0. {return living_rock(scaled,BRIDGE,s,64u);}
+        return living_rock(erode_arch(scaled),BRIDGE,s,64u);
     }
     let rear=i>=331776u;
     let id=181u+i/165888u;
@@ -204,7 +217,11 @@ fn branch_at(b:Branch,t:f32)->vec3f {
 fn trunk(id:u32)->Branch {
     let k=tuft_key(id+92u);
     let side=select(-1.,1.,id%2u==0u);
-    if wilderness() {return riparian_tree(id,k,side);}
+    if wilderness() {
+        let tree=riparian_tree(id,k,side);
+        if bend().x>0. && side>0. {return move_root(id,tree,bend().x);}
+        return tree;
+    }
     let x=side*(1.57+1.99*rand(k));
     let z=.22-4.12*rand(k+1u);
     let xz=vec2f(x,z);
@@ -415,9 +432,14 @@ fn canopy_vertex(i:u32)->BankVertex {
     return point(a.p,a.n,a.uv,plant_code(u32(a.kind),a.age,a.tone));
 }
 fn fine_trailer(index:u32)->bool {
-    return wilderness() && index>=7213u && index<7244u && index%2u==1u;
+    let ledge=index>=7213u && index<7244u && index%2u==1u;
+    let fringe=index>=7288u && index<7324u && bend().x>0.;
+    return wilderness() && (ledge || fringe);
 }
 fn vine_site(index:u32,k:u32)->Root {
+    if wilderness() && index>=80u && index<116u && bend().x>0. {
+        return curtain(index-80u,k);
+    }
     if fine_trailer(index+7208u) {
         var r=wet_ledge((index-5u)/4u,(vec2f(rand(k+9u),rand(k+13u))-.5)*vec2f(.371,.162));
         if r.pos.y<level()+.137 {return empty_root();}

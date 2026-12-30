@@ -11,7 +11,7 @@ fn river_fern(i:u32)->Root {
         vec2f(.89,.432),vec2f(.71,.613),vec2f(.185,.86),vec2f(.459,.51),vec2f(.833,.625));
     let sizes=array<f32,8>(.568,.464,.361,.72,.552,1.118,.338,.872);
     var r=rock_site(ids[i],0u,uv[i]);
-    r.pos.w=sizes[i];
+    r.pos.w=sizes[i]*(1.-select(0.,.257,i==5u)*bend().x);
     return r;
 }
 // U on side walls increases in the downstream direction, V with height.
@@ -53,6 +53,22 @@ fn hillside(i:u32,k:u32)->Root {
         r=rock_site(id,0u,vec2f(a,b));
         size*=.74;
     }
+    // The leeward ledges carry two overlapping sizes of fern. Put the
+    // rhizomes on the outer shelves, clear of the cliff behind them.
+    if bend().x>0. && (i==11u || i==15u || i==23u || i==25u) {
+        let pocket=array<u32,4>(22u,43u,31u,34u);
+        let j=select(select(0u,1u,i==15u),select(2u,3u,i==25u),i>=23u);
+        r=shelf_site(pocket[j],0u,vec2f(.69+.21*a,.42+.31*b));
+        size=(.44+.38*b)*bend().x;
+    }
+    // Opposed clumps extend behind the narrowest part of the opening,
+    // leaving a winding strip of sand in the light between them.
+    if bend().x>0. && (i==16u || i==21u || i==28u) {
+        let pocket=select(vec2f(2.128,-7.694),vec2f(2.913,-7.446),i==21u);
+        let xz=select(pocket,vec2f(2.167,-6.224),i==28u);
+        r=streambed_site(xz);
+        size=select(.527+.223*b,.306,i==28u)*bend().x;
+    }
     if r.axis.y<-.51 || r.pos.y<level() {return empty_root();}
     r.pos.w=size;
     return r;
@@ -89,7 +105,31 @@ fn palms(i:u32)->BankVertex {
     let p=xz[index];
     let foot=horizontal(p,max(-.417,shore(p)-.133));
     let crown=array<f32,6>(.973,.693,.639,.739,.653,.766);
-    let v=palm_vertex(i%48384u,tuft_key(56791u+index),foot,drift[index],h[index],crown[index],clock_s());
+    let key=tuft_key(56791u+index);
+    let local=i%48384u;
+    let frond=max(4704u,local)-4704u;
+    let weather=bend().x;
+    let span=crown[index]*(1.-weather*select(.103,.163,index==0u));
+    var v:PalmVertex;
+    if weather>0. && frond%4368u>=768u {
+        // Each leaflet still meets the original rachis. The ring uses
+        // neither age nor opening, so storm damage can vary along a row
+        // without moving the socket or changing the shadow mesh.
+        let tree=fp_tree(key,foot,drift[index],h[index],clock_s());
+        var f=fp_frond(tree,frond/4368u);
+        f.span*=span;
+        let leaf=frond%4368u-768u;
+        let pin=leaf/72u;
+        let gust=fp_random(f.key+2791u+53u*(pin/5u));
+        let split=fp_random(f.key+3331u+191u*pin);
+        let torn=smoothstep(.593,1.07,.51*gust+.71*split);
+        f.opening*=1.-weather*(.101+.486*torn);
+        f.age=saturate(f.age+weather*(.215*torn+.227*(gust-.56)));
+        f.tone=saturate(f.tone+weather*.361*(split-.5));
+        v=fp_pinna(f,leaf);
+    } else {
+        v=palm_vertex(local,key,foot,drift[index],h[index],span,clock_s());
+    }
     if v.kind<0. {
         let code=trunk_code(h[index]*(.024+.0092*fp_random(tuft_key(56791u+index)+87u)),h[index]);
         return point(v.p,v.n,v.uv,code);
@@ -141,6 +181,19 @@ fn riparian_tree(id:u32,k:u32,side:f32)->Branch {
     return Branch(horizontal(start,y),horizontal(tilt,height),
         horizontal(polar(rand(k+4u)*TURN)*1.79,.179),.052+.119*rand(k+8u));
 }
+// Keep the established crown positions when stepping the eastern roots
+// back. The tree by the shoal also keeps the midpoint of its first fork.
+fn move_root(id:u32,tree:Branch,t:f32)->Branch {
+    if id==10u {
+        let foot=tree.base.xz+t*vec2f(.895,.262);
+        let delta=horizontal(foot,on_bar(foot)-.218)-tree.base;
+        return Branch(tree.base+delta,tree.chord-delta,tree.bend-2.*delta,tree.radius);
+    }
+    let foot=tree.base.xz+vec2f(t*select(.634,1.119,id>=12u),0.);
+    let y=select(clamp(shore(foot)-.42,-.73,.31),tree.base.y,id==6u);
+    let delta=horizontal(foot,y)-tree.base;
+    return Branch(tree.base+delta,tree.chord-delta,tree.bend,tree.radius);
+}
 fn stream_shoot(i:u32,k:u32)->Root {
     let cluster=i/16u;
     let ids=array<u32,5>(1u,3u,2u,6u,5u);
@@ -175,7 +228,7 @@ fn ledge_plants(i:u32,k:u32)->Root {
         r=rock_site(id,select(0u,1u,b>.61),vec2f(a,b));
         // The exposed downstream block is a windward moss bed. The
         // large taro grows in its lee, with shorter plants on the crest.
-        size*=select(.57,.303,id==9u);
+        size*=select(.57,.303,id==9u)*(1.-select(0.,.442,id==6u)*bend().x);
     } else if i<184u {
         r=rock_site(1u,0u,vec2f(a,b));
         size*=.243;
@@ -189,6 +242,33 @@ fn ledge_plants(i:u32,k:u32)->Root {
     r.axis.w=f32(family);
     return r;
 }
+// The same damp cracks feed upright plants and pendant roots.
+fn eastern_seam(i:u32,a:f32,b:f32)->Root {
+    let ridge=array<vec2f,3>(vec2f(.159,.186),vec2f(.424,.135),vec2f(.662,.24));
+    let uv=ridge[i]+vec2f(.203,.094)*(vec2f(a,b)-.5);
+    return rock_site(179u,1u,uv);
+}
+// Roots hang in tufts growing from actual boughs or the lower rim of
+// the eastern cap. A few errant long strands drop through each tuft.
+fn curtain(i:u32,k:u32)->Root {
+    let group=i/6u;
+    let a=rand(k+9u);
+    let b=rand(k+10u);
+    var r:Root;
+    if group<3u {
+        r=eastern_seam(group,a,b);
+    } else {
+        let id=select(7u,2u,group==3u);
+        let station=array<f32,3>(.412,.187,.338);
+        let f=station[group-3u]+.089*(a-.5);
+        let p=branch_at(trunk(id),f);
+        r=Root(vec4f(p,0.),vec4f(.41-b,-.12,.78,0.));
+    }
+    if r.pos.y<level()+.192 {return empty_root();}
+    let length_m=.464+1.413*pow(rand(k),1.319);
+    r.pos.w=bend().x*min(r.pos.y-level()-.129,length_m);
+    return r;
+}
 fn hanging(i:u32,k:u32)->Root {
     let a=rand(k+9u);
     let b=rand(k+10u);
@@ -198,7 +278,13 @@ fn hanging(i:u32,k:u32)->Root {
     } else if i<36u {
         r=bank_site(i%2u,.18-9.66*a,1.43+4.13*b);
     } else if i<56u {
-        r=cliff_site(BRIDGE,vec2f(.13+.731*a,fract(.879+.28*b)));
+        // Two wet fissures flank the gap. Begin just inside the front
+        // lip so the stems actually fall clear of the exposed rock.
+        let fissure=select(.293,.647,i%3u==1u);
+        let uv=vec2f(.13+.731*a,.879+.28*b);
+        let root_uv=vec2f(fissure+.13*(a-.5),.876+.081*b);
+        let q=uv+bend().x*(root_uv-uv);
+        r=cliff_site(BRIDGE,vec2f(q.x,fract(q.y)));
     } else {
         let id=173u+i%8u;
         r=rock_site(id,select(2u,4u,id>=177u),vec2f(a,.621+.326*b));
@@ -206,6 +292,6 @@ fn hanging(i:u32,k:u32)->Root {
     if r.pos.y<level()+.141 {return empty_root();}
     let length_m=.267+1.94*pow(rand(k),1.632);
     let arch=i>=36u && i<56u;
-    r.pos.w=min(length_m*select(1.,.45,arch),r.pos.y-level()-.08);
+    r.pos.w=min(length_m*select(1.,.45-.124*bend().x,arch),r.pos.y-level()-.08);
     return r;
 }

@@ -236,7 +236,14 @@ fn limestone(p:vec3f,n:vec3f,id:u32,pixel:f32,view:vec3f,bed:f32)->Tissue {
     if id!=SECTION {joint=rock_joint(id,a.q,Stone(vec3f(0.),size,0.,key));}
     if Controls[1].w>=0. {joint.z=Controls[1].w;}
     let finish=select(Controls[0].z,min(Controls[0].z,2.),bed_load(id));
-    let s=karst(a.q,local_n,key,joint,pixel,p.y-level()+a.q.y-xyz.y,finish,moisture(p,id));
+    let humidity=moisture(p,id);
+    let response=select(0.,bend().w*saturate(finish),wilderness());
+    // Hand the moss fraction over to the bank material. At full patina
+    // karst returns the wet mineral beneath the colony, including veins
+    // and pores. A second green coat over opaque moss hid that relief.
+    let growth=response*saturate(finish-2.);
+    let waterline=p.y-level()+a.q.y-xyz.y;
+    let s=karst(a.q,local_n,key,joint,pixel,waterline,finish-growth,humidity);
     if bed_load(id) && finish>0. {
         // Recently tumbled faces have no established colony. Most of the
         // pale quartz survives the abrasion, through a wet film at the toe.
@@ -258,15 +265,88 @@ fn limestone(p:vec3f,n:vec3f,id:u32,pixel:f32,view:vec3f,bed:f32)->Tissue {
         let visible=mix(.226,.968,foot)*sand_visibility(p,n,id);
         let rough=mix(.629,.314,wet);
         let normal=normalize(mix(local_n,s.normal,.521)-.0018*crushed.grad-.00062*grit.grad);
-        return Tissue(diffuse,axes*normal,vec3f(0.),rough,visible,
-            s.coat,0.,axes*s.film_normal,.218,1.);
+        // The wash leaves a continuous skin on exposed polished facets.
+        // Preserve the grit in the diffuse normal. The free surface
+        // follows only the largest chips and disappears below the pool.
+        let skin=wet*smoothstep(.0,.024,p.y-level())*smoothstep(.09,.78,n.y);
+        let film=mix(s.coat,max(s.coat,skin),response);
+        let facet=normalize(s.film_normal-.00084*crushed.grad);
+        let polished=km_rough(.173,.00084*.00084*crushed.lost);
+        let stone_rgb=diffuse*mix(vec3f(1.),vec3f(.826,.88,.954),response);
+        return Tissue(stone_rgb,axes*normal,vec3f(0.),rough,visible,
+            film,0.,axes*mix(s.film_normal,facet,response),mix(.218,polished,response),1.);
     }
     let slope=s.normal/max(.15,dot(local_n,s.normal))-a.grad;
     let film=normalize(s.film_normal-.12*a.grad);
     // Light emerging at a carpet of tips meets a dense layer of
     // green tissue again. Suppress the pale mineral between humid tufts.
-    let pad=select(0.,s.moss*moisture(p,id),wilderness());
+    let pad=select(0.,s.moss*humidity,wilderness());
     let pigment=s.albedo*mix(vec3f(1.),vec3f(1.158,1.319,.563),pad);
+    if response>0. {
+        // Thin dark beds weather back from the chalk. Use one dip across
+        // the intact formation, a local dip on the overturned blocks.
+        // Colour and displaced normals follow the same filtered relief.
+        let intact=id>=181u && id<=185u && id!=BRIDGE;
+        let dip=normalize(select(vec3f(-.116,1.,.064),vec3f(.121,1.,-.168),intact));
+        let along=normalize(vec3f(dip.y,-dip.x,0.));
+        let chart=transpose(mat3x3f(along,dip,cross(along,dip)));
+        let seam_key=select(key,seed_of_bank(),intact);
+        let bedrock=km_oblique(a.q,local_n,vec3f(1.63,9.7,2.81),seam_key+603u,pixel,chart);
+        let laminae=km_oblique(a.q,local_n,vec3f(5.4,28.1,6.3),seam_key+707u,pixel,chart);
+        let slab=km_pocket(bedrock,laminae,.086,.236,pixel);
+        let hollow=joint.y*(1.-joint.z)*(1.-smoothstep(.008,.086,abs(joint.x)));
+        let seep=saturate(finish-1.)*smoothstep(.43,.982,humidity);
+        let shade=(1.-.34*hollow)*(1.-.147*seep);
+        let rock=mix(vec3f(.549,.704,.956),vec3f(.973,.983,1.081),slab.value);
+        let strength=response*(1.-s.moss);
+        let amount_m=.0082*strength;
+        var color=pigment*mix(vec3f(1.),rock*shade,strength);
+        var tilt=amount_m*slab.grad;
+        var lost=amount_m*amount_m*slab.lost;
+        var cover=0.;
+        var cavity=s.cavity;
+        // A chipped crust breaks through the bedding. The same holes
+        // set the dark core, rim slope and unresolved slope variance.
+        let clast=km_oblique(a.q,local_n,vec3f(15.,21.,18.),seam_key+453u,pixel,km_cut);
+        let grit=km_oblique(a.q,local_n,vec3f(59.,86.,81.),seam_key+833u,pixel,km_cut);
+        let pore=km_pocket(clast,grit,.304,.148,pixel);
+        let chip=strength*(1.-.48*slab.value);
+        let depth=.00546*chip;
+        color*=1.+chip*(.263*grit.value-.518*pore.value);
+        tilt-=depth*pore.grad;
+        lost+=depth*depth*pore.lost;
+        cavity*=1.-.31*chip*pore.value;
+        if growth>0. {
+            // Use the same footholds as the geometry. Along a moist bed
+            // roots knit across a shelf, then break into thin strands on
+            // vertical faces. Hard exposed ribs interrupt the mat.
+            let roots=karst_habitat(a.q,local_n,key,joint,waterline,humidity);
+            let shelf=smoothstep(-.16,.68,n.y);
+            let runners=km_oblique(a.q,local_n,vec3f(17.3,6.6,22.7),key+243u,pixel,chart);
+            let strands=km_oblique(a.q,local_n,vec3f(81.,32.,67.),key+447u,pixel,chart);
+            let shoots=km_oblique(a.q,local_n,vec3f(176.,231.,194.),key+929u,pixel,km_cut);
+            let tuft=km_pocket(strands,runners,.049,.249,pixel);
+            let hold=.534+.238*shelf+.167*seep+.219*hollow-.312*slab.value
+                +.287*runners.value+.158*laminae.value;
+            let spread=smoothstep(.032,.724,roots*(1.+.193*strands.value));
+            let bank=smoothstep(.21,.94,humidity)*smoothstep(-.43,.36,n.y);
+            cover=growth*sqrt(spread)*clamp(hold+.221*tuft.value+.436*bank,.093,.981);
+            // Restrict yellowing to dry tips. Most of the contrast comes
+            // from relief, with subpixel fibres broadening the lobe.
+            let tip=saturate(.493+.264*strands.value+.289*shoots.value+.164*shelf-.219*seep);
+            let tuft_rgb=mix(vec3f(.017,.042,.008),vec3f(.136,.197,.027),tip);
+            color=mix(color,tuft_rgb*(.976+.342*shoots.value),cover);
+            cavity=mix(cavity,.642+.193*tuft.value+.081*tip,cover);
+            tilt+=cover*(.0038*runners.grad+.00168*tuft.grad+.00063*shoots.grad);
+            lost+=cover*cover*(.0038*.0038*runners.lost+.00168*.00168*tuft.lost+.00063*.00063*shoots.lost);
+        }
+        let grain=normalize(slope-tilt);
+        let breadth=km_rough(mix(s.rough,.881,cover),lost);
+        let dew=.237*seep*strength*smoothstep(.0,.13,p.y-level())*(1.-slab.value);
+        let meniscus=normalize(film-.37*amount_m*slab.grad);
+        return Tissue(color,axes*grain,vec3f(0.),breadth,cavity*a.ambient,
+            max(s.coat,dew)*(1.-cover),mix(s.moss,1.,cover),axes*meniscus,s.film_rough,a.sun);
+    }
     return Tissue(pigment,axes*normalize(slope),vec3f(0),s.rough,s.cavity*a.ambient,
         s.coat,s.moss,axes*film,s.film_rough,a.sun);
 }
@@ -274,7 +354,11 @@ fn mineral_bed(p:vec3f,n:vec3f,pixel:f32)->Tissue {
     if wilderness() {
         let a=stream_sand(p,n,p.y-level(),pixel,seed_of_bank());
         let shadow=sand_visibility(p,n,BED);
-        return Tissue(a.albedo,a.normal,vec3f(0.),a.rough,a.cavity*shadow,a.coat,0.,a.film_normal,a.film_rough,1.);
+        // Iron fines collect above the latest wash. Preserve the neutral
+        // submerged gravel and the highlights reflected by the film.
+        let dry=(1.-a.wet)*smoothstep(.0,.06,p.y-level());
+        let stain=mix(vec3f(1.),vec3f(.899,.731,.582),dry*bend().w);
+        return Tissue(a.albedo*stain,a.normal,vec3f(0.),a.rough,a.cavity*shadow,a.coat,0.,a.film_normal,a.film_rough,1.);
     }
     let ripple=km_band(p,n,vec3f(8.,2.,6.),42u,pixel);
     let coarse=km_band(p,n,vec3f(46.,29.,59.),27u,pixel);
@@ -328,7 +412,9 @@ fn leaf(uv:vec2f,n:vec3f,code:u32,f:Patch,underside:bool)->Tissue {
     }
     if kind>=19u {
         let a=river_bamboo_leaf(uv,kind,age,tone,f.du,underside);
-        return Tissue(a.albedo,n,a.transmission,a.rough,1.,0.,a.vein,n,.247,1.);
+        let mature=select(0.,bend().w*smoothstep(.03,.79,age),wilderness());
+        let sage=mix(vec3f(1.),vec3f(.629,.755,1.077),mature);
+        return Tissue(a.albedo*sage,n,a.transmission*sage,a.rough,1.,0.,a.vein,n,.247,1.);
     }
     if kind>=17u {
         let a=ribbon_grass_leaf(uv,age,tone,f.du,underside,kind==18u);
@@ -368,10 +454,37 @@ fn leaf(uv:vec2f,n:vec3f,code:u32,f:Patch,underside:bool)->Tissue {
         let pigment=a.albedo*variation*(1.-.154*coat);
         return Tissue(pigment,bent,a.transmission,a.rough,1.,coat,a.vein,film,.119,1.);
     }
-    if kind==11u {return Tissue(vec3f(.018,.012,.008),n,vec3f(0.),.39,1.,0.,0.,n,.39,1.);}
+    if kind==11u {
+        let tip=select(0.,bend().w*smoothstep(.09,.94,uv.y)*(1.-.63*age),wilderness());
+        let stalk=mix(vec3f(.018,.012,.008),vec3f(.057,.054,.016),tip);
+        return Tissue(stalk,n,vec3f(0.),.39+.162*tip,1.,0.,0.,n,.39,1.);
+    }
     if kind==10u {
         let fan=maidenhair_leaf(uv,age,tone,f.du,underside);
-        return Tissue(fan.albedo,n,fan.transmission,fan.rough,1.,0.,fan.vein,n,.23,1.);
+        let w=select(0.,bend().w,wilderness());
+        if w==0. {return Tissue(fan.albedo,n,fan.transmission,fan.rough,1.,0.,fan.vein,n,.23,1.);}
+        // The chart is polar. The dense petiole fans into a thin,
+        // translucent margin. A fold points the other way on the back.
+        let width=max(f.du.x,f.du.y);
+        let folds=cu_field(uv*vec2f(1.,.47),3.24,width,code+1161u);
+        let ribs=cu_field(uv*vec2f(1.,.54),13.7,width,code+631u);
+        let spread=smoothstep(.082,.929,uv.y+.116*folds.x);
+        let maturity=smoothstep(.101,.838,age+.27*tone+.095*folds.x);
+        let pigment=mix(vec3f(.791,.836,.802),vec3f(.469,.616,.624),maturity);
+        let face=select(vec3f(1.),vec3f(.91,.92,1.15),underside);
+        let color=fan.albedo*pigment*face*(.611+.396*spread+.12*folds.x+.082*ribs.x);
+        let attachment=(1.-smoothstep(.031,.289,uv.y))*(1.-smoothstep(.034,.179,abs(uv.x-.5)));
+        let body=mix(color,vec3f(.039,.04,.01),attachment);
+        // Use the same thickness on both sides, including the shadow
+        // pass. The underside's spore cases already shade the base leaf.
+        let thin=(.173+.684*spread)*(1.-.317*maturity)*(1.-.76*attachment);
+        let flux=fan.transmission*thin*(1.+.142*folds.x+.093*ribs.x);
+        let slope=(.107*folds.yz+.061*ribs.yz)*vec2f(1.,.48)*spread*select(1.,-1.,underside);
+        let tilt=f.across*slope.x+f.along*slope.y;
+        let bent=safe_unit(n-w*(tilt-n*dot(n,tilt)));
+        let rough=fan.rough+w*(.064*maturity+.115*f32(underside));
+        return Tissue(mix(fan.albedo,body,w),bent,mix(fan.transmission,flux,w),
+            rough,mix(1.,.526+.474*spread,w),0.,fan.vein,bent,.23,1.);
     }
     if kind<4u || kind>=6u {
         var base:UnderstoryLeaf;
@@ -395,14 +508,33 @@ fn leaf(uv:vec2f,n:vec3f,code:u32,f:Patch,underside:bool)->Tissue {
             let green=mix(base.albedo*shift*lift,warm,.74*ripe)*(1.+fleck);
             let slope=.21*blaze.yz+.123*cells.yz;
             let bent=safe_unit(n-f.across*slope.x-f.along*slope.y);
-            return Tissue(green,bent,base.transmission*(.371+.612*opening),
-                .493+.226*split,occlusion,.191*opening,base.vein,bent,.262,1.);
+            let bud=mix(vec3f(.601,.779,.722),vec3f(1.017,1.163,.936),opening);
+            let blade=green*mix(vec3f(1.),bud,bend().w);
+            let dew=.191*opening*mix(1.,.25+.61*split,bend().w);
+            return Tissue(blade,bent,base.transmission*(.371+.612*opening),
+                .493+.226*split,occlusion,dew,base.vein,bent,.262,1.);
         }
         let c=cuticle(base,uv,kind,age,tone,f.du,underside);
         let w=Controls[7].z;
         let a=c.tissue;
         let color=mix(base.albedo,a.albedo,w);
         let pigment=select(color,vec3f(.019,.027,.011)+.81*color,underside && kind!=3u);
+        if kind==8u && bend().w>0. {
+            let q=uv*vec2f(.134,1.);
+            let width=max(.134*f.du.x,f.du.y);
+            let spine=cu_field(q*vec2f(1.,.336),26.,width,code+22u);
+            let blot=cu_field(q,13.,width,code+308u);
+            let wear=bend().w*smoothstep(.284,1.14,uv.y+.171*spine.x+.253*blot.x+.287*age);
+            let stain=mix(vec3f(.693,.817,.742),vec3f(1.04,.904,.649),wear);
+            let speck=1.+.188*spine.x+.197*blot.x;
+            let fold=.173*(f.across*spine.y+f.along*.336*spine.z);
+            let tilt=w*(f.across*c.slope.x+f.along*c.slope.y)+bend().w*fold;
+            let leaf_n=safe_unit(n-tilt+n*dot(n,tilt));
+            let wet=w*c.film*(1.-.74*wear);
+            let light=mix(base.transmission,a.transmission,w);
+            return Tissue(pigment*stain*speck,leaf_n,light*stain,
+                min(1.,a.rough+.08+.129*wear),1.,wet,a.vein,leaf_n,.248,1.);
+        }
         let flux=mix(base.transmission,a.transmission,w);
         let tilt=w*(f.across*c.slope.x+f.along*c.slope.y);
         let rough=mix(base.rough,a.rough,w);
@@ -444,7 +576,8 @@ fn leaf(uv:vec2f,n:vec3f,code:u32,f:Patch,underside:bool)->Tissue {
         // Older tissue absorbs more of the incident beam before the
         // diffuse return. Leave the dielectric glint on the cuticle.
         let transmission=flux*(1.-.716*vein)*amber*max(.361,1.+.581*marks)*(.514+.468*rich);
-        return Tissue(vein_rgb,bent,transmission,.498-.096*rich,1.,0.,vein,bent,.42,1.);
+        let sap_green=mix(vec3f(1.),vec3f(.747,.882,1.233),bend().w*(1.-rust));
+        return Tissue(vein_rgb*sap_green,bent,transmission*sap_green,.498-.096*rich,1.,0.,vein,bent,.42,1.);
     }
     return Tissue(select(leaf_rgb,petal,kind==5u),n,flux*(1.-.53*vein),.45,1.,0.,vein,n,.45,1.);
 }
@@ -463,7 +596,9 @@ fn tissue(v:Hit,n:vec3f,f:Patch,view:vec3f)->Tissue {
     if v.tag>=BARK {
         let radius=f32((v.tag>>8u)&127u)/400.;
         let span=f32(v.tag&255u)/25.5;
-        let b=tree_bark(v.p-level()*UP,n,f.along,v.uv,radius,span,pixel,seed_of_bank()+v.tag);
+        var b:TreeBark;
+        if bend().w>.5 {b=fibrous_bark(v.p-level()*UP,n,f.along,v.uv,radius,span,pixel,seed_of_bank()+v.tag,true);}
+        else {b=tree_bark(v.p-level()*UP,n,f.along,v.uv,radius,span,pixel,seed_of_bank()+v.tag);}
         return Tissue(b.albedo,b.normal,vec3f(0.),b.rough,b.cavity,0.,b.moss,b.normal,.33,1.);
     }
     if v.tag==BED {return mineral_bed(v.p,n,pixel);}
@@ -627,7 +762,14 @@ fn illuminate(p:vec3f,n:vec3f,m:Tissue,v:vec3f,f:Patch,tag:u32,quality:u32)->Ill
     }
     let edge=fifth(1.-saturate(dot(m.normal,v)));
     let air_side=(f0+max(0.,1.-m.rough-f0)*edge)*(1.-.62*m.rough*m.rough);
-    let ambient_spec=mix(air_side,sheen,m.film)*reflected;
+    // The solar and aperture lobes already include Smith masking. For
+    // the reflected probe, apply the view leg too. Unmasked ridges at
+    // grazing angles otherwise go silver even inside a moss cushion.
+    let nv=saturate(dot(mirror_n,v));
+    let alpha2=rough*rough*rough*rough;
+    let visible=2.*nv/max(.0001,nv+sqrt(nv*nv*(1.-alpha2)+alpha2));
+    let mask=mix(1.,visible*m.cavity,select(0.,bend().w,wilderness()));
+    let ambient_spec=mix(air_side,sheen,m.film)*reflected*mask;
     let energy=1.-mix(f0,mix(.022,sheen,.72),m.film);
     let direct=beam*sun*(key*energy+finish);
     var indirect=m.cavity*(diffuse+through)*energy+ambient_spec;

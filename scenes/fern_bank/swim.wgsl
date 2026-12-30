@@ -93,7 +93,10 @@ fn column_image(rgb:vec3f,e:vec3f,d:vec3f,t:f32,h:f32)->vec3f {
     let c=dot(d,submerged_light);
     let g=.628;
     let phase=(1.-g*g)*pow(1.+g*g-2.*g*c,-1.5);
-    let sky=vec3f(.008,.026,.048);
+    // The deeper reach carries pale suspended fines from the plunge.
+    // Diffuse illumination comes from the directional probe at the water
+    // entry, with the same extinction and Fresnel paths on either side.
+    let sky=mix(vec3f(.008,.026,.048),vec3f(.014,.083,.074),bend().z);
     let beam=key_rgb()*vec3f(.0036,.018,.039)*(.116+.544*phase);
     // Blue forward scatter dominates through the window. A broad
     // return lobe comes from mineral fines close to the sandbar.
@@ -112,7 +115,9 @@ fn column_image(rgb:vec3f,e:vec3f,d:vec3f,t:f32,h:f32)->vec3f {
         let flux=filtered_light(p);
         let w=water_column(depth,d.y,a,a+step_m,EXTINCTION,DOWNWELLING);
         let near_bar=1.-smoothstep(.329,3.173,bar_line(p.z)-p.x);
-        let tint=mix(vec3f(.039,.162,.027),vec3f(.251,.202,.008),near_bar);
+        let fines_rgb=mix(vec3f(.039,.162,.027),vec3f(.047,.227,.109),bend().z);
+        let sand_rgb=mix(vec3f(.251,.202,.008),vec3f(.216,.213,.023),bend().z);
+        let tint=mix(fines_rgb,sand_rgb,near_bar);
         let sediment=tint*(fines*flux.rgb+(.051+.327*back)*flux.w);
         result+=w.scatter*(sky*flux.w+beam*flux.rgb+sediment)*grains;
         tr=w.transmission;

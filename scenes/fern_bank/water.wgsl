@@ -228,7 +228,7 @@ fn water_color(p:vec3f,d:vec3f,t:f32,base:vec4f)->vec3f {
     if wild {wave=resolved_wave(p,d,pixel);}
     else {wave=ripple_surface(p.xz,pixel/coverage,clock_s(),false);}
     var whitewater=vec3f(0.);
-    if wild {whitewater=plunge_foam(spillway(),p.xz,spray_time(),pixel/coverage);}
+    if wild {whitewater=spill_foam(p.xz,pixel,coverage);}
     let n=normalize(horizontal(-wave.yz-Controls[8].y*whitewater.yz,1.));
     if whitewater.x>=.999 && mode!=14u && mode!=17u {
         return (.781+.156*n.y)*spray_sources(p,d);
