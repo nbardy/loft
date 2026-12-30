@@ -3,7 +3,9 @@
 //@import "planting.wgsl"
 //@import "water_and_finish.wgsl"
 //@import "../../stdlib/botany/trunk_relief.wgsl"
+//@import "../../stdlib/materials/tree_bark.wgsl"
 //@import "../../stdlib/materials/continuum_nature_pages.wgsl"
+//@import "cedar_grain.wgsl"
 //@import "../../stdlib/materials/stream_sand.wgsl"
 //@import "../../stdlib/lighting/sphere_occlusion.wgsl"
 //@import "../../stdlib/sdf/pagoda_roof.wgsl"
@@ -579,6 +581,7 @@ fn bark_surface(f:SolidV,hit:CnHit)->ContinuumTexel {
     }
     t.pigment_phase=vec4f(pigment,mix(1.,.18,cleft));
     t.slope_height_r4.w=max(t.slope_height_r4.w,.80*.80*.80*.80);
+    if f.key.x!=6u {return standing_grain(t,hit,stem);}
     return t;
 }
 
