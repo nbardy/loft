@@ -35,8 +35,6 @@ Loft is a **3D meta-engine**, an engine for writing engines. It’s a collection
 
 *4K (3840×1664) Serenity pullback rendered in Loft with 500T film grade and 3D FDTD physical engine audio.* · [Live Studies Portal](https://nbardy.github.io/loft/) · [Close-up Inspector](https://nbardy.github.io/loft/design_docs/screen_studies/serenity-closeups/index.html) · [Live 3D WebGPU Orbit](https://nbardy.github.io/loft/design_docs/screen_studies/serenity-orbit.html)
 
-![Serenity 4K pullback in orbit over night-lit city lights and blue atmospheric limb, 500T film grade](docs/showcase/serenity_4k_hero.webp)
-
 | Mid-Field Hull & Copper Conduits | Stamped Hatches & Rolled Hinges |
 | --- | --- |
 | ![Mid-field hull close-up showing weathered steel panels, copper conduits, louvers, and Serenity livery](design_docs/screen_studies/serenity-closeups/neck.webp) | ![Close-up of stamped access hatches, rolled hinges, fasteners, and weathered brushed steel](design_docs/screen_studies/serenity-closeups/cover.webp) |
