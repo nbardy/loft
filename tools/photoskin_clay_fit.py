@@ -46,8 +46,12 @@ if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
 from photoskin_capture import (  # noqa: E402
+    DEFAULT_LIGHT_ANCHOR_MM,
     DEFAULT_PIVOT_MM,
+    PLENS_SOFTBOX_CORE_FRAC,
+    PLENS_SOFTBOX_OUTER_W,
     PortraitCamera,
+    SoftboxLight,
     StudioRig,
     make_studio_rig,
     plens_direction,
@@ -501,7 +505,12 @@ class SubdivisionMesh:
 
 @dataclass
 class ClayLightParams:
-    """Bounded per-view nuisance exposure and 3-lamp studio deviations (Astra #5 §3A)."""
+    """Bounded per-view nuisance exposure and 3-lamp studio deviations (Astra #5 §3A).
+
+    Setting `key_only=True, use_area_key=True` matches `hh2_matte` in
+    `scenes/head_hero_v2/pass_head.wgsl:341-349` (area-integrated two-zone
+    softbox key + hemisphere ambient, no fill/rim).
+    """
 
     exposure: float = 1.0
     lamp_gains: np.ndarray = field(default_factory=lambda: np.ones(3, dtype=np.float64))
@@ -509,6 +518,8 @@ class ClayLightParams:
     lamp_el_offset_deg: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=np.float64))
     ambient_scale: float = 1.0
     albedo: float = 0.50
+    key_only: bool = False
+    use_area_key: bool = False
 
     def effective_lights(self, rig: StudioRig) -> Tuple[np.ndarray, np.ndarray, float, float]:
         """Return `(dirs (3,3), weights (3,), amb_bot, amb_top)` in linear luminance."""
@@ -525,12 +536,141 @@ class ClayLightParams:
         )
 
 
+def _ltc_edge_vec(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Vectorized oriented great-circle edge vector `(a x b) / ||a x b|| * atan2(||a x b||, a.b)`."""
+    wedge = np.cross(a, b)
+    s = np.linalg.norm(wedge, axis=-1, keepdims=True)
+    dot_ab = np.sum(a * b, axis=-1, keepdims=True)
+    ang = np.arctan2(s, dot_ab)
+    return np.where(s > 1e-12, wedge * (ang / np.maximum(s, 1e-12)), 0.0)
+
+
+def _quad_irradiance_and_grad(
+    normals: np.ndarray,
+    center: np.ndarray,
+    u_half: np.ndarray,
+    v_half: np.ndarray,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Exact Lambertian rectangular-emitter form factor `E / (pi L)` & `d(E/(pi L))/dN`.
+
+    Matches `ltc_quad_irradiance` in `stdlib/lighting/ltc_rect.wgsl` exactly,
+    using exact Stokes horizon-clipped edge vectors (whose dot with `n` gives
+    the irradiance and which equal the exact normal gradient to first order).
+    """
+    m = len(normals)
+    if m == 0:
+        return np.empty(0, dtype=np.float64), np.empty((0, 3), dtype=np.float64)
+    plane = np.cross(u_half, v_half)  # points away from receiver when facing light
+    facing = np.einsum("ij,j->i", center, plane) > 0.0
+
+    # 4 corner vectors from each shading point p to the emitter corners.
+    c0 = center - u_half - v_half
+    c1 = center + u_half - v_half
+    c2 = center + u_half + v_half
+    c3 = center - u_half + v_half
+    corners = (c0, c1, c2, c3)
+    zs = [np.einsum("ij,ij->i", normals, ck) for ck in corners]
+    all_neg = (zs[0] <= 0.0) & (zs[1] <= 0.0) & (zs[2] <= 0.0) & (zs[3] <= 0.0)
+    all_pos = (zs[0] > 0.0) & (zs[1] > 0.0) & (zs[2] > 0.0) & (zs[3] > 0.0)
+
+    omega = np.zeros((m, 3), dtype=np.float64)
+    enter = np.zeros((m, 3), dtype=np.float64)
+    leave = np.zeros((m, 3), dtype=np.float64)
+
+    # Unclipped fast path.
+    unclip = facing & all_pos
+    if np.any(unclip):
+        uc = [ck[unclip] for ck in corners]
+        omega[unclip] = (
+            _ltc_edge_vec(uc[0], uc[1])
+            + _ltc_edge_vec(uc[1], uc[2])
+            + _ltc_edge_vec(uc[2], uc[3])
+            + _ltc_edge_vec(uc[3], uc[0])
+        )
+
+    # Horizon-clipped path matching `ltc_clip_edge` exactly.
+    clip_mask = facing & (~all_pos) & (~all_neg)
+    if np.any(clip_mask):
+        idx = np.flatnonzero(clip_mask)
+        cc = [ck[idx] for ck in corners]
+        zz = [zk[idx] for zk in zs]
+        om_c = np.zeros((len(idx), 3), dtype=np.float64)
+        en_c = np.zeros((len(idx), 3), dtype=np.float64)
+        lv_c = np.zeros((len(idx), 3), dtype=np.float64)
+        for k in range(4):
+            kn = (k + 1) & 3
+            a, b = cc[k], cc[kn]
+            za, zb = zz[k], zz[kn]
+            vis_edge = (za > 0.0) | (zb > 0.0)
+            if not np.any(vis_edge):
+                continue
+            p_e = np.where((za <= 0.0)[:, None], a * zb[:, None] - b * za[:, None], a)
+            q_e = np.where((zb <= 0.0)[:, None], b * za[:, None] - a * zb[:, None], b)
+            en_c = np.where(((za <= 0.0) & (zb > 0.0))[:, None], p_e, en_c)
+            lv_c = np.where(((za > 0.0) & (zb <= 0.0))[:, None], q_e, lv_c)
+            ev = _ltc_edge_vec(p_e, q_e)
+            om_c += np.where(vis_edge[:, None], ev, 0.0)
+        om_c += _ltc_edge_vec(lv_c, en_c)
+        omega[idx] = om_c
+        enter[idx] = en_c
+        leave[idx] = lv_c
+
+    inv_2pi = 1.0 / (2.0 * math.pi)
+    grad = omega * inv_2pi
+    raw_val = np.einsum("ij,ij->i", normals, grad)
+    active = facing & (~all_neg) & (raw_val > 0.0) & (raw_val < 1.0)
+    val = np.where(facing & (~all_neg), np.clip(raw_val, 0.0, 1.0), 0.0)
+    grad = np.where(active[:, None], grad, 0.0)
+    return val, grad
+
+
+def loft_softbox_two_zone_irradiance(
+    positions: np.ndarray,
+    normals: np.ndarray,
+    sb: SoftboxLight,
+    *,
+    az_offset_deg: float = 0.0,
+    el_offset_deg: float = 0.0,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Exact Python twin of `ltc_softbox_two_zone(key.rect, ltc_lambert(n))`."""
+    u_half = sb.u_half_mm
+    v_half = sb.v_half_mm
+    c_world = sb.center_mm
+    if abs(az_offset_deg) > 1e-9 or abs(el_offset_deg) > 1e-9:
+        # Rotate emitter axes & offset around the inferred anchor (`center - dist * dir`).
+        anchor = sb.center_mm - sb.dist_mm * sb.direction
+        new_dir = plens_direction(sb.az_deg + az_offset_deg, sb.el_deg + el_offset_deg)
+        az_rad = math.radians(sb.az_deg + az_offset_deg)
+        right = np.array([math.cos(az_rad), 0.0, -math.sin(az_rad)], dtype=np.float64)
+        right /= max(float(np.linalg.norm(right)), 1e-12)
+        up = np.cross(new_dir, right)
+        w_half = float(np.linalg.norm(sb.u_half_mm))
+        h_half = float(np.linalg.norm(sb.v_half_mm))
+        c_world = anchor + sb.dist_mm * new_dir
+        u_half = right * w_half
+        v_half = up * h_half
+
+    rel_c = c_world[None, :] - np.asarray(positions, dtype=np.float64)
+    k = PLENS_SOFTBOX_CORE_FRAC
+    ow = PLENS_SOFTBOX_OUTER_W
+    core_val, core_grad = _quad_irradiance_and_grad(normals, rel_c, k * u_half, k * v_half)
+    outer_val, outer_grad = _quad_irradiance_and_grad(normals, rel_c, u_half, v_half)
+    return (1.0 - ow) * core_val + ow * outer_val, (1.0 - ow) * core_grad + ow * outer_grad
+
+
 def shade_clay_luminance(
     normals: np.ndarray,
     rig: StudioRig,
     light_params: Optional[ClayLightParams] = None,
+    *,
+    positions: Optional[np.ndarray] = None,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Evaluate calibrated matte Lambertian clay luminance & exact `dI / dN`.
+
+    When `light_params.key_only` is True, uses only the key lamp plus ambient
+    (matching `hh2_matte` in `scenes/head_hero_v2/pass_head.wgsl:341-349`). When
+    `light_params.use_area_key` is also True and `positions` is provided, evaluates
+    the exact nested two-zone LTC softbox rectangle integral.
 
     Returns:
       - `lum`: `(M,)` linear luminance in `[0, 1]`
@@ -543,15 +683,36 @@ def shade_clay_luminance(
     scale = float(lp.exposure * lp.albedo)
 
     ndotl = n @ dirs.T  # (M, 3)
-    pos = ndotl > 0.0
-    diffuse = np.sum(np.where(pos, ndotl, 0.0) * weights[None, :], axis=1)
     amb = 0.5 * (1.0 - n[:, 1]) * amb_bot + 0.5 * (1.0 + n[:, 1]) * amb_top
-    lum = scale * (diffuse + amb)
-
-    # Exact derivative dI/dN
     dI_dn = np.zeros_like(n)
-    for k in range(3):
-        dI_dn += (pos[:, k] * (scale * weights[k]))[:, None] * dirs[k][None, :]
+
+    if lp.use_area_key and positions is not None:
+        key_sb = rig.lights[0]
+        luma_rgb = np.array([0.2126, 0.7152, 0.0722], dtype=np.float64)
+        rad_luma = float(np.dot(key_sb.radiance, luma_rgb)) * float(lp.lamp_gains[0])
+        diff_val, diff_grad = loft_softbox_two_zone_irradiance(
+            positions,
+            n,
+            key_sb,
+            az_offset_deg=float(lp.lamp_az_offset_deg[0]),
+            el_offset_deg=float(lp.lamp_el_offset_deg[0]),
+        )
+        diffuse = rad_luma * diff_val
+        dI_dn += (scale * rad_luma) * diff_grad
+        if not lp.key_only:
+            pos = ndotl > 0.0
+            for k in (1, 2):
+                diffuse += np.where(pos[:, k], ndotl[:, k], 0.0) * weights[k]
+                dI_dn += (pos[:, k] * (scale * weights[k]))[:, None] * dirs[k][None, :]
+    else:
+        pos = ndotl > 0.0
+        lamp_indices = (0,) if lp.key_only else (0, 1, 2)
+        diffuse = np.zeros(len(n), dtype=np.float64)
+        for k in lamp_indices:
+            diffuse += np.where(pos[:, k], ndotl[:, k], 0.0) * weights[k]
+            dI_dn += (pos[:, k] * (scale * weights[k]))[:, None] * dirs[k][None, :]
+
+    lum = scale * (diffuse + amb)
     dI_dn[:, 1] += scale * 0.5 * (amb_top - amb_bot)
     return lum, dI_dn, ndotl[:, 0]
 
@@ -729,7 +890,14 @@ def rasterize_clay_view(
         )
         n_len = np.maximum(np.linalg.norm(n_raw, axis=1), 1e-12)
         n_unit = n_raw / n_len[:, None]
-        lum, _, _ = shade_clay_luminance(n_unit, rig, light_params)
+        p_hit = None
+        if light_params is not None and light_params.use_area_key:
+            p_hit = (
+                hb[:, 0:1] * V[tv[:, 0]]
+                + hb[:, 1:2] * V[tv[:, 1]]
+                + hb[:, 2:3] * V[tv[:, 2]]
+            )
+        lum, _, _ = shade_clay_luminance(n_unit, rig, light_params, positions=p_hit)
 
         normal_img.reshape(-1, 3)[hit_idx] = n_unit
         raw_len_img.ravel()[hit_idx] = n_len
@@ -1273,13 +1441,15 @@ class ClayLinearizedProblem:
                 + bary[:, 1:2] * self.X[tri_hits[:, 1]]
                 + bary[:, 2:3] * self.X[tri_hits[:, 2]]
             )
-            lum, dI_dn, key_ndotl = shade_clay_luminance(n_unit, rig, lp)
+            lum, dI_dn, key_ndotl = shade_clay_luminance(
+                n_unit, rig, lp, positions=p_world if lp.use_area_key else None
+            )
 
             # Downweight grazing pixels (cos_v^2) & uncertain shadow terminator pixels.
             v_dir = unit_vectors(cam.eye_mm[None, :] - p_world)
             cos_v = np.maximum(0.0, np.einsum("ij,ij->i", n_unit, v_dir))
-            # Smoothly mask out uncertain shadow terminator |key_ndotl| < 0.03.
-            term_ok = np.abs(key_ndotl) >= 0.03
+            # Smoothly mask out uncertain shadow terminator |key_ndotl| < 0.03 for directional key.
+            term_ok = np.ones(len(key_ndotl), dtype=bool) if lp.use_area_key else (np.abs(key_ndotl) >= 0.03)
             keep = (cos_v > 0.15) & term_ok
 
             ys = ys[keep]
@@ -2115,6 +2285,14 @@ def fit_bounded_view_lighting(
         ys, xs = ys[::step], xs[::step]
     n_pix = raster.normal_map[ys, xs]
     tgt = obs.target_clay[ys, xs]
+    p_pix = None
+    if current.use_area_key:
+        cam = obs.camera
+        px_xy = np.stack([xs.astype(np.float64) + 0.5, ys.astype(np.float64) + 0.5], axis=1)
+        rays = cam.pixel_rays(px_xy)
+        z_fwd = raster.depth[ys, xs]
+        denom = np.maximum(rays @ cam.forward, 1e-6)
+        p_pix = cam.eye_mm[None, :] + (z_fwd / denom)[:, None] * rays
 
     x0 = np.array(
         [
@@ -2146,8 +2324,10 @@ def fit_bounded_view_lighting(
             lamp_el_offset_deg=np.array([p[5], p[7], p[9]], dtype=np.float64),
             ambient_scale=float(p[10]),
             albedo=current.albedo,
+            key_only=current.key_only,
+            use_area_key=current.use_area_key,
         )
-        lum, _, _ = shade_clay_luminance(n_pix, rig, lp)
+        lum, _, _ = shade_clay_luminance(n_pix, rig, lp, positions=p_pix)
         r_data = (lum - tgt) * inv_sqrt_n
         r_prior = 0.004 * (p - prior_center) / prior_scale
         return np.concatenate([r_data, r_prior])
@@ -2168,6 +2348,8 @@ def fit_bounded_view_lighting(
         lamp_el_offset_deg=np.array([p[5], p[7], p[9]], dtype=np.float64),
         ambient_scale=float(p[10]),
         albedo=current.albedo,
+        key_only=current.key_only,
+        use_area_key=current.use_area_key,
     )
 
 
@@ -3031,6 +3213,7 @@ def fit_shape_from_clay(
     subject_id: int = 0,
     has_tusks: bool = False,
     controls_bytes: bytes = b"",
+    initial_light_params: Optional[ClayLightParams] = None,
 ) -> ClayFitResult:
     """End-to-end coarse-to-fine Shape-from-Clay solver with shipping-decoder quantization.
 
@@ -3055,7 +3238,20 @@ def fit_shape_from_clay(
     d_cage = np.zeros((mesh.n_cage, 3), dtype=np.float64)
     h = np.zeros(mesh.n_ref, dtype=np.float64)
     d_local = np.zeros((mesh.n_ref, 3), dtype=np.float64)
-    light_params = [ClayLightParams() for _ in train_obs]
+    def _clone_lp(src: ClayLightParams) -> ClayLightParams:
+        return ClayLightParams(
+            exposure=src.exposure,
+            lamp_gains=src.lamp_gains.copy(),
+            lamp_az_offset_deg=src.lamp_az_offset_deg.copy(),
+            lamp_el_offset_deg=src.lamp_el_offset_deg.copy(),
+            ambient_scale=src.ambient_scale,
+            albedo=src.albedo,
+            key_only=src.key_only,
+            use_area_key=src.use_area_key,
+        )
+
+    base_lp = ClayLightParams() if initial_light_params is None else initial_light_params
+    light_params = [_clone_lp(base_lp) for _ in train_obs]
     history: List[Dict[str, Any]] = []
 
     # Stage 0: Coarse cage alignment (silhouette + landmarks + broad clay form).

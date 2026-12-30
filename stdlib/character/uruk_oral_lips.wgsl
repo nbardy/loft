@@ -202,39 +202,42 @@ struct UralSurface {
 }
 
 // Use rest-space stains, but determine light access after the jaw opens.
-// Wet, translucent, tartar-stained enamel anchored in swollen wet crimson gums.
+// Grimy, stained dark-ivory/ochre fangs anchored in shadowed dark-oxblood gums.
 fn ural_dental(rest: vec3f, p: vec3f, crown: f32, height: f32, fp: f32) -> UralSurface {
     let stain = grain3(rest*.56);
     let plaque = .5+.5*bcc_noise(rest*.42,811u).x;
     let grit = grain3(rest*vec3f(2.4,.62,1.85));
-    let fissure = smoothstep(.66,.90,grit)*(1.-smoothstep(.14,.51,fp));
-    let socket = 1.-smoothstep(.26,.82,height+.24*(stain-.5));
-    let decay = saturate(.72*socket+.46*(stain-.26)+.30*(plaque-.34)+.30*fissure);
+    let fissure = smoothstep(.64,.88,grit)*(1.-smoothstep(.14,.51,fp));
+    let socket = 1.-smoothstep(.28,.84,height+.24*(stain-.5));
+    let decay = saturate(.74*socket+.48*(stain-.24)+.32*(plaque-.30)+.32*fissure);
     let tip_warm = smoothstep(.40,.94,height);
-    let ivory = mix(vec3f(.48,.37,.20),vec3f(.050,.021,.010),decay*(1.-.48*tip_warm))
-              * mix(vec3f(.82,.78,.70),vec3f(1.26,1.16,.96),tip_warm);
-    // Inflamed wet dark-crimson gingiva (NOT melted chocolate).
-    let gum = mix(vec3f(.095,.014,.016),vec3f(.215,.036,.038),stain);
+    let ivory = mix(vec3f(.255,.220,.160),vec3f(.044,.026,.018),decay*(1.-.45*tip_warm))
+              * mix(vec3f(.75,.72,.66),vec3f(1.06,1.00,.88),tip_warm);
+    // Deep bruised dark-oxblood gingiva receding naturally into oral shadow.
+    let gum = mix(vec3f(.068,.019,.020),vec3f(.135,.034,.035),stain);
     let enamel = smoothstep(.35,.85,crown);
-    let edge = 1.-smoothstep(13.,32.,abs(p.x));
-    let recess = smoothstep(84.,118.,p.z)*edge*(1.-.28*socket*enamel);
-    // Glossy saliva film coats both swollen crimson gums and wet curved enamel crowns.
+    let edge = 1.-smoothstep(12.,29.,abs(p.x));
+    let recess = smoothstep(86.,119.,p.z)*edge*(1.-.30*socket*enamel);
+    // Damp bone film with softer matte tartar at decayed roots (avoids black-chrome top arch).
     let gumline = ural_bell((height-.26)/.18);
-    let wet = saturate(.72+.28*stain-.18*fissure+.45*gumline);
-    let gloss = mix(.62,.72+.24*gumline,enamel)*(.64+.36*wet);
-    let alpha = mix(.055,.068-.020*gumline,enamel)+.040*decay*(1.-.55*gumline);
+    let wet = saturate(.64+.28*stain-.20*fissure+.32*gumline);
+    let root_matte = mix(.42,1.,tip_warm);
+    let gloss = mix(.42,(.50+.18*gumline)*root_matte,enamel)*(.62+.38*wet);
+    let alpha = mix(.085,.092-.022*gumline,enamel)+.095*decay*(1.-.55*tip_warm);
     return UralSurface(mix(gum,ivory,enamel),recess,gloss,alpha);
 }
 
 fn ural_lining(rest: vec3f, p: vec3f, tongue: bool) -> UralSurface {
-    let depth = smoothstep(48.,114.,p.z);
+    let raw_depth = smoothstep(50.,114.,p.z);
+    let depth = raw_depth*mix(1.,sqrt(max(0.,raw_depth)),.35);
     let fleck = grain3(rest*vec3f(.56,.71,.44));
     let papilla = grain3(rest*vec3f(2.2,2.2,1.8));
-    let pigment = select(vec3f(.075,.012,.015),vec3f(.195,.038,.040),tongue);
-    let rho = mix(vec3f(.016,.003,.004),pigment*(.68+.48*fleck+.24*papilla),depth);
-    let access = mix(.34,.98,depth)*select(.78,1.,tongue);
-    let gloss = select(.28,.58,tongue)*(.42+.58*depth)*(.55+.45*fleck);
-    return UralSurface(rho,access,gloss,select(.105,.076,tongue));
+    // Deep shadowed dark-oxblood oral cavity & tongue receding darkly into throat.
+    let pigment = select(vec3f(.046,.016,.016),vec3f(.112,.038,.037),tongue);
+    let rho = mix(vec3f(.009,.003,.003),pigment*(.68+.46*fleck+.24*papilla),depth);
+    let access = mix(.20,.88,depth)*select(.66,.95,tongue);
+    let gloss = select(.22,.44,tongue)*(.34+.66*depth)*(.52+.48*fleck);
+    return UralSurface(rho,access,gloss,select(.115,.084,tongue));
 }
 
 // Beam response of wet mucosa and the rougher enamel. Apply visibility
@@ -244,5 +247,5 @@ fn ural_response(s: UralSurface, n: vec3f, v: vec3f, l: vec3f) -> vec3f {
     let nh = saturate(dot(n,h)*inverseSqrt(max(1e-8,dot(h,h))));
     let nl = saturate(dot(n,l));
     let glint = s.gloss*pow(nh,2./(s.alpha*s.alpha))*smoothstep(0.,.22,nl);
-    return s.rho*(.019+.68*nl)+glint;
+    return s.rho*(.012+.64*nl)+glint;
 }

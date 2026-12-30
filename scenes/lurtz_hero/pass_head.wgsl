@@ -297,9 +297,9 @@ fn ur_eye(v: UR_Vertex, view: vec3f, light: UR_Light, fp: f32) -> vec3f {
 }
 
 fn ur_oral(s: UralSurface, n: vec3f, view: vec3f, light: UR_Light) -> vec3f {
-    // The aperture admits a diffuse sky return even when the lip blocks
+    // The aperture admits a subdued diffuse sky return even when the lip blocks
     // the direct beam. Both wet lobes still obey their own shadow maps.
-    let fill = (.46*light.ambient+.16*light.rig.sky)*s.rho;
+    let fill = (.32*light.ambient+.11*light.rig.sky)*s.rho;
     let key = light.key*ural_response(s,n,view,light.rig.key);
     let rim = light.rim*ural_response(s,n,view,light.rig.rim);
     return s.access*(fill+key+rim);
@@ -404,21 +404,21 @@ fn ur_wet_glint(t: vec3f, v: vec3f, l: vec3f) -> f32 {
     return layer(glow,.82*cover);
 }
 
-// Fan two stress lines out of the glabella into the compressed brow.
+// Fan two vertical-oblique stress lines out of the glabella into the V-brow.
 // The valley drives both buried tissue and the split in the overlying clay.
 fn ur_frown(p: vec3f, dp: mat2x3f, snarl: f32) -> vec4f {
     let x = sqrt(p.x*p.x+.4);
     let side = p.x/x;
-    let y = p.y-311.;
-    let root = x-3.2-.19*y-.7*side;
-    let fork = x-11.-.46*y+.015*y*y+1.6*side;
-    let a = hide_crease(vec4f(root,side,-.19,0),dp,.82,.73);
-    let b = hide_crease(vec4f(fork,side,.03*y-.46,0),dp,.52,.40);
-    let end = uruk_bell((y-8.)/13.)*smoothstep(-8.,1.,y);
+    let y = p.y-310.;
+    let root = x-5.2-.24*y-.4*side;
+    let fork = x-14.5-.50*y-.6*side;
+    let a = hide_crease(vec4f(root,side,-.24,0),dp,.76,.78);
+    let b = hide_crease(vec4f(fork,side,-.50,0),dp,.56,.44);
+    let end = uruk_bell((y-9.)/14.)*smoothstep(-6.,2.,y);
     let d = uruk_forehead(p);
-    let furrows = hide_crease(d,dp,.69,.58)
-                + hide_crease(d-vec4f(10.7,0,0,0),dp,.54,.42);
-    return (.67+.33*snarl)*(end*(a+b)+uruk_bell((p.x-4.)/38.)*furrows);
+    let furrows = hide_crease(d,dp,.72,.62)
+                + hide_crease(d-vec4f(11.4,0,0,0),dp,.56,.44);
+    return (.72+.28*snarl)*(end*(a+b)+uruk_bell((p.x-2.)/36.)*furrows);
 }
 
 fn ur_paint(p: vec3f, dp: mat2x3f, contact: f32, wear: f32, flex: f32,
@@ -453,9 +453,9 @@ fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
     let lower = saturate(v.attrib.y/max(.001,v.attrib.x+v.attrib.y));
     let pocket = max(0.,v.attrib.z);
     let crest = saturate(-13.*v.attrib.z);
-    // Gradual dark recessed mucosal nostril walls instead of #000000 holes.
-    let nostril = smoothstep(.03,.46,pocket);
-    let hollow = 1.-.80*nostril;
+    // Soft dark mucosal interior gradient instead of clipped (0,0,0) nostril holes.
+    let nostril = smoothstep(.03,.52,pocket);
+    let hollow = 1.-.72*nostril;
     let tension = (.54+.38*zygoma+.28*nose)*(1.-lip_base)*(1.-lid);
 
     let basis = mat3x3f(v.grad_x.xyz,v.grad_y.xyz,v.grad_z.xyz);
@@ -466,8 +466,10 @@ fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
     let sweat_b = bcc_noise(p*.72,619u).x;
     let sweat_patch = smoothstep(.08,.66,sweat_a+.35*sweat_b)*front;
     let tear = uruk_bell((x-32.)/14.)*uruk_bell((p.y-294.)/4.)*front;
+    // Keep hide crack/paint generation lighting-invariant; apply firelight sweat
+    // gleam strictly to specular oil & roughness after crack/paint evaluation.
+    let oil_zone = saturate(.72*nose+.62*zygoma+.10*front+.32*crest+.40*sweat_patch+.55*tear);
     let fire_oil = select(0.,.24*smoothstep(-8.,38.,p.x)*front,ur_light()==1u);
-    let oil_zone = saturate(.72*nose+.62*zygoma+.10*front+.32*crest+.40*sweat_patch+.55*tear+fire_oil);
     let snarl = ur_snarl();
     let expr = SHPM_Expression(0,.67,0,.91,snarl,.18);
     let form = SHPM_Archetype(vec3f(0,1.14,3.94),vec3f(.19,-.01,.03),.8,1,1,.15,0,1);
@@ -492,12 +494,18 @@ fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
     let damaged = zygoma*(.34+.66*hide.abrasion)*smoothstep(0.,32.,p.x);
     let malar = mix(vec3f(1),vec3f(1.16,.82,.76),damaged);
     var rho = hide_4k_albedo(hide,base)*tone*cold*malar;
-    rho = mix(rho,vec3f(.038,.007,.008),smoothstep(.02,.26,pocket));
+    let mucosa = mix(vec3f(.042,.010,.011),vec3f(.018,.006,.007),smoothstep(.25,.92,pocket));
+    rho = mix(rho,mucosa,smoothstep(.02,.28,pocket));
     var oil = mix(hide.wet,.88,smoothstep(.02,.22,pocket));
     var alpha = mix(hide.alpha,vec2f(.11,.28),smoothstep(.03,.28,pocket));
     detail.gradient = basis*detail.gradient;
-    let lip_warp = bcc_noise(p*.42,997u).x+.58*bcc_noise(p*1.15,1009u).x+.32*bcc_noise(p*2.6,1013u).x;
-    let lip = smoothstep(.28,1.48,v.attrib.w+.54*lip_warp-.34*hide.crack_trench);
+    // Gate lip noise strictly by mouth-ring proximity so ring-0 cheek skin never gets corner wetness.
+    let lip_prox = smoothstep(.08,.85,v.attrib.w);
+    var lip = 0.;
+    if lip_prox>0. {
+        let lip_warp = bcc_noise(p*.42,997u).x+.58*bcc_noise(p*1.15,1009u).x+.32*bcc_noise(p*2.6,1013u).x;
+        lip = lip_prox*smoothstep(.28,1.48,v.attrib.w+.54*lip_warp*lip_prox-.34*hide.crack_trench);
+    }
     var saliva = 0.;
     if lip>0. {
         let roll = URAL_RING_MM*vec3f(v.grad_x.w,v.grad_y.w,v.grad_z.w);
@@ -527,8 +535,12 @@ fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
     let deep = normalize(n+relief*(basis*folds.d_normal));
     let flex = saturate(folds.crease_sharpness-1.27*frown.x-.21*scar.x);
     let groove = 1.-.29*flex*(1.-lip);
-    let film = sm_prepare_film(deep,view,vec4f(0),detail,vec3f(0),vec3f(0),alpha,
-                                oil,groove,DfgLut,1.05,.78);
+    // Apply lighting-mode sweat gleam solely to specular film after crack/paint inputs are fixed.
+    let fire_gleam = fire_oil*(1.-lip)*(1.-smoothstep(.02,.22,pocket));
+    let spec_oil = saturate(oil+fire_gleam);
+    let spec_alpha = mix(alpha,vec2f(max(.055,alpha.x*.72),alpha.y),fire_gleam);
+    let film = sm_prepare_film(deep,view,vec4f(0),detail,vec3f(0),vec3f(0),spec_alpha,
+                                spec_oil,groove,DfgLut,1.05,.78);
     let diffuse_n = normalize(mix(deep,film.n_micro,.71));
     let key = light.rig.key;
     let rim = light.rig.rim;
@@ -588,8 +600,13 @@ fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
         radiance = mix(radiance,matte+sheen,paint.coverage);
         rho = mix(rho,paint.color,paint.coverage);
     }
+    // Subtle ambient/sky mucosal floor prevents clipped (0,0,0) deep nostril pixels.
+    let nostril_rim = smoothstep(.04,.55,pocket);
+    let nostril_env = .45+.55*dot(light.rig.sky+light.rig.earth,vec3f(.333333));
+    let nostril_floor = nostril_rim*mix(vec3f(.018,.008,.009),vec3f(.009,.005,.006),
+                                      smoothstep(.35,.95,pocket))*nostril_env;
     let occlusion = hollow*groove*(1.-.21*lid)*mix(.68,1.,v.n_ao.w);
-    return ur_plate(occlusion*radiance,rho*occlusion,n,depth);
+    return ur_plate(occlusion*radiance+nostril_floor,rho*occlusion,n,depth);
 }
 
 @fragment fn ur_head_fs(v: UR_Vertex) -> UR_Plate {
@@ -618,41 +635,44 @@ fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
                 let plate = ur_skin(v,n,view,light,pixel,depth);
                 if v.attrib.w<=5. { return plate; }
                 let bag = ural_lining(v.rest,v.p,false);
-                rgb = ur_oral(bag,n,view,light)+bag.rho*vec3f(.28,.065,.065)*(light.rig.sky+light.rig.earth)*.55;
+                rgb = ur_oral(bag,n,view,light)+bag.access*bag.rho*vec3f(.12,.06,.06)*(light.rig.sky+light.rig.earth)*.35;
                 let inner = smoothstep(5.,5.8,v.attrib.w);
                 return ur_plate(mix(plate.radiance.rgb,rgb,inner),plate.substrate.rgb*(1.-inner),n,depth);
             }
             let bag = ural_lining(v.rest,v.p,false);
-            rgb = ur_oral(bag,n,view,light)+bag.rho*vec3f(.28,.065,.065)*(light.rig.sky+light.rig.earth)*.55;
+            rgb = ur_oral(bag,n,view,light)+bag.access*bag.rho*vec3f(.12,.06,.06)*(light.rig.sky+light.rig.earth)*.35;
         }
         case 1u,2u: { rgb = ur_eye(v,view,light,fp); }
         case 3u,4u: {
             let dental = ural_dental(v.rest,v.p,v.attrib.z,v.attrib.w,fp);
             let crown = smoothstep(.35,.85,v.attrib.z);
-            let opening = smoothstep(84.,118.,v.p.z);
+            let opening = smoothstep(86.,119.,v.p.z);
+            // Physical inter-tooth embrasure occlusion darkens tight gaps between crowns.
+            let arch_out = normalize(vec3f(v.p.x*.95,0.,max(20.,v.p.z-86.)));
+            let gap_ao = mix(.38,1.,smoothstep(.15,.82,dot(n,arch_out)));
             let bounce = array<vec3f,3>(
-                vec3f(.42,.44,.46),
-                vec3f(.40,.24,.105),
-                vec3f(.22,.28,.34)
+                vec3f(.15,.155,.16),
+                vec3f(.16,.105,.052),
+                vec3f(.09,.115,.135)
             )[ur_light()];
-            // Crisp wet saliva glints across crowded stained enamel & crimson gums.
+            // Restrained wet saliva glints over grimy stained bone & dark-oxblood gums.
             let gap = plens_direction(vec2f(-21,9));
             let side_sky = plens_direction(vec2f(32,18));
             let nh_g = saturate(dot(n,safely(view+gap,n)));
             let nh_s = saturate(dot(n,safely(view+side_sky,n)));
-            let exp_g = clamp(2./(dental.alpha*dental.alpha),32.,320.);
-            let wet_spec = opening*dental.gloss*(
-                light.rig.sky*pow(max(nh_g,1e-5),exp_g)*.85
-              + (light.rig.sky+.38*light.rig.direct)*pow(max(nh_s,1e-5),exp_g*.65)*.45
+            let exp_g = clamp(2./(dental.alpha*dental.alpha),24.,260.);
+            let wet_spec = gap_ao*opening*dental.gloss*(
+                light.rig.sky*pow(max(nh_g,1e-5),exp_g)*.44
+              + (light.rig.sky+.30*light.rig.direct)*pow(max(nh_s,1e-5),exp_g*.65)*.24
             );
-            rgb = ur_oral(dental,n,view,light)+crown*opening*dental.rho*bounce+wet_spec;
+            rgb = gap_ao*(ur_oral(dental,n,view,light)+crown*opening*dental.access*dental.rho*bounce)+wet_spec;
         }
         case 5u: {
             let lining = ural_lining(v.rest,v.p,true);
             let gap = plens_direction(vec2f(-18,12));
             let nh = saturate(dot(n,safely(view+gap,n)));
-            let wet_glint = lining.access*lining.gloss*light.rig.sky*pow(max(nh,1e-5),56.)*1.05;
-            let mucosal_bounce = lining.rho*vec3f(.46,.095,.095)*(light.rig.sky+.48*light.rig.direct);
+            let wet_glint = lining.access*lining.access*lining.gloss*light.rig.sky*pow(max(nh,1e-5),58.)*.72;
+            let mucosal_bounce = lining.access*lining.rho*vec3f(.26,.13,.13)*(light.rig.sky+.24*light.rig.direct);
             rgb = ur_oral(lining,n,view,light)+mucosal_bounce+wet_glint;
         }
         case 6u: { rgb = ur_armor(gorget_finish(v.p,n,v.attrib.xyz,fp),v.p,n,view,light); }

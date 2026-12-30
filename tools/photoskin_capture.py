@@ -49,7 +49,42 @@ PLENS_SOFTBOX_CORE_FRAC: float = 0.55
 PLENS_SOFTBOX_OUTER_W: float = 0.65
 
 DEFAULT_PIVOT_MM: Tuple[float, float, float] = (0.0, 278.0, 68.0)
+DEFAULT_LIGHT_ANCHOR_MM: Tuple[float, float, float] = (0.0, 268.0, 66.0)
 DEFAULT_DIST_MM: float = 1500.0
+
+# Scene-specific camera & parameter contracts (Astra Blocker 1).
+HEAD_HERO_ELEVATION_TO_ANGLE: Dict[float, int] = {
+    0.0: 0,
+    25.0: 4,
+    -25.0: 5,
+}
+HEAD_HERO_DECLARED_PARAMS = frozenset({
+    "age",
+    "angle",
+    "audit",
+    "clay",
+    "closeup",
+    "expr",
+    "grain",
+    "rig",
+    "style",
+    "subject",
+    "tier_mode",
+    "unsharp",
+    "yaw_offset",
+})
+LURTZ_DIST_MM: float = 1260.0
+LURTZ_PITCH_MIN_DEG: float = -18.0
+LURTZ_PITCH_MAX_DEG: float = 18.0
+LURTZ_LIGHT_ANCHOR_MM: Tuple[float, float, float] = (0.0, 264.0, 60.0)
+LURTZ_DECLARED_PARAMS = frozenset({
+    "clay",
+    "closeup",
+    "light_mode",
+    "pitch",
+    "snarl",
+    "yaw",
+})
 
 RESOLUTION_MODES: Dict[str, Tuple[int, int]] = {
     "measurement": (2048, 2048),
@@ -504,8 +539,123 @@ def make_softbox(
     )
 
 
+def is_lurtz_scene(scene: str) -> bool:
+    """Return True when the scene path targets `scenes/lurtz_hero/main.loft`."""
+    return "lurtz_hero" in str(scene).replace("\\", "/")
+
+
+def lurtz_clamp_pitch_deg(pitch_deg: float) -> float:
+    """Clamp pitch strictly to Lurtz's declared `[-18, 18]` degree range."""
+    return float(min(max(float(pitch_deg), LURTZ_PITCH_MIN_DEG), LURTZ_PITCH_MAX_DEG))
+
+
+def lurtz_pivot_mm(yaw_deg: float) -> Tuple[float, float, float]:
+    """Exact Lurtz yaw-dependent pivot from `scenes/lurtz_hero/common_abi.wgsl`."""
+    t = min(max(abs(float(yaw_deg)) / 90.0, 0.0), 1.0)
+    turn = t * t * (3.0 - 2.0 * t)
+    z_mm = 60.0 + (20.0 - 60.0) * turn
+    return (0.0, 264.0, z_mm)
+
+
+def build_lurtz_camera(
+    name: str,
+    view_id: int,
+    yaw_deg: float,
+    pitch_deg: float,
+    held_out: bool = False,
+    *,
+    width: int = 2048,
+    height: int = 2048,
+    focal_mm: float = PLENS_FOCAL_MM,
+    sensor_h_mm: float = PLENS_SENSOR_H_MM,
+) -> PortraitCamera:
+    """Build a `PortraitCamera` matching `ur_camera` in `scenes/lurtz_hero/common_abi.wgsl`."""
+    clamped_pitch = lurtz_clamp_pitch_deg(pitch_deg)
+    return build_portrait_camera(
+        name=name,
+        view_id=view_id,
+        yaw_deg=yaw_deg,
+        elevation_deg=clamped_pitch,
+        held_out=held_out,
+        target_mm=lurtz_pivot_mm(yaw_deg),
+        dist_mm=LURTZ_DIST_MM,
+        width=width,
+        height=height,
+        focal_mm=focal_mm,
+        sensor_h_mm=sensor_h_mm,
+    )
+
+
+def map_head_hero_elevation_to_angle(elevation_deg: float) -> int:
+    """Map fixed capture elevation to declared `head_hero_v2` `angle` parameter."""
+    key = float(elevation_deg)
+    if key not in HEAD_HERO_ELEVATION_TO_ANGLE:
+        raise ValueError(
+            f"Unsupported head_hero_v2 elevation_deg={elevation_deg}; "
+            f"expected one of {sorted(HEAD_HERO_ELEVATION_TO_ANGLE)}"
+        )
+    return HEAD_HERO_ELEVATION_TO_ANGLE[key]
+
+
+def build_scene_camera_params(
+    scene: str,
+    spec: ViewSpec,
+    clay_flag: int,
+    *,
+    rig_id: int = 0,
+    subject_index: Optional[int] = None,
+    age: Optional[float] = None,
+    snarl: float = 0.0,
+    light_mode: Optional[int] = None,
+    closeup: int = 0,
+    extra_loft_params: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Build strictly declared Loft CLI `--set` parameters for one scene view."""
+    if is_lurtz_scene(scene):
+        resolved_light = int(rig_id if light_mode is None else light_mode)
+        resolved_light = min(max(resolved_light, 0), 2)
+        params: Dict[str, Any] = {
+            "clay": int(clay_flag),
+            "closeup": int(min(max(closeup, 0), 6)),
+            "light_mode": resolved_light,
+            "pitch": lurtz_clamp_pitch_deg(spec.elevation_deg),
+            "snarl": float(min(max(snarl, 0.0), 1.0)),
+            "yaw": float(min(max(spec.yaw_deg, -90.0), 90.0)),
+        }
+        if extra_loft_params:
+            params.update(extra_loft_params)
+        undeclared = sorted(set(params) - LURTZ_DECLARED_PARAMS)
+        if undeclared:
+            raise ValueError(f"Undeclared lurtz_hero parameters: {undeclared}")
+        return params
+
+    params = {
+        "angle": map_head_hero_elevation_to_angle(spec.elevation_deg),
+        "audit": 0,
+        "clay": int(clay_flag),
+        "closeup": int(min(max(closeup, 0), 4)),
+        "expr": 0,
+        "grain": 0.0,
+        "rig": int(rig_id),
+        "style": 0,
+        "tier_mode": 1,
+        "unsharp": 0.0,
+        "yaw_offset": float(spec.yaw_deg),
+    }
+    if subject_index is not None:
+        params["subject"] = int(subject_index)
+    if age is not None:
+        params["age"] = float(age)
+    if extra_loft_params:
+        params.update(extra_loft_params)
+    undeclared = sorted(set(params) - HEAD_HERO_DECLARED_PARAMS)
+    if undeclared:
+        raise ValueError(f"Undeclared head_hero_v2 parameters: {undeclared}")
+    return params
+
+
 def make_studio_rig(
-    head_center_mm: Sequence[float] = DEFAULT_PIVOT_MM,
+    head_center_mm: Sequence[float] = DEFAULT_LIGHT_ANCHOR_MM,
     rig_id: int = 0,
     key_roll_rad: float = 0.0,
 ) -> StudioRig:
@@ -606,52 +756,88 @@ def build_capture_manifest(
     species: str = "human",
     mode: str = "measurement",
     size: Optional[Tuple[int, int]] = None,
-    pivot_mm: Sequence[float] = DEFAULT_PIVOT_MM,
-    dist_mm: float = DEFAULT_DIST_MM,
+    pivot_mm: Optional[Sequence[float]] = None,
+    light_anchor_mm: Optional[Sequence[float]] = None,
+    dist_mm: Optional[float] = None,
     focal_mm: float = PLENS_FOCAL_MM,
     sensor_h_mm: float = PLENS_SENSOR_H_MM,
     rig_id: int = 0,
     scene: str = "scenes/head_hero_v2/main.loft",
     subject_index: Optional[int] = None,
     age: Optional[float] = None,
+    snarl: float = 0.0,
+    light_mode: Optional[int] = None,
     extra_loft_params: Optional[Mapping[str, Any]] = None,
     views: Sequence[ViewSpec] = DEFAULT_NINE_VIEWS,
 ) -> Dict[str, Any]:
     """Generate a deterministic 9-camera PhotoSkin++ capture manifest.
 
-    Includes camera intrinsics/extrinsics, Loft 3-lamp studio rig metadata, and
-    18 paired Loft render job descriptors (9 beauty + 9 bald-clay) plus 18 target slots.
+    Includes scene-accurate camera intrinsics/extrinsics, Loft 3-lamp studio rig
+    metadata (anchored at `(0, 268, 66)` mm for `head_hero_v2`), and 18 paired
+    Loft render job descriptors (9 beauty + 9 bald-clay) using strictly declared
+    scene parameters.
     """
-    cameras = build_nine_cameras(
-        mode=mode,
-        size=size,
-        pivot_mm=pivot_mm,
-        dist_mm=dist_mm,
-        focal_mm=focal_mm,
-        sensor_h_mm=sensor_h_mm,
-        views=views,
-    )
-    rig = make_studio_rig(head_center_mm=pivot_mm, rig_id=rig_id)
+    lurtz = is_lurtz_scene(scene)
+    if size is not None:
+        w, h = int(size[0]), int(size[1])
+    else:
+        if mode not in RESOLUTION_MODES:
+            raise ValueError(f"Unknown mode {mode!r}; expected one of {sorted(RESOLUTION_MODES)}")
+        w, h = RESOLUTION_MODES[mode]
+
+    if lurtz:
+        cameras = [
+            build_lurtz_camera(
+                name=v.name,
+                view_id=v.view_id,
+                yaw_deg=v.yaw_deg,
+                pitch_deg=v.elevation_deg,
+                held_out=v.held_out,
+                width=w,
+                height=h,
+                focal_mm=focal_mm,
+                sensor_h_mm=sensor_h_mm,
+            )
+            for v in views
+        ]
+        resolved_pivot = lurtz_pivot_mm(0.0) if pivot_mm is None else tuple(float(v) for v in pivot_mm)
+        resolved_dist = LURTZ_DIST_MM if dist_mm is None else float(dist_mm)
+        resolved_light_anchor = (
+            LURTZ_LIGHT_ANCHOR_MM
+            if light_anchor_mm is None
+            else tuple(float(v) for v in light_anchor_mm)
+        )
+    else:
+        resolved_pivot = DEFAULT_PIVOT_MM if pivot_mm is None else tuple(float(v) for v in pivot_mm)
+        resolved_dist = DEFAULT_DIST_MM if dist_mm is None else float(dist_mm)
+        if light_anchor_mm is not None:
+            resolved_light_anchor = tuple(float(v) for v in light_anchor_mm)
+        elif resolved_pivot == DEFAULT_PIVOT_MM:
+            resolved_light_anchor = DEFAULT_LIGHT_ANCHOR_MM
+        else:
+            resolved_light_anchor = resolved_pivot
+        cameras = build_nine_cameras(
+            mode=mode,
+            size=(w, h),
+            pivot_mm=resolved_pivot,
+            dist_mm=resolved_dist,
+            focal_mm=focal_mm,
+            sensor_h_mm=sensor_h_mm,
+            views=views,
+        )
+
+    rig = make_studio_rig(head_center_mm=resolved_light_anchor, rig_id=rig_id)
     w, h = cameras[0].width, cameras[0].height
-    base_params: Dict[str, Any] = {
-        "closeup": 0,
-        "expr": 0,
-        "rig": rig_id,
-        "style": 0,
-        "tier_mode": 1,
-    }
-    if subject_index is not None:
-        base_params["subject"] = int(subject_index)
-    if age is not None:
-        base_params["age"] = float(age)
-    if extra_loft_params:
-        base_params.update(extra_loft_params)
 
     jobs: List[Dict[str, Any]] = []
     view_entries: List[Dict[str, Any]] = []
+    seen_tuples: Dict[str, set] = {"beauty": set(), "clay": set()}
     for spec, cam in zip(views, cameras):
         cam_dict = cam.to_dict()
         cam_dict["role"] = spec.role
+        if lurtz and abs(cam.elevation_deg - spec.elevation_deg) > 1e-9:
+            cam_dict["requested_elevation_deg"] = float(spec.elevation_deg)
+            cam_dict["pitch_clamped"] = True
         beauty_out = f"loft_beauty/{hero_id}_{spec.name}.png"
         clay_out = f"loft_clay/{hero_id}_{spec.name}.png"
         target_beauty_out = f"targets_beauty/{hero_id}_{spec.name}.png"
@@ -668,18 +854,23 @@ def build_capture_manifest(
             ("beauty", 0, beauty_out),
             ("clay", 1, clay_out),
         ):
-            params = dict(base_params)
-            params.update(
-                {
-                    "angle": 0,
-                    "audit": 0,
-                    "clay": clay_flag,
-                    "grain": 0.0,
-                    "unsharp": 0.0,
-                    "yaw_offset": spec.yaw_deg,
-                    "elevation_deg": spec.elevation_deg,
-                }
+            params = build_scene_camera_params(
+                scene,
+                spec,
+                clay_flag,
+                rig_id=rig_id,
+                subject_index=subject_index,
+                age=age,
+                snarl=snarl,
+                light_mode=light_mode,
+                extra_loft_params=extra_loft_params,
             )
+            param_tuple = tuple((k, params[k]) for k in sorted(params))
+            if param_tuple in seen_tuples[pass_kind]:
+                raise ValueError(
+                    f"Duplicate declared camera parameters for {scene} ({pass_kind}): {param_tuple}"
+                )
+            seen_tuples[pass_kind].add(param_tuple)
             jobs.append(
                 {
                     "id": f"{hero_id}_{spec.name}_{pass_kind}",
@@ -705,8 +896,9 @@ def build_capture_manifest(
             "focal_mm": float(focal_mm),
             "sensor_w_mm": float(PLENS_SENSOR_W_MM),
             "sensor_h_mm": float(sensor_h_mm),
-            "pivot_mm": [float(v) for v in pivot_mm],
-            "dist_mm": float(dist_mm),
+            "pivot_mm": [float(v) for v in resolved_pivot],
+            "light_anchor_mm": [float(v) for v in resolved_light_anchor],
+            "dist_mm": float(resolved_dist),
             "near_mm": float(PLENS_NEAR_MM),
             "far_mm": float(PLENS_FAR_MM),
             "pivot_pitch_mm_per_px": float(cameras[0].pivot_pitch_mm_per_px),
@@ -1837,8 +2029,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_man.add_argument("--description", default="neutral subject head")
     p_man.add_argument("--species", default="human")
     p_man.add_argument("--mode", choices=sorted(RESOLUTION_MODES), default="measurement")
-    p_man.add_argument("--pivot-mm", type=float, nargs=3, default=list(DEFAULT_PIVOT_MM))
-    p_man.add_argument("--dist-mm", type=float, default=DEFAULT_DIST_MM)
+    p_man.add_argument("--pivot-mm", type=float, nargs=3, default=None)
+    p_man.add_argument("--light-anchor-mm", type=float, nargs=3, default=None)
+    p_man.add_argument("--dist-mm", type=float, default=None)
+    p_man.add_argument("--scene", default="scenes/head_hero_v2/main.loft")
     p_man.add_argument("--rig-id", type=int, default=0)
     p_man.add_argument("--out", type=Path, required=True)
 
@@ -1857,7 +2051,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             species=args.species,
             mode=args.mode,
             pivot_mm=args.pivot_mm,
+            light_anchor_mm=args.light_anchor_mm,
             dist_mm=args.dist_mm,
+            scene=args.scene,
             rig_id=args.rig_id,
         )
         save_capture_manifest(manifest, args.out)

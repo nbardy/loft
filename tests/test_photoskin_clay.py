@@ -27,8 +27,15 @@ if str(TOOLS_DIR) not in sys.path:
 
 from photoskin_capture import (  # noqa: E402
     DEFAULT_DIST_MM,
+    DEFAULT_LIGHT_ANCHOR_MM,
     DEFAULT_NINE_VIEWS,
     DEFAULT_PIVOT_MM,
+    HEAD_HERO_DECLARED_PARAMS,
+    HEAD_HERO_ELEVATION_TO_ANGLE,
+    LURTZ_DECLARED_PARAMS,
+    LURTZ_DIST_MM,
+    LURTZ_PITCH_MAX_DEG,
+    LURTZ_PITCH_MIN_DEG,
     PLENS_FOCAL_MM,
     PLENS_SENSOR_H_MM,
     AlignmentConfig,
@@ -42,10 +49,12 @@ from photoskin_capture import (  # noqa: E402
     TargetAdapterError,
     TargetGenerationRequest,
     build_capture_manifest,
+    build_lurtz_camera,
     build_nine_cameras,
     capture_paired_targets,
     fit_similarity_2d,
     load_capture_manifest,
+    lurtz_pivot_mm,
     main as capture_cli_main,
     make_studio_rig,
     save_capture_manifest,
@@ -1015,4 +1024,143 @@ def test_bounded_nuisance_lighting_recovery() -> None:
     assert rms_after < 0.15 * rms_before
     assert 0.82 <= fitted.exposure <= 1.22
     assert abs(fitted.lamp_az_offset_deg[0] - 3.5) < 1.5
+
+
+# ---------------------------------------------------------------------------
+# 7. Astra Blockers 1 & 2: Scene Camera Mapping, Light Anchor & Identity Test
+# ---------------------------------------------------------------------------
+
+def test_head_hero_and_lurtz_declared_camera_mappings() -> None:
+    """Verify Astra Blocker 1: all 9 cameras map to 9 distinct valid declared parameter tuples."""
+    # Human head_hero_v2: exact angle={0:0, 25:4, -25:5}, zero elevation_deg, aligned (0, 268, 66) light anchor.
+    m_human = build_capture_manifest("s0", subject_index=0, age=58.0, mode="fast")
+    assert m_human["lens"]["pivot_mm"] == [0.0, 278.0, 68.0]
+    assert m_human["lens"]["light_anchor_mm"] == [0.0, 268.0, 66.0]
+    assert DEFAULT_LIGHT_ANCHOR_MM == (0.0, 268.0, 66.0)
+
+    # Confirm studio rig default anchor matches scenes/head_hero_v2/pass_head.wgsl HH2_AIM.
+    rig_default = make_studio_rig()
+    inferred_anchor = rig_default.lights[0].center_mm - rig_default.lights[0].dist_mm * rig_default.lights[0].direction
+    np.testing.assert_allclose(inferred_anchor, np.array([0.0, 268.0, 66.0]), atol=1e-9)
+
+    for pass_kind in ("beauty", "clay"):
+        jobs = [j for j in m_human["jobs"] if j["pass"] == pass_kind]
+        assert len(jobs) == 9
+        seen_tuples = set()
+        for j in jobs:
+            kv = dict(item.split("=", 1) for item in j["set"])
+            assert "elevation_deg" not in kv
+            assert set(kv).issubset(HEAD_HERO_DECLARED_PARAMS)
+            v = m_human["views"][j["view_id"]]
+            assert int(kv["angle"]) == HEAD_HERO_ELEVATION_TO_ANGLE[v["elevation_deg"]]
+            assert float(kv["yaw_offset"]) == v["yaw_deg"]
+            seen_tuples.add((int(kv["angle"]), float(kv["yaw_offset"]), int(kv["clay"])))
+        assert len(seen_tuples) == 9
+
+    # Lurtz lurtz_hero: declared {clay, closeup, light_mode, pitch, snarl, yaw}, 1260 mm dist, yaw-dependent pivot.
+    m_lurtz = build_capture_manifest(
+        "lurtz_s0",
+        scene="scenes/lurtz_hero/main.loft",
+        species="orc",
+        snarl=0.74,
+        light_mode=0,
+        mode="fast",
+    )
+    assert m_lurtz["lens"]["dist_mm"] == LURTZ_DIST_MM == 1260.0
+    for v in m_lurtz["views"]:
+        assert LURTZ_PITCH_MIN_DEG <= v["elevation_deg"] <= LURTZ_PITCH_MAX_DEG
+        assert math.isclose(v["dist_mm"], 1260.0, rel_tol=1e-12)
+        np.testing.assert_allclose(v["target_mm"], list(lurtz_pivot_mm(v["yaw_deg"])), atol=1e-9)
+    # Check smoothstep endpoints from ur_camera: yaw=0 -> z=60, yaw=90 -> z=20.
+    assert math.isclose(lurtz_pivot_mm(0.0)[2], 60.0, abs_tol=1e-9)
+    assert math.isclose(lurtz_pivot_mm(90.0)[2], 20.0, abs_tol=1e-9)
+    assert math.isclose(lurtz_pivot_mm(-45.0)[2], 40.0, abs_tol=1e-9)
+    cam_l90 = build_lurtz_camera("profile", 5, 90.0, 25.0, width=1024, height=1024)
+    assert cam_l90.elevation_deg == 18.0
+    assert cam_l90.dist_mm == 1260.0
+    np.testing.assert_allclose(cam_l90.target_mm, [0.0, 264.0, 20.0], atol=1e-9)
+
+    for pass_kind in ("beauty", "clay"):
+        jobs = [j for j in m_lurtz["jobs"] if j["pass"] == pass_kind]
+        assert len(jobs) == 9
+        seen_tuples = set()
+        for j in jobs:
+            kv = dict(item.split("=", 1) for item in j["set"])
+            assert set(kv) == LURTZ_DECLARED_PARAMS
+            assert LURTZ_PITCH_MIN_DEG <= float(kv["pitch"]) <= LURTZ_PITCH_MAX_DEG
+            seen_tuples.add((float(kv["yaw"]), float(kv["pitch"]), int(kv["clay"])))
+        assert len(seen_tuples) == 9
+
+
+def test_identity_reconstruction_aligned_anchor_and_clay_model() -> None:
+    """Astra Blocker 2 identity self-test:
+    Feed clean synthetic Loft clay rendered with the aligned `(0, 268, 66)` light anchor
+    and `hh2_matte` key-only area softbox model through `photoskin_clay_fit.py` and verify
+    it recovers near-zero displacement (`p95 < 0.05 mm`) with zero false brow/nose/orbital bumps.
+    """
+    cage_v, quads = build_synthetic_head_quad_cage(n_lon=20, n_lat=14, pivot_mm=DEFAULT_PIVOT_MM)
+    mesh = SubdivisionMesh.from_quad_cage(cage_v, quads)
+    X0 = mesh.refined_rest
+    cx, cy, cz = DEFAULT_PIVOT_MM
+
+    # Aligned Loft light anchor `(0, 268, 66)` mm and `hh2_matte` clay model.
+    rig = make_studio_rig(head_center_mm=DEFAULT_LIGHT_ANCHOR_MM, rig_id=0)
+    lp_matte = ClayLightParams(key_only=True, use_area_key=True, albedo=0.50)
+
+    # Verify analytic dI/dn for two-zone area softbox matches central finite differences.
+    pts_chk = np.array([[cx, cy, cz + 85.0], [cx + 40.0, cy + 20.0, cz + 72.0], [cx - 50.0, cy, cz + 30.0]])
+    n_chk = np.array([[0.0, 0.0, 1.0], [0.5, 0.25, 0.83], [-0.85, 0.1, 0.52]])
+    n_chk /= np.linalg.norm(n_chk, axis=1, keepdims=True)
+    _, grad_an, _ = shade_clay_luminance(n_chk, rig, lp_matte, positions=pts_chk)
+    eps = 1e-6
+    for ax in range(3):
+        dn = np.zeros_like(n_chk)
+        dn[:, ax] = eps
+        lp_p, _, _ = shade_clay_luminance(n_chk + dn, rig, lp_matte, positions=pts_chk)
+        lp_m, _, _ = shade_clay_luminance(n_chk - dn, rig, lp_matte, positions=pts_chk)
+        np.testing.assert_allclose(grad_an[:, ax], (lp_p - lp_m) / (2.0 * eps), atol=1e-5, rtol=1e-4)
+
+    # Eye globes seated safely behind orbital surfaces.
+    anterior = X0[:, 2] > cz + 35.0
+    ant_ids = np.flatnonzero(anterior)
+    eye_specs = []
+    for side in (-1.0, 1.0):
+        orb_surf = X0[ant_ids[int(np.argmin(np.linalg.norm(X0[ant_ids] - np.array([cx + side * 30.0, cy + 25.0, cz + 82.0]), axis=1)))]]
+        gc = (float(orb_surf[0]), float(orb_surf[1]), float(orb_surf[2] - 18.5))
+        lids = ant_ids[np.hypot(X0[ant_ids, 0] - gc[0], X0[ant_ids, 1] - gc[1]) < 14.0]
+        eye_specs.append(EyeGlobeSpec(center_mm=gc, lid_vertex_ids=lids.astype(np.int32)))
+    barriers = AnatomicalBarriers(eye_globes=tuple(eye_specs))
+
+    cams_9 = [c.resized(192, 192) for c in build_nine_cameras(mode="fast")]
+    observations = []
+    for cam in cams_9:
+        rv = rasterize_clay_view(
+            X0, mesh.refined_triangles, cam, rig, light_params=lp_matte,
+            edge_faces=mesh.edge_faces, edges=mesh.refined_edges,
+        )
+        observations.append(ClayViewObservation(camera=cam, target_clay=rv.image, target_mask=rv.mask))
+
+    result = fit_shape_from_clay(
+        mesh,
+        observations,
+        rig,
+        barriers=barriers,
+        config=ClayFitConfig(pyramid_sizes=(192, 192, 192), fit_nuisance_lighting=False, max_sparse_local=128),
+        initial_light_params=lp_matte,
+    )
+
+    region_masks = {
+        "brow": anterior & (np.hypot(X0[:, 0] - cx, X0[:, 1] - (cy + 42.0)) < 28.0),
+        "nose": anterior & (np.hypot(X0[:, 0] - cx, X0[:, 1] - (cy + 12.0)) < 18.0),
+        "orbital": anterior & (np.hypot(np.abs(X0[:, 0] - cx) - 30.0, X0[:, 1] - (cy + 25.0)) < 18.0),
+    }
+    err = compute_area_weighted_3d_error(result.decoded_vertices_mm, X0, mesh.refined_triangles, region_masks=region_masks)
+    assert err["global"]["p95_mm"] < 0.05, f"Identity global p95 {err['global']['p95_mm']:.4f} mm >= 0.05 mm"
+    assert err["global"]["max_mm"] < 0.05, f"Identity global max {err['global']['max_mm']:.4f} mm >= 0.05 mm"
+    for rname, rstats in err["regions"].items():
+        assert rstats["p95_mm"] < 0.05, f"Identity false bump in {rname}: p95={rstats['p95_mm']:.4f} mm"
+    assert result.flipped_triangles == 0
+    assert result.min_eye_clearance_mm >= DEFAULT_EYE_CLEARANCE_MM
+    result.section_stats.assert_within_budget()
+
 

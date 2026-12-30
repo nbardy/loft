@@ -114,9 +114,10 @@ def alar_rim(p, exterior, side):
     # then store the correction in the neutral cage. Leave the trace's
     # small local variations and the exterior seam intact.
     r = np.sqrt(x*x+.4)
-    lifted = (z + 8.6*np.exp(-(r/15.6)**2-((y-268)/16)**2)
-              + 10.2*np.exp(-((r-19)/12)**2-((y-265)/12)**2)
-              + 1.7*np.exp(-(r/13)**2-((y-285)/14)**2))
+    lifted = (z + 9.6*np.exp(-(r/15.6)**2-((y-268)/16)**2)
+              + 10.6*np.exp(-((r-19)/12)**2-((y-265)/12)**2)
+              + 4.4*np.exp(-(r/15.5)**2-((y-287)/15.5)**2)
+              + 2.4*np.exp(-(r/11)**2-((y-301)/8)**2))
     plane = np.column_stack((np.ones_like(u), u, v))
     fit = plane @ np.linalg.lstsq(plane, lifted, rcond=None)[0]
     z += .96*(fit-lifted)
@@ -205,9 +206,9 @@ def pack_cage(p, g, quads, rim, mirror):
     # Fit both the wet wall and the dry rim before fitting optical curves.
     d = np.hypot(abs(x) - 31, y - 302)
     socket = g["skin"] * gnm.smoothstep_np(25, 12, d) * gnm.smoothstep_np(90, 103, z)
-    # Pinch the right eye harder under the low brow. Fit the optics after
-    # the cant so the aperture and the corneal visibility flag agree.
-    y += socket * ((302 - y) * np.where(x > 0, .205, .49) + .185 * (abs(x) - 31))
+    # Keep both predator eyes fierce, open, and readable with subtle asymmetry.
+    # Fit the optics after the cant so aperture and corneal visibility agree.
+    y += socket * ((302 - y) * np.where(x > 0, .14, .23) + .22 * (abs(x) - 31))
     lids = g["eye_sockets"] & g["skin_exterior"]
     gnm.fit_lids(p, p.copy(), lids, g["skin"])
     # Fixed point avoids half-float loss at 300 mm. Snap *before* measuring

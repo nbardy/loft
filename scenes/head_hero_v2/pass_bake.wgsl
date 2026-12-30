@@ -4,11 +4,28 @@
 //@import "../../stdlib/materials/kac_rice_glints.wgsl"
 //@import "../../stdlib/lighting/uv_gi_sekme.wgsl"
 
+@group(1) @binding(7) var<storage, read> PhotoSkinParams: array<vec4f>;
+@group(1) @binding(8) var<storage, read> PhotoSkinActive: array<vec4f>;
+@group(2) @binding(2) var<storage, read_write> PsActiveOut: array<vec4f>;
 @group(3) @binding(12) var RestMask: texture_2d<f32>;
 @group(3) @binding(13) var BasePigment: texture_2d<f32>;
 @group(3) @binding(14) var BaseRelief: texture_2d<f32>;
 @group(3) @binding(15) var BaseMoments: texture_2d<f32>;
 @group(3) @binding(16) var Cavity: texture_2d<f32>;
+@group(3) @binding(17) var PhotoSkinScratch: texture_2d<f32>;
+
+const HH2_PS_PARAM_ROWS = 12u;
+
+@compute @workgroup_size(16)
+fn hh2_ps_select_cs(@builtin(global_invocation_id) id: vec3u) {
+    if (id.x >= HH2_PS_PARAM_ROWS) { return; }
+    let base = hh2_subject() * HH2_PS_PARAM_ROWS;
+    if (base + id.x < arrayLength(&PhotoSkinParams)) {
+        PsActiveOut[id.x] = PhotoSkinParams[base + id.x];
+    } else {
+        PsActiveOut[id.x] = vec4f(0.0);
+    }
+}
 
 // Cook #3. For a Gaussian height covariance with correlation lengths L,
 // m20 = sigma²/Lx², m40 = 3 sigma²/Lx⁴ and m22 = sigma²/(Lx Ly)².
@@ -166,15 +183,82 @@ fn hh2_capillaries(rest_mm: vec3f, seed: u32) -> f32 {
     let stubble_gain = select(0.42, 0.78, s == 3u);
     let delta = vec2f(mel_damp*(0.92*spots + 0.16*sun_patch + 0.36*dark_nose_pore) + stubble_gain*stubble,
                       0.30*bcc_noise(rest/14.,seed+89u).x + 1.25*capillaries);
-    let log_pigment = vec2f(mel_clean, log(max(pigment.y, 0.0001))) + delta;
-    let oxy_local = saturate(pigment.z - 0.18*capillaries);
+    var log_pigment = vec2f(mel_clean, log(max(pigment.y, 0.0001))) + delta;
+    var bili = r.pigment.w;
+    var oxy_local = saturate(pigment.z - 0.18*capillaries);
     let strength = r.film.z*(.92+.34*aged);
-    let grad = strength*(freq_a*(.235*pore+.055*ear+.135*stubble)*a.yz
+    var grad = strength*(freq_a*(.235*pore+.055*ear+.135*stubble)*a.yz
                + freq*(.054+.056*aged+.065*lip)*b.yz);
-    let oil = saturate(r.film.x+.27*tzone+.18*b.x-.18*spots-.22*ear);
-    let residual = .15*strength*strength;
-    let second = grad.xxy*grad.xyy+vec3f(residual,0,residual);
-    return HH2_Atlas(vec4f(log_pigment,r.pigment.w,saturate(pore)),
+    var pore_out = saturate(pore);
+    if (s == 3u) {
+        // Coarse weathered leathery hide grain and deep pitted pores for Tolkien/Weta orc.
+        let hide_f = 114.0;
+        let hide = bcc_noise(p * hide_f, seed + 191u);
+        let crack = bcc_noise(p * vec3f(72.0, 148.0, 96.0), seed + 199u);
+        let hide_mask = (1.0 - 0.80 * lip) * (1.0 - 0.65 * lid);
+        grad += strength * hide_mask * (hide_f * 0.11 * hide.yz + 96.0 * 0.095 * crack.yz);
+        pore_out = saturate(pore_out + 0.24 * hide_mask * max(0.0, -hide.x));
+    }
+    var oil = saturate(r.film.x+.27*tzone+.18*b.x-.18*spots-.22*ear);
+    var residual = .15*strength*strength;
+
+    // Optional PhotoSkin++ GPU splatter blend (0.0 ms steady-state cost; runs only on dirty).
+    // When no PhotoSkin++ .bin exists for this subject, meta.x == 0 and this block is skipped.
+    if (arrayLength(&PhotoSkinActive) >= 12u && PhotoSkinActive[11].x > 0.5) {
+        let ps_meta = PhotoSkinActive[11];
+        let ps_w1 = bitcast<vec4u>(PhotoSkinActive[1]);
+        let field_w = saturate(ps_meta.y);
+        let rel_w = saturate(ps_meta.z);
+        let pig_w = select(0.0, 1.0, ps_w1.y > 0u);
+        let field_is_delta = ps_meta.w >= 0.5;
+        let q_px = clamp(vec2i(px.xy), vec2i(0), vec2i(1023));
+        let ps_pig = textureLoad(PhotoSkinScratch, q_px, 0);
+        let ps_rel = textureLoad(PhotoSkinScratch, q_px + vec2i(0, 1024), 0);
+        let ps_mom = textureLoad(PhotoSkinScratch, q_px + vec2i(0, 2048), 0);
+        let box = PhotoSkinActive[3];
+        let in_box = box.z > 0.0 && box.w > 0.0 &&
+                     uv.x >= box.x && uv.x <= box.x + box.z &&
+                     uv.y >= box.y && uv.y <= box.y + box.w;
+        var box_w = 0.0;
+        if (in_box && field_w > 0.0) {
+            let pb = (uv - box.xy) / box.zw;
+            let edge = min(min(pb.x, 1.0 - pb.x), min(pb.y, 1.0 - pb.y));
+            box_w = smoothstep(0.0, 0.06, edge) * field_w * (1.0 - 0.85 * lip) * (1.0 - ear);
+        }
+        if (!field_is_delta && field_w > 0.0) {
+            if (in_box) {
+                log_pigment = mix(log_pigment, clamp(ps_pig.xy, vec2f(-6.5), vec2f(-0.35)), box_w);
+                bili = mix(bili, clamp(ps_pig.z, 0.0, 1.2), box_w);
+                oxy_local = mix(oxy_local, clamp(ps_pig.w, 0.20, 0.98), box_w);
+                oil = mix(oil, clamp(ps_rel.w, 0.0, 1.0), box_w);
+                let ps_rough = clamp(ps_mom.w, 0.10, 0.90);
+                residual += box_w * max(0.0, ps_rough * ps_rough - 0.09) * 16000.0;
+            } else if (pig_w > 0.0) {
+                log_pigment = clamp(log_pigment + pig_w * ps_pig.xy, vec2f(-6.5), vec2f(-0.35));
+            }
+        } else {
+            let ps_pig_gain = select(pig_w, 1.0, in_box && field_w > 0.0);
+            if (ps_pig_gain > 0.0) {
+                log_pigment = clamp(log_pigment + vec2f(mel_damp, 1.0) * ps_pig_gain * ps_pig.xy,
+                                    vec2f(-6.5), vec2f(-0.35));
+            }
+            if (box_w > 0.0) {
+                bili = clamp(bili + box_w * ps_pig.z, 0.0, 1.2);
+                oxy_local = clamp(oxy_local + box_w * ps_pig.w, 0.20, 0.98);
+                if (ps_rel.w > 0.001) {
+                    oil = mix(oil, clamp(ps_rel.w, 0.0, 1.0), box_w);
+                }
+            }
+        }
+        if (rel_w > 0.0) {
+            grad += rel_w * ps_rel.yz;
+            pore_out = saturate(pore_out + rel_w * saturate(-ps_rel.x * 8.0));
+        }
+    }
+
+    let second = clamp(grad.xxy*grad.xyy+vec3f(residual,0,residual),
+                       vec3f(-65000.0*HH2_MOMENT_SCALE), vec3f(65000.0*HH2_MOMENT_SCALE));
+    return HH2_Atlas(vec4f(log_pigment,bili,pore_out),
                      vec4f(grad,oil,oxy_local),vec4f(second/HH2_MOMENT_SCALE,spots));
 }
 

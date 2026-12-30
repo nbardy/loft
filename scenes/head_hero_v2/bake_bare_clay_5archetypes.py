@@ -20,7 +20,15 @@ from fit_groom import fit_groom
 
 
 ROOT = Path(__file__).resolve().parents[2]
+TOOLS_DIR = ROOT / "tools"
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+import photoskin_pack as psp  # noqa: E402
+
 OUTPUT = ROOT / "out/expedition_8h_heads"
+PS_ATLAS_DIM = 1024
+PS_TILE_SIZE = 16
+PS_PARAM_ROWS = 12
 SUBJECTS = (("fair58", 58), ("dark46_elba", 46), ("silvan28_elf", 28),
             ("orc45", 45), ("elder74_female", 74))
 ABI = 2
@@ -304,9 +312,9 @@ def apply_archetype_anatomy(p, template, subject, g):
         # s2 Silvan-28F: crisp upward almond canthal tilt (~10.9 mm), delicate upper
         # lid fold & refined lip roll.
         (0.58, -0.08, 1.65, 0.85, -0.10, 0.00, 0.00, 0.00, 0.65, 0.15, 0.65, 0.00, 0.10, 0.55, 0.00, 0.00),
-        # s3 Orc-45M: heavy loaded predatory brow socket compressing upper aperture
-        # (~8.3 mm), recessed orbital shadow & rugged brow/jaw.
-        (-1.24, 0.46, 0.20, 0.35, 1.25, 1.60, 0.40, 0.45, -2.15, 3.10, 1.10, 0.80, 0.65, 0.35, 0.00, 0.00),
+        # s3 Orc-45M: fierce predatory narrowed aperture (~8.35 mm) with angled V-corrugator
+        # brow (replacing the flat horizontal Hulk brow bar) & lean sculpted zygoma.
+        (-1.12, 0.44, 0.45, 0.38, 0.82, 0.72, 0.35, 0.65, -0.75, 1.05, 1.95, 1.05, 0.75, 0.20, 0.00, 0.00),
         # s4 Elder-74F: drooping upper hood (~8.9 mm), pronounced lower-lid tear
         # trough, cheek descent & submental/neck aging.
         (-1.22, 0.08, -0.95, -0.10, 1.10, 0.80, 1.05, 1.25, -0.85, 0.35, -0.40, 1.35, 0.80, -0.25, 1.55, 1.45),
@@ -366,10 +374,24 @@ def apply_archetype_anatomy(p, template, subject, g):
         p[:, 0] += side * 1.15 * lat_orb
         p[:, 2] += 0.90 * lat_orb
     if subject == 3:
-        # Glabellar predatory overhang scowl.
-        glab = skin_ext * np.exp(-0.5 * ((ax / 11.0)**2 + ((ty - 315.5) / 7.0)**2)) * ramp(108.0, 122.0, tz)
-        p[:, 1] -= 1.3 * glab
-        p[:, 2] += 2.2 * glab
+        # Tolkien/Weta angry V-corrugator brow instead of a flat horizontal Hulk bar:
+        # deep midline glabellar cleft flanked by steep downward-angled medial brow bosses,
+        # swept-up and pulled-back lateral supraorbital arches, plus scarred brow asymmetry.
+        cleft = skin_ext * np.exp(-0.5 * ((ax / 5.2)**2 + ((ty - 317.5) / 7.5)**2)) * ramp(106.0, 120.0, tz)
+        v_med = skin_ext * np.exp(-0.5 * (((ax - 15.5) / 8.5)**2 + ((ty - 316.0) / 5.8)**2)) * ramp(104.0, 118.0, tz)
+        v_lat = skin_ext * np.exp(-0.5 * (((ax - 41.0) / 11.5)**2 + ((ty - 321.5) / 7.5)**2)) * ramp(88.0, 108.0, tz)
+        p[:, 2] += -2.5 * cleft + 2.1 * v_med - 1.9 * v_lat
+        p[:, 1] += -2.3 * v_med + 2.0 * v_lat
+        # Asymmetric battle-scar notch across viewer-right (tx > 0) brow corridor.
+        scar_brow = skin_ext * (tx > 0.0) * np.exp(-0.5 * (((tx - 23.5) / 4.2)**2 + ((ty - 323.0) / 7.5)**2)) * ramp(102.0, 116.0, tz)
+        scar_knot = skin_ext * (tx > 0.0) * np.exp(-0.5 * (((tx - 16.5) / 4.5)**2 + ((ty - 320.5) / 5.5)**2)) * ramp(104.0, 118.0, tz)
+        p[:, 1] += -1.25 * scar_brow + 0.45 * scar_knot
+        p[:, 2] += -1.35 * scar_brow + 0.85 * scar_knot
+        # Stronger forward-projecting angular nasal dorsum/tip (gated cleanly above
+        # the nostril rim so pit triangles never flip) so brow never eclipses nose.
+        nose_tip = skin_ext * np.exp(-0.5 * ((ax / 11.5)**2 + ((ty - 275.0) / 10.5)**2)) * ramp(264.0, 272.0, ty) * ramp(118.0, 132.0, tz)
+        bridge_notch = skin_ext * np.exp(-0.5 * ((ax / 8.5)**2 + ((ty - 294.0) / 5.2)**2)) * ramp(114.0, 126.0, tz)
+        p[:, 2] += 3.2 * nose_tip - 1.0 * bridge_notch
 
     # Lower-lid fat bag & tear trough / lid-cheek break.
     bag = skin_ext * np.exp(-0.5 * (((ox + 0.5) / 9.2)**2 + ((oy + 10.6) / 3.6)**2)) * ramp(102.0, 111.0, tz)
@@ -462,11 +484,23 @@ def repair_archetype_neutral(p, template, subject, g, tri, mirror):
         corner = np.exp(-.5*(((x-24.5)/9.5)**2+((y-231)/11.5)**2))
         p[:, 1] += .85*mouth*corner*ramp(8, 17, x)*ramp(98, 114, z)
     if subject == 3:
-        puff = face*np.exp(-.5*(((x-54)/11)**2+((y-240)/15)**2))*ramp(58, 82, z)
-        arch = face*np.exp(-.5*(((x-61)/11)**2+((y-272)/10)**2))*ramp(68, 88, z)
-        jaw = face*np.exp(-.5*(((x-58)/10)**2+((y-216)/12)**2))*ramp(38, 56, z)*ramp(88, 72, z)
-        p[:, 0] += np.sign(tx)*(-3.2*puff+1.4*arch+2.2*jaw)
-        p[:, 2] -= 1.8*puff
+        # Carve out the boxy 2003 Hulk lower jaw (+22.4 mm X inflation at template
+        # x=63..69, y=210..255, z=45..55) into a gaunt, sinewy Tolkien/Weta orc with
+        # sharp high zygomatic arches, deep sub-malar cheek hollows, leaner angular
+        # mandible, and rugged chiseled chin. Keep smooth ramps well clear of lips/ears.
+        no_ear = face & ~g["ears"]
+        lat_clear = ramp(30.0, 46.0, x) * ramp(18.0, 36.0, z)
+        hulk_jaw = no_ear * lat_clear * ramp(186.0, 206.0, y) * ramp(268.0, 246.0, y)
+        # Damp the excessive raw lateral jaw/cheek inflation smoothly toward a leaner jaw.
+        excess_x = (p[:, 0] - tx) * hulk_jaw
+        p[:, 0] -= 0.44 * excess_x
+        puff = no_ear * lat_clear * np.exp(-.5*(((x-56)/13)**2+((y-238)/16)**2)) * ramp(54, 82, z)
+        sub_malar = no_ear * lat_clear * np.exp(-.5*(((x-52)/12)**2+((y-255)/10)**2)) * ramp(58, 90, z)
+        arch = no_ear * lat_clear * np.exp(-.5*(((x-56)/13)**2+((y-280)/10)**2)) * ramp(56, 90, z)
+        chin_jut = no_ear * np.exp(-.5*((x/17)**2+((y-199)/10)**2)) * ramp(96, 118, z)
+        p[:, 0] += np.sign(tx)*(-2.8*puff - 2.6*sub_malar + 2.4*arch)
+        p[:, 2] += -2.0*puff - 2.0*sub_malar + 2.4*arch + 2.2*chin_jut
+        p[:, 1] += 1.2*arch - 1.0*chin_jut
         join = face*ramp(224, 232, y)*ramp(248, 240, y)*ramp(28, 35, z)*ramp(48, 41, z)
         relax(join*ramp(46, 59, x), 6, .40)
 
@@ -893,37 +927,32 @@ def cavity_depth_ao(p, n, masks, base_ao, nose_mask):
     lip = (masks[:, 6] + masks[:, 7]) > 0.5
     oral_sock = masks[:, 12] > 0.5
 
-    if nose_mask is not None:
-        nose = (nose_mask > 0.5) & skin
-        nose_pts = p[nose]
-        if len(nose_pts):
-            # Locate the anterior tip apex (median of frontmost 5% nose verts)
-            # so long/drooped nose tips (s0/s1/s2) never clip the nostril dome.
-            tip_y = float(np.median(nose_pts[nose_pts[:, 2] >= np.percentile(nose_pts[:, 2], 95), 1]))
-            for side in (-1.0, 1.0):
-                sn = nose & (side * p[:, 0] > 1.8) & (p[:, 1] < tip_y + 0.5)
-                pocket = sn & (n[:, 1] < -0.58) & (side * p[:, 0] < 15.8) & (p[:, 1] < tip_y - 0.5)
-                if not pocket.any():
-                    continue
-                pp = p[pocket]
-                rim_z = float(np.percentile(pp[:, 2], 88))
-                rim_y = float(np.percentile(pp[:, 1], 18))
-                cx = float(np.median(pp[:, 0]))
-                cy_top = float(np.percentile(pp[:, 1], 88))
-                sx = side * p[:, 0]
-                # Elliptical aperture spans each nostril opening while excluding
-                # the exterior columella (|x| < 2.2), outer alar wing (|x| > 15),
-                # nose tip (z > rim_z + 1.0), and lower philtrum (y < rim_y - 3.6).
-                x_in = ramp(2.4, 4.6, sx) * ramp(14.8, 12.2, sx)
-                # Posterior cavity wall (behind rim_z - 0.8) and dome ceiling (n.y < -0.35).
-                back_depth = np.maximum(0.0, (rim_z - 0.8) - p[:, 2]) * ramp(rim_y - 4.0, rim_y - 0.5, p[:, 1]) * ramp(cy_top + 2.2, cy_top + 0.1, p[:, 1])
-                ceil_depth = np.maximum(0.0, p[:, 1] - (rim_y - 1.2)) * ramp(-0.35, -0.68, n[:, 1]) * ramp(rim_z + 2.0, rim_z - 0.5, p[:, 2])
-                inner_wall = np.maximum(0.0, (13.6 - np.abs(p[:, 0] - cx)) * 0.45) * ramp(-0.20, -0.60, n[:, 1]) * ramp(rim_z + 1.5, rim_z - 1.8, p[:, 2]) * ramp(rim_y - 1.2, rim_y + 0.8, p[:, 1])
-                d_nose = sn * x_in * (1.05 * back_depth + 1.65 * ceil_depth + 0.70 * inner_wall)
-                # Ensure the deepest cavity interior (both ceiling and recessed +Z back wall)
-                # reaches Nobody-level dark occlusion (< 0.15) cleanly.
-                a_nose = 0.035 + 0.965 * np.exp(-np.power(d_nose / 2.6, 1.5))
-                ao = np.minimum(ao, a_nose)
+    # Target GNM's actual geometric nostril interior pit vertices (skin & ~skin_exterior,
+    # excluding sockets/oral/lips/ears) symmetrically on both sides without ever
+    # darkening exterior alar wings or the nose underside.
+    nostril_pit = (
+        (masks[:, 0] > 0.5)
+        & (masks[:, 9] < 0.95)
+        & (masks[:, 10] < 0.5)
+        & (masks[:, 12] < 0.5)
+        & ((masks[:, 6] + masks[:, 7]) < 0.5)
+        & (masks[:, 8] < 0.5)
+    )
+    if nostril_pit.any():
+        pit_weight = np.clip(1.0 - masks[:, 9], 0.0, 1.0)
+        for side in (-1.0, 1.0):
+            sp = nostril_pit & (side * p[:, 0] > 0.0)
+            if not sp.any():
+                continue
+            pp = p[sp]
+            # Opening rim lies at the lowest Y and frontmost Z of the pit pocket.
+            rim_y = float(np.percentile(pp[:, 1], 12))
+            rim_z = float(np.percentile(pp[:, 2], 88))
+            up_depth = np.maximum(0.0, p[:, 1] - rim_y)
+            back_depth = np.maximum(0.0, rim_z - p[:, 2])
+            d_nose = sp * pit_weight * (1.25 * up_depth + 0.70 * back_depth)
+            a_nose = 0.035 + 0.965 * np.exp(-np.power(d_nose / 2.6, 1.5))
+            ao = np.minimum(ao, a_nose)
 
     # Ear concha bowl & external auditory meatus occlusion.
     if ear.any():
@@ -1080,7 +1109,139 @@ def ear_cloud(p, g, s):
     return np.column_stack((xyz, rgb @ [1,256,65536]))
 
 
-def bake(asset_root=ROOT):
+def find_photoskin_bin(subject, asset_root, photoskin_dir=None):
+    """Locate optional per-subject distilled PhotoSkin++ .bin archive."""
+    candidates = []
+    if photoskin_dir is not None:
+        candidates.append(Path(photoskin_dir) / f"s{subject}_photoskin.bin")
+    else:
+        candidates.append(Path(asset_root) / "out/photoskin" / f"s{subject}_photoskin.bin")
+        if Path(asset_root).resolve() != ROOT.resolve():
+            candidates.append(ROOT / "out/photoskin" / f"s{subject}_photoskin.bin")
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
+
+
+def apply_photoskin_cage_delta(p, container, g):
+    """Apply optional Shape-from-Clay LFTD1 d_cage delta (in mm) to coarse cage."""
+    raw = container.cage_bytes
+    if len(raw) < HEADER.size or raw[:8] != b"LFTD1\0\0\0":
+        return False
+    magic, version, _ident, _flags, count, *fields = HEADER.unpack_from(raw)
+    require(magic == b"LFTD1\0\0\0" and version == 1 and count == N and fields[-2] == ABI,
+            "invalid PhotoSkin++ LFTD1 cage delta header")
+    payload = raw[HEADER.size : HEADER.size + 3 * N]
+    require(len(payload) == 3 * N and hashlib.sha256(payload).digest()[:16] == fields[-1],
+            "corrupt PhotoSkin++ LFTD1 cage delta payload")
+    scale = np.array(fields[:3], dtype=np.float64)
+    require(np.all(np.isfinite(scale) & (scale > 0)), "invalid PhotoSkin++ d_cage scale")
+    d_cage = np.frombuffer(payload, np.int8).reshape(N, 3).astype(np.float64) * scale
+    non_rigid = ~(g["eyes"] | g["upper_teeth_and_gums"] | g["lower_teeth_and_gums"] | g["tongue"])
+    p[non_rigid] += d_cage[non_rigid]
+    return True
+
+
+def apply_photoskin_refined_deltas(refined_p, refined_masks, child_quads, container):
+    """Apply optional Shape-from-Clay h_refined normal heights and sparse d_local XYZ."""
+    applied_h = 0
+    applied_local = 0
+    non_rigid = (refined_masks[:, 0] > 0.5) & (refined_masks[:, 11] < 0.5)
+    h_arr = container.refined_heights
+    if len(h_arr) == len(refined_p) and np.any(h_arr != 0):
+        n_ref = normals(refined_p, triangles(child_quads))
+        h_mm = h_arr.astype(np.float64) * float(container.height_step_mm)
+        refined_p[non_rigid] += n_ref[non_rigid] * h_mm[non_rigid, None]
+        applied_h = int(np.count_nonzero(h_arr))
+    if len(container.sparse_xyz) > 0:
+        for word in container.sparse_xyz:
+            vidx, dx, dy, dz, _flags = psp.unpack_sparse_xyz(int(word), float(container.local_step_mm))
+            if 0 <= vidx < len(refined_p) and non_rigid[vidx]:
+                refined_p[vidx] += np.array([dx, dy, dz], dtype=np.float64)
+                applied_local += 1
+    return applied_h, applied_local
+
+
+def pack_photoskin_tables(containers):
+    """Pack per-subject PhotoSkin++ GPU buffers (or clean zero-mark stubs) for main.loft."""
+    params_chunks = []
+    grid_chunks = []
+    marks_chunks = []
+    offsets_chunks = []
+    indices_chunks = []
+    mark_base = 0
+    offset_base = 0
+    index_base = 0
+    field_base = 0
+    summaries = []
+
+    for s, item in enumerate(containers):
+        if item is None:
+            # Inactive zero-mark stub: 12 vec4f params with active=0.0, 0 marks.
+            params_row = np.zeros((PS_PARAM_ROWS, 4), dtype="<f4")
+            params_chunks.append(params_row.tobytes())
+            summaries.append(dict(active=False, source=None, relief_marks=0, pigment_marks=0,
+                                  field_active=False))
+            continue
+
+        path, container, geom_stats = item
+        bufs = psp.pack_gpu_buffers(container, atlas_dim=PS_ATLAS_DIM, tile_size=PS_TILE_SIZE)
+        # Detect whether 104x104 material field has non-trivial content and absolute vs delta mode.
+        mat = container.material_field
+        has_field = bool(
+            np.any(mat != 0)
+            and (float(np.ptp(mat)) > 0.0 or float(container.field_lo[0]) < -1.1)
+        )
+        field_is_delta = 0.0 if float(container.field_lo[0]) < -1.1 else 1.0
+        field_weight = 1.0 if has_field else 0.0
+        relief_weight = 1.0 if container.relief_count > 0 else 0.0
+
+        bases_bytes = struct.pack("<IIII", mark_base, offset_base, index_base, field_base)
+        meta_bytes = struct.pack("<ffff", 1.0, field_weight, relief_weight, field_is_delta)
+        params_chunks.append(bufs["params"] + bases_bytes + meta_bytes)
+
+        marks_b = bufs["marks"]
+        offsets_b = bufs["tile_offsets"]
+        indices_b = bufs["tile_indices"]
+        grid_b = bufs["field_and_jac"]
+        marks_chunks.append(marks_b)
+        offsets_chunks.append(offsets_b)
+        indices_chunks.append(indices_b)
+        grid_chunks.append(grid_b)
+
+        mark_base += len(marks_b) // 8
+        offset_base += len(offsets_b) // 4
+        index_base += len(indices_b) // 4
+        field_base += len(grid_b) // 16
+
+        summaries.append(dict(
+            active=True,
+            source=str(path),
+            relief_marks=int(container.relief_count),
+            pigment_marks=int(container.pigment_count),
+            field_active=has_field,
+            field_mode="delta" if field_is_delta >= 0.5 else "absolute",
+            **geom_stats,
+        ))
+
+    # Ensure every Loft table file has at least one valid stride-aligned dummy row
+    # when all 5 subjects are inactive (zero-mark fallback).
+    params_data = b"".join(params_chunks)
+    grid_data = b"".join(grid_chunks) or bytes(16)
+    marks_data = b"".join(marks_chunks) or bytes(8)
+    offsets_data = b"".join(offsets_chunks) or bytes(8)
+    indices_data = b"".join(indices_chunks) or bytes(4)
+    return {
+        "PhotoSkinParams": params_data,
+        "PhotoSkinGrid104": grid_data,
+        "PhotoSkinMarks": marks_data,
+        "PhotoSkinTileOffsets": offsets_data,
+        "PhotoSkinTileIndices": indices_data,
+    }, summaries
+
+
+def bake(asset_root=ROOT, photoskin_dir=None):
     source = Path(asset_root) / "out"
     clay = source / "expedition_8h_heads/clay_meshes"
     manifest = json.loads((clay / "clay_manifest.json").read_text())
@@ -1109,7 +1270,7 @@ def bake(asset_root=ROOT):
     nose_mask = g["nose_region"].astype(float)
     refined_nose_mask = refine(nose_mask[:, None], CREASES[0])[:, 0]
     base, smooth, optics, archives = [], [], [], []
-    lids, planes = [], []
+    lids, planes, ps_containers = [], [], []
     geom, motion, topo = [[], []], [[], []], [[], []]
     for s, (name, age) in enumerate(SUBJECTS):
         record = manifest["archetypes"][s]
@@ -1136,14 +1297,31 @@ def bake(asset_root=ROOT):
                 and record["has_tusks"] is has_tusks and digest(raw) == entry["raw_sha256"],
                 f"s{s}: identity, tusks or archive digest mismatch")
         p, expr, drape, pose = expand(body, s, template, basis, g, tri, mirror)
+        ps_path = find_photoskin_bin(s, asset_root, photoskin_dir)
+        ps_container = None
+        ps_geom_stats = dict(d_cage_applied=False, h_refined_nonzero=0, d_local_applied=0)
+        if ps_path is not None:
+            ps_container = psp.decode_container(ps_path.read_bytes())
+            ps_geom_stats["d_cage_applied"] = apply_photoskin_cage_delta(p, ps_container, g)
+            print(f"Loaded PhotoSkin++ archive for s{s}: {ps_path} "
+                  f"(relief={ps_container.relief_count}, pigment={ps_container.pigment_count})",
+                  file=sys.stderr)
         require(np.all((cross_products(p, tri)*ref).sum(1) > 0), f"s{s}: flipped base mesh")
         base.append(p)
         refined = refine(np.column_stack((p, expr, drape)), CREASES[s])
         require(refined.shape == (70956, 9), "incorrect subdivided vertex count")
+        refined_p, refined_expr, refined_drape = np.hsplit(refined, 3)
+        if ps_container is not None:
+            h_cnt, l_cnt = apply_photoskin_refined_deltas(refined_p, refined_masks, child, ps_container)
+            ps_geom_stats["h_refined_nonzero"] = h_cnt
+            ps_geom_stats["d_local_applied"] = l_cnt
+            ps_containers.append((ps_path, ps_container, ps_geom_stats))
+        else:
+            ps_containers.append(None)
         tiers, skull = [], []
         ray_ao_tier0 = None
         for tier, args in enumerate(((p, expr, drape, masks, q, uv),
-                                     (*np.hsplit(refined, 3), refined_masks, child, child_uv))):
+                                     (refined_p, refined_expr, refined_drape, refined_masks, child, child_uv))):
             tier_nose = nose_mask if tier == 0 else refined_nose_mask
             tier_base_ao = None if tier == 0 else refine(ray_ao_tier0[:, None], CREASES[s])[:, 0]
             a, b, c, posed, endpoint, safety, ray_ao = mesh_rows(
@@ -1195,6 +1373,8 @@ def bake(asset_root=ROOT):
     packed["GiOrder"] = proxy_order(template, tri)
     packed["SceneOpticalBuf"] = pack(0x484F5054, [
         (1, optics), (1, [ear_cloud(p, g, s) for s, p in enumerate(base)]), (4, lids)])
+    ps_tables, ps_summaries = pack_photoskin_tables(ps_containers)
+    packed.update(ps_tables)
     report["cc_control_edges"] = control
     report["cc_welded_edges"] = welded
     for directory in ("tables", "archives"):
@@ -1204,7 +1384,8 @@ def bake(asset_root=ROOT):
         path.write_bytes(body)
         report["heroes"].append(dict(subject=s, name=SUBJECTS[s][0], age=SUBJECTS[s][1],
                                      has_tusks=s == 3, drape_max_mm=peak, tiers=tiers,
-                                     archive_bytes=len(body), sha256=digest(body)))
+                                     archive_bytes=len(body), sha256=digest(body),
+                                     photoskin=ps_summaries[s]))
     packed["GroomRoots"] = fit_groom(geom, topo, report["heroes"])
     for name, data in packed.items():
         (OUTPUT / "tables" / f"{name}.bin").write_bytes(data)
@@ -1216,4 +1397,7 @@ def bake(asset_root=ROOT):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--asset-root", type=Path, default=ROOT)
-    print(json.dumps(bake(parser.parse_args().asset_root), indent=2))
+    parser.add_argument("--photoskin-dir", type=Path, default=None,
+                        help="Optional directory containing per-subject s{i}_photoskin.bin archives")
+    args = parser.parse_args()
+    print(json.dumps(bake(args.asset_root, photoskin_dir=args.photoskin_dir), indent=2))

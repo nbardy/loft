@@ -3,6 +3,7 @@
 # uv run --offline --with numpy tests/heads_wave1_fixtures/generate_wave1_manifest.py --phase1
 use stdlib::materials::dfg_lut::{DfgLut}
 use wgsl "../../stdlib/skin/km_lut.wgsl" as spectral
+use wgsl "../../stdlib/skin/photoskin_splat.wgsl" as photoskin
 use stdlib::groom::dual_groom_v2::{dg_fitted_groom_bakes, dg_light_locks, dg_lock_layer, dg_groom_path_a, dg_coil_layer, DG_HairRootMap, DG_HairResolved, DG_CoilResolved}
 use wgsl "pass_gi.wgsl" as gi
 use wgsl "../../stdlib/lighting/uv_gi_sekme.wgsl" as ugi
@@ -32,6 +33,9 @@ param yaw_offset: f = 0 in -90..90
 struct Quad { v: v4 }
 
 struct Word { v: u }
+
+struct PairU { lo: u, hi: u }
+target PhotoSkinScratch: rgba16f 1024x3072
 target BasePigment: rgba16f 1024x1024
 target BaseRelief: rgba16f 1024x1024
 target BaseMoments: rgba16f 1024x1024
@@ -86,6 +90,12 @@ schedule Main {
   table(GiNodes, row: Quad, capacity: 65534)
   table(GiControl, row: Quad, capacity: 1)
   table(GiHits, row: Word, capacity: 4194304)
+  table(PhotoSkinParams, row: Quad, from: "../../out/expedition_8h_heads/tables/PhotoSkinParams.bin")
+  table(PhotoSkinGrid104, row: Quad, from: "../../out/expedition_8h_heads/tables/PhotoSkinGrid104.bin")
+  table(PhotoSkinMarks, row: PairU, from: "../../out/expedition_8h_heads/tables/PhotoSkinMarks.bin")
+  table(PhotoSkinTileOffsets, row: Word, from: "../../out/expedition_8h_heads/tables/PhotoSkinTileOffsets.bin")
+  table(PhotoSkinTileIndices, row: Word, from: "../../out/expedition_8h_heads/tables/PhotoSkinTileIndices.bin")
+  table(PhotoSkinActive, row: Quad, capacity: 12)
 
   pass bake_skm_lut on load writes [SkmLut as SkmLutOut] {
     dispatch(spectral::skm_bake_lut_cs, 256)
@@ -121,8 +131,20 @@ schedule Main {
   pass padding on dirty(tier_mode) reads [UvPos as ugi_uv_pos] writes [Padding] {
     draw(gi::hh2_screen, gi::hh2_padding_fs, vertices: 3, cull: none)
   }
+  pass photoskin_select on dirty(subject, age, tier_mode, style)
+    reads [PhotoSkinParams] writes [PhotoSkinActive as PsActiveOut] {
+    dispatch(bake::hh2_ps_select_cs, 1)
+  }
+  pass photoskin_splat on dirty(subject, age, tier_mode, style)
+    reads [PhotoSkinActive as ps_params, PhotoSkinMarks as ps_marks,
+           PhotoSkinTileOffsets as ps_tile_offsets, PhotoSkinTileIndices as ps_tile_indices,
+           PhotoSkinGrid104 as ps_field_and_jac]
+    writes [PhotoSkinScratch as ps_out] {
+    dispatch(photoskin::ps_tile_splat_cs, v3(64,64,1))
+  }
   pass bake_tier2 on dirty(subject, age, tier_mode, style)
-    reads [RestMask, Padding as ugi_padding, SceneOpticalBuf as ugi_optical]
+    reads [RestMask, Padding as ugi_padding, SceneOpticalBuf as ugi_optical,
+           PhotoSkinScratch, PhotoSkinActive]
     writes [BasePigment, BaseRelief, BaseMoments] {
     draw(bake::hh2_screen, bake::hh2_atlas_fs, vertices: 3, cull: none)
   }

@@ -319,34 +319,35 @@ fn hh2_cel(photo: HH2_Plates, color: vec3f, normal: vec3f, tissue: u32, ink_guid
     return result;
 }
 
-// Nobody-style nasal-interior attenuation (yuzey.wgsl:39-43).
-// On tissue==0, the GNM skin_exterior==0 pit sits cleanly inside the UV
-// ellipse (.01948, .52404) / (.00974, .00899). Combines UV inward path
-// with the mesh interior mask so both frontal and low-nostril views recede
-// smoothly to 0.035 without touching exterior alar skin.
-fn hh2_nostril_atten(uv: vec2f, skin_ext: f32) -> f32 {
-    let q = vec2f(abs(uv.x-.5),uv.y);
-    let r = length((q-vec2f(.01948,.52404))/vec2f(.00974,.00899));
-    if r>=1.12 { return 1.; }
-    let gate = 1.-smoothstep(.98,1.12,r);
-    let d_uv = max(0.,9.2*(1.04-r));
-    let d_in = 5.6*(1.-saturate(skin_ext))*gate;
-    let t = max(d_uv,d_in)/2.6;
-    return .035+.965*exp(-t*sqrt(t));
+// Continuous geometric nasal-interior attenuation for beauty mode.
+// Strictly gated on GNM's 152 interior nostril-pit vertices (skin_ext < 1) so
+// exterior alar wings/rims (skin_ext == 1) receive zero dark smudge, while the
+// generous symmetric UV envelope (r_env <= 0.78 on all pit vertices) eliminates
+// the viewer-right r=1.137 bright island. Never applied in geometric clay mode.
+fn hh2_nostril_atten(uv: vec2f, skin_ext: f32, baked_ao: f32, n: vec3f) -> f32 {
+    let pit = 1. - saturate(skin_ext);
+    if pit <= 0.001 { return 1.; }
+    let q = vec2f(abs(uv.x - .5), uv.y);
+    let r_env = length((q - vec2f(.01948, .52404)) / vec2f(.0145, .0135));
+    if r_env >= 1.45 { return 1.; }
+    let env = 1. - smoothstep(1.05, 1.45, r_env);
+    let inward = smoothstep(.78, .28, baked_ao) * (1. - .35 * smoothstep(.15, .65, n.y));
+    let t = (pit * env * (2.6 + 4.4 * inward)) / 2.6;
+    return .035 + .965 * exp(-t * sqrt(t));
 }
 
 // True geometric clay: unperturbed posed triangle normals with pure flat
 // Lambertian diffuse under the unified studio key (zero normal-map folds,
-// zero gloss, zero rim).
+// zero gloss, zero rim, and zero UV nasal attenuation so PhotoSkin++
+// Shape-from-Clay never mistakes a UV shadow mask for surface geometry).
 fn hh2_matte(v: HH2_Surface, n: vec3f, rig: PLENS_StudioRig, vis: f32) -> HH2_Plates {
     let p = v.p_ao.xyz;
     let key = hh2_emitter(rig.key,p);
     let luma = vec3f(.2126,.7152,.0722);
     let rho = .50;
     let diffuse = ltc_softbox_two_zone(key.rect,ltc_lambert(n));
-    let nose_atten = select(1.,hh2_nostril_atten(v.uv,v.rest_skin.w),v.tissue==0u);
     let amb = dot(hh2_ambient(n,rig),luma)*v.p_ao.w;
-    let value = nose_atten*(dot(key.radiance,luma)*vis*rho*diffuse + rho*amb);
+    let value = dot(key.radiance,luma)*vis*rho*diffuse + rho*amb;
     return hh2_solid(vec3f(value));
 }
 
@@ -387,27 +388,46 @@ fn hh2_eye(v: HH2_Surface, view: vec3f, fp: f32, rig: PLENS_StudioRig,
     let eye = hh2_lids(left);
     let axes = weye_gnm_axes(left);
     let p = v.p_ao.xyz;
-    let incident = hh2_emitter(rig.key,p).facing+hh2_emitter(rig.fill,p).facing+rig.ambient_top;
+    let key_facing = hh2_emitter(rig.key,p).facing;
+    let fill_facing = hh2_emitter(rig.fill,p).facing;
+    let incident = key_facing+fill_facing+rig.ambient_top;
     let flux_q = clamp(dot(incident,vec3f(.2126,.7152,.0722))/1.18,.08,4.);
     let pupil = huy_pupil_radius_mm(180000.*flux_q,hh2_age());
     let optics = WEYE_Iris(r.iris,pupil,hh2_age(),hh2_eye_seed(left));
     let h = weye_trace_eye(eye,eye.center_mm+axes*(p-eye.center_mm),axes*view,optics,fp);
-    let k = hh2_eye_lamp(rig.key,p,axes,vis);
+    // Avoid stacking coarse KeyZ brow-shadow extinction on top of weye_entry_light's
+    // analytic lid-shelf & lash occlusion, and include facial cheek/socket inter-reflection
+    // bounce so dark irises (s1/s3) retain readable radial detail under natural lid shadow.
+    let key_bridge = hh2_eye_fill_vis(rig.key,p,axes);
+    let eye_key_vis = mix(.38,1.,vis)*key_bridge;
+    let k = hh2_eye_lamp(rig.key,p,axes,eye_key_vis);
     let f = hh2_eye_lamp(rig.fill,p,axes,hh2_eye_fill_vis(rig.fill,p,axes));
     let rim = hh2_eye_lamp(rig.rim,p,axes,hh2_visibility(RimZ,p,v.normal_rate.xyz,2u));
+    let eye_amb = rig.ambient_top + vec3f(.12,.105,.092)*(key_facing+fill_facing);
     var caustic: WEYE_Caustic;
     if h.iris_weight>0. { caustic = weye_caustic(h.iris_mm,k.direction); }
-    let hdr = weye_shade_eye_with_rim(eye,h,k,f,rim,rig.ambient_top,caustic);
+    var hdr = weye_shade_eye_with_rim(eye,h,k,f,rim,eye_amb,caustic);
+    // Restore one coherent dominant key softbox catchlight (targeting L* 55-75)
+    // unblocked by coarse brow shadow-map texels; exact geometric lid-shelf flag +
+    // lash curtain own upper-lid catchlight cutoff while secondary fill stays subtle.
+    let scale = weye_scale(eye);
+    let p_eye = h.surface.p*scale;
+    let fp_eye = h.fp*scale;
+    let open = weye_flag_at(eye,p_eye,h.view,.5*fp_eye);
+    let ray = h.surface.reflected;
+    let blur = .018+.11*h.fp;
+    let k_catch = hh2_eye_lamp(rig.key,p,axes,key_bridge);
+    let key_box = weye_softbox(ray,k_catch,blur);
+    let lash = weye_lash_coverage(eye,p_eye,ray,fp_eye,hh2_eye_seed(left));
+    let flag = weye_flag_at(eye,p_eye,ray,.05+.5*fp_eye)*weye_lash_transmission(lash);
+    let fresnel = weye_fresnel(dot(h.surface.n,h.view),WEYE_IOR.g);
+    hdr += open*flag*fresnel*max(0.,3.2-eye_key_vis)*key_box;
     let photo = hh2_solid(hdr);
     if hh2_style()<=0. { return photo; }
     // Reuse the fitted aperture and reflected ray. Thresholding total
     // luminance alone would put glints on bright sclera and pale irises.
-    let ray = h.surface.reflected;
-    let blur = .018+.11*h.fp;
-    let boxes = weye_softbox(ray,k,blur)+weye_softbox(ray,f,blur)+weye_softbox(ray,rim,blur);
-    let scale = weye_scale(eye);
-    let flag = weye_flag_at(eye,h.surface.p*scale,ray,.05+.5*h.fp*scale);
-    let reflection = flag*dot(boxes,STYL_LUMA)*weye_fresnel(dot(h.surface.n,h.view),WEYE_IOR.g);
+    let boxes = 3.2*key_box+weye_softbox(ray,f,blur)+weye_softbox(ray,rim,blur);
+    let reflection = flag*dot(boxes,STYL_LUMA)*fresnel;
     let iris = weye_iris_xy(h.iris_mm.xy)/WEYE_IRIS_RADIUS;
     let jewel = styl_eval_eye(hdr,iris,h.iris_weight,h.pupil/WEYE_IRIS_RADIUS,reflection);
     return hh2_cel(photo,jewel.rgb,axes*h.surface.n,STYL_EYE,jewel.w);
@@ -707,8 +727,22 @@ fn hh2_pigment(v: HH2_Surface, r: HH2_Recipe, pigment: vec4f, variation: vec2f,
         mottle = saturate(.5+.55*bcc_noise(rest/24.,4193u).x+.35*bcc_noise(rest/7.5,4211u).x);
     }
     rho *= mix(r.tint_lo,r.tint_hi,mottle);
-    rho = mix(rho,vec3f(.115,.068,.048),.72*saturate(-scar/2.2));
-    rho = mix(rho,vec3f(.175,.158,.098),.40*saturate(scar/1.5));
+    if hh2_subject()==3u {
+        // Tolkien/Weta weathered olive-ash-charcoal hide: bruised oxblood/plum
+        // sub-dermal mottling in orbital hollows, cheek recesses, creases & scar halo.
+        let orb_d = length((vec2f(abs(rest.x),rest.y)-vec2f(31.,303.))/vec2f(19.,14.));
+        let orb_bruise = (1.-smoothstep(.45,1.25,orb_d))*smoothstep(94.,114.,rest.z);
+        let patch_n = saturate(.48+.62*bcc_noise(rest/12.5,4241u).x+.38*bcc_noise(rest/4.4,4259u).x);
+        let bruise = saturate((.45*orb_bruise+.32*trough+.36*crease+.30*saturate(abs(scar)/1.6)+.22)*patch_n);
+        rho = mix(rho, rho*vec3f(.82,.54,.62)+vec3f(.016,.006,.009), .52*bruise);
+        let ash = saturate(.5+.65*bcc_noise(rest/18.,4273u).x)*smoothstep(248.,320.,rest.y)*smoothstep(96.,126.,rest.z);
+        rho = mix(rho, vec3f(.165,.168,.150), .18*ash*(1.-bruise));
+        rho = mix(rho,vec3f(.085,.040,.036),.78*saturate(-scar/2.2));
+        rho = mix(rho,vec3f(.240,.220,.190),.46*saturate(scar/1.5));
+    } else {
+        rho = mix(rho,vec3f(.115,.068,.048),.72*saturate(-scar/2.2));
+        rho = mix(rho,vec3f(.175,.158,.098),.40*saturate(scar/1.5));
+    }
     // The metric feather extends beyond the last classified lip vertex.
     // Fade to the mean there instead of drawing an upper-lip stripe below
     // the lower lip when both interpolated anatomical weights vanish.
@@ -752,7 +786,7 @@ struct HH2_Irradiance {
     let roots = hh2_roots(v,n,normalize(key.rect.center),hh2_groom());
     let rho = saturate(c.rgb*roots.albedo_mul);
     let diffuse = ltc_lambert(n);
-    let nose_atten = hh2_nostril_atten(v.uv,v.rest_skin.w);
+    let nose_atten = hh2_nostril_atten(v.uv,v.rest_skin.w,v.p_ao.w,n);
     let fill_vis = v.p_ao.w*v.p_ao.w*nose_atten;
     let e = mix(.35,1.,nose_atten)*(roots.direct_vis*(roots.light.x*hh2_visibility(KeyZ,p,n,0u)*hh2_diffuse_box(key,diffuse)
           + fill_vis*hh2_diffuse_box(fill,diffuse)+roots.light.y*hh2_visibility(RimZ,p,n,2u)*hh2_diffuse_box(rim,diffuse))
@@ -937,7 +971,7 @@ fn hh2_skin(v: HH2_Surface, geom: vec3f, n: vec3f, view: vec3f, dp: mat2x3f, fp_
     // explicit Nobody-style nasal-interior attenuation on BOTH diffuse & specular.
     let hem_open = mix(1.,saturate(bounce.a),wide.a);
     let cav_ao = v.p_ao.w*mix(.45,1.,hem_open);
-    let nose_atten = hh2_nostril_atten(v.uv,v.rest_skin.w);
+    let nose_atten = hh2_nostril_atten(v.uv,v.rest_skin.w,v.p_ao.w,n);
     let fill_vis = cav_ao*cav_ao;
     let local = (hh2_local(key,skin,vis*roots.light.x)+hh2_local(fill,skin,fill_vis)+hh2_local(rim,skin,rim_vis*roots.light.y))*roots.direct_vis;
     // Irradiance is still unpigmented. Obliquity belongs to each patch,
