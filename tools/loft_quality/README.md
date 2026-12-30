@@ -114,3 +114,51 @@ Keep the vault local. Tool output and historical archive members can contain pri
 They are marked trainable=false. Before training, redact secrets and unrelated material, bind each
 project to its Loft version, verify file and frame correspondence, and deduplicate against training
 and evaluation prompts, projects and images. This pilot imports no rows from the vault.
+
+## Midtraining from recent agent writes
+
+Use a small code-completion supplement on a separate fork. This data teaches how to fill gaps
+in Loft and WGSL files, with surrounding source as context. Keep the artist's visual training
+and held-out render comparisons separate. Never concatenate the original logs into training.
+
+The extractor scans literal patches, heredocs and Gemini file edits in the preserved native
+sessions plus newly indexed sessions. It never executes the commands. It matches contiguous
+runs of at least five lines to a chosen Git revision, ignoring indentation and trailing whitespace.
+Only committed source from scenes and stdlib supplies model-visible text. Each example records
+the blob, source lines, stdlib tree, session, observed model labels and evidence digest.
+This establishes correspondence with a write, not authorship, tool success, compilation,
+the exact toolchain originally used or a visual improvement. A multi-model session can contain
+work from several contributors. Shell-generated files and heavily rewritten code can be missed.
+
+Run from the same tournament environment as the replay builder, with a fresh output folder.
+The commands below use the previously preserved private vault. The scan adds live sessions
+missing from that vault. For new turns in existing sessions, take a fresh vault first.
+
+~~~bash
+cd ~/git/loft/out/loft-hill-climb-01/tournament
+source environment.sh
+export PYTHONPATH="$L/tools:$PYTHONPATH"
+archive="$L/out/quality-replay-01"
+dest="$L/out/chat-midtrain-next"
+run_python -m loft_quality.midtrain scan "$L" "$archive" bf9f8438 "$dest"
+run_python -m loft_quality.midtrain select "$L" "$dest"
+run_python -m loft_quality.midtrain prepare "$dest"
+~~~
+
+Use agent-build for bulk scans and tokenization. The stages are offline. For deterministic
+reselection copy scan.json and matches.jsonl into a fresh folder and start at select.
+Keep additional session captures and evidence receipts private. Only train-prepared/prepared.jsonl
+is intended as a training input. Use dev-prepared/prepared.jsonl for code loss only.
+
+Selection excludes substantial five-line matches against the Pass 3 scenes and stdlib at
+90cc040d, the 270 seed projects, other targets and cross-split targets in context. Short or
+rewritten fragments can still overlap. The scanner checks for common sensitive string patterns.
+North Shore versions, botany and textures are reserved for development. Sessions spanning
+both sides lose their development rows. The final token check decodes every supervised span
+back to the selected source and checks for shared sessions, families, files or target IDs.
+
+For the first comparison, use no more than one pass. Mix by supervised tokens, since the
+short infill answers are much smaller than a complete scene. Compare the retained parent
+and a fork with this supplement on paired Generate and Improve prompts at fixed budgets.
+Track validity, visual wins, material changes and regression on unchanged subjects. A lower
+code loss alone is insufficient to replace the parent.
