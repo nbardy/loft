@@ -1,0 +1,218 @@
+// Loft v1.0 Context-Free Grammar (Lark / llguidance compatible)
+start: _sep? (top_item (_sep top_item)* _sep?)?
+
+top_item: use_decl
+        | shader_fn_decl
+        | "pub"? ( space_decl | struct_decl | type_alias | const_decl | param_decl
+                 | kernel_decl | bake_tex_decl | camera_decl | target_decl | fn_decl | lobe_decl
+                 | scan_decl | kind_decl
+                 | law_decl | check_decl
+                 | world_decl | build_fn | build_blk | sched_decl )
+
+use_decl: "use" "wgsl" STRING (wgsl_with "as" LIDENT | "as" LIDENT wgsl_with?) wgsl_override?
+        | "use" mod_path ("::" ("*" | "{" import_names "}") | "as" LIDENT)?
+wgsl_with: "with" wgsl_sub ("," wgsl_sub)* ","?
+wgsl_sub: LIDENT "=" STRING
+wgsl_override: "override" "{" (_NL? wgsl_ov_init (("," | _sep) wgsl_ov_init)* ("," | _sep)?)? "}"
+wgsl_ov_init: IDENT ":" expr
+import_names: IDENT ("," IDENT)* ","?
+qualified: LIDENT "::" IDENT
+name_ref: IDENT | qualified
+kind_ref: UIDENT | qualified
+mod_path: LIDENT ("::" LIDENT)*
+
+space_decl:  "space" UIDENT+
+struct_decl: "struct" UIDENT "{" (_NL? col (("," | _sep) col)* ("," | _sep)?)? "}"
+type_alias:  "type" UIDENT "=" type_expr
+const_decl:  "const" IDENT (":" type_expr)? "=" expr
+param_decl:  "param" IDENT ":" type_expr "=" expr ("in" expr ".." expr)?
+kernel_decl: "kernel" LIDENT "(" params? ")" det_clause? ("allow" "(" capability ("," capability)* ","? ")")? block
+det_clause:  "nondet" ("(" tol_arg ("," tol_arg)* ","? ")")?
+tol_arg:     LIDENT ":" expr
+capability: "atomics" | "workgroup" | "subgroups" | "dynamic_loops"
+bake_tex_decl: "bake_tex" UIDENT bake_tex_dim LIDENT step_clock "mips" "(" ("true" | "false") ")" "(" LIDENT ":" type_expr ")" block
+bake_tex_dim: GRID_DIM | TEX_DIM_3D | "cube" GRID_DIM
+TEX_DIM_3D: /[0-9]+x[0-9]+x[0-9]+/
+camera_decl: "camera" UIDENT "{" field_inits "}"
+target_decl: "target" UIDENT ":" LIDENT (GRID_DIM | INT "x" INT | "view" ("*" NUMBER)?)? target_mod*
+target_mod:  "msaa" INT | "persistent" ("(" "reset" ":" "cut" ")")? | "ping_pong"
+
+fn_decl:     "fn" LIDENT gen_params? "(" params? ")" ("->" type_expr)? fn_body
+shader_fn_decl: shader_attr _NL? "pub"? "fn" LIDENT gen_params? "(" shader_params? ")" ("->" type_expr)? fn_body
+shader_attr: "@" ("compute" "(" MATCH_INT ("," MATCH_INT ("," MATCH_INT)?)? ","? ")" | "vertex" | "fragment")
+shader_params: shader_param ("," shader_param)* ","?
+shader_param: LIDENT (":" shader_param_type)?
+shader_param_type: type_expr
+                 | "&" "Table" "<" kind_ref ">"
+                 | ("Image" | "Image2D" | "Image3D" | "SampledImage2D" | "StorageImage2D") "<" LIDENT ">"
+lobe_decl:   "lobe" LIDENT "(" params? ")" fn_body
+fn_body:     "=" (expr | block) | block
+
+scan_decl:   "scan" LIDENT LIDENT "in" expr ".." expr "by" INT "on" LIDENT "{" _NL? "init" "=" expr _sep "step" LIDENT "=" expr _sep? "}"
+
+kind_decl:   "kind" UIDENT var_params? "@" kind_ref ("(" col_list? ")")? "{" (_NL? kind_item (_sep kind_item)* _sep?)? "}"
+var_params:  "[" var_param ("," var_param)* ","? "]"
+var_param:   LIDENT ":" type_expr ("in" expr ".." expr)?
+col_list:    col ("," col)* ","?
+col:         LIDENT ":" type_expr range_ref? ("=" expr)?
+range_ref:   "in" expr ".." expr | (">" | ">=") expr
+kind_item:   map_decl | query_decl | shape_decl | fn_decl
+map_decl:    "map" LIDENT "(" LIDENT ")" "=" expr
+query_decl:  QUERY_NAME "(" params? ")" fn_body
+           | "surface" "(" params? ")" "grid" GRID_DIM fn_body
+shape_decl:  "shape" "(" param "," param ","? ")" ("=" shape_term | "="? shape_block)
+shape_block: "{" _NL* (shape_preamble _sep)* "return"? shape_term _sep? "}"
+shape_preamble: "let" LIDENT (":" type_expr)? "=" expr | "map" LIDENT "=" expr
+shape_term:  expr "with" expr
+           | csg_head "{" _NL* shape_term _sep shape_term (_sep shape_term)* _sep? "}"
+
+law_decl:    "law" LIDENT "(" params ")" det_clause? "writes" write_set block
+write_set:   LIDENT ("." "{" ident_list "}")?
+
+
+check_decl:  "check" LIDENT "(" params ")" "->" type_expr block
+
+world_decl:  "world" UIDENT "{" field_inits "}"
+build_fn:    "build" "fn" LIDENT "(" build_params? ")" ("->" type_expr)? (fn_body | "=" if_stmt)
+build_params: build_param ("," build_param)* ","?
+build_param: param ("=" expr)?
+build_blk:   "build" block
+sched_decl:  "schedule" IDENT ("(" sched_params? ")")? sched_block
+sched_block: "{" _NL* (sched_stmt (_sep sched_stmt)* _sep?)? "}"
+sched_params: sched_param ("," sched_param)* ","?
+sched_param: ".." LIDENT | build_param
+sched_stmt:  sched_pass
+           | sched_fuse
+           | sched_build_for
+           | sched_build_if
+           | sched_repeat
+           | "type" "Radiance" "=" type_expr
+           | expr block? step_clock?
+sched_fuse: "fuse" ("@"? ("tile" | "compute" | "no_fuse"))? ("->" name_ref)? (_NL? det_clause)? (_NL? step_clock)? (_NL? det_clause)? _NL? "{" _NL* (fuse_stmt (_sep fuse_stmt)* _sep?)? "}" step_clock?
+fuse_stmt: ("let" LIDENT "=" | IDENT "=")? fuse_input ("|>" fuse_stage)*
+fuse_input: "(" name_ref ("+" name_ref)* ")" | name_ref ("+" name_ref)*
+fuse_stage: ("@" ("tile" | "compute" | "no_fuse"))? name_ref ("(" call_args? ")")?
+sched_pass:  "pass" IDENT (_NL? det_clause)? (_NL? step_clock)? (_NL? "reads" "[" resource_list "]")? (_NL? "writes" "[" resource_list "]")? (_NL? det_clause)? (_NL? step_clock)? _NL? pass_body step_clock?
+pass_body:   block | "{" _NL* pass_tier (_sep pass_tier)* _sep? "}"
+pass_tier:   "tier" ("default" ("requires" tier_reqs)? | "requires" tier_reqs) block
+tier_reqs:   "(" tier_req ("," tier_req)* ","? ")"
+tier_req:    LIDENT (":" (byte_size | INT ".." INT))?
+byte_size:   NUMBER UIDENT? | BYTE_SIZE
+sched_build_for: "build" "for" for_bind sched_block
+sched_build_if:  "build" "if" expr sched_block sched_else?
+sched_else:  "else" ("build"? "if" expr sched_block sched_else? | sched_block)
+sched_repeat: "repeat" expr ("while" name_ref "[" expr "]" "!=" expr)? ("as" LIDENT)? step_clock? sched_block step_clock?
+step_clock:  "on" ("load" | "dirty" "(" dirty_list ")" | "every" "(" expr ("," ("phase" ":")? expr)? ")")
+dirty_list:  name_ref ("," name_ref)* ","?
+resource_list: resource_item ("," resource_item)* ","?
+resource_item: ("view" "(" name_ref "," expr "," expr ")" | name_ref) ("as" IDENT)?
+
+// --- Types (only after ':' or '->') ---
+type_expr:   unit_expr
+           | PRIM_TY ("@" name_ref)?
+           | "xf" "@" name_ref ">" name_ref
+           | ("attach" | "target" | "frame") "@" name_ref
+           | "[" kind_ref "]"
+           | "[" type_expr ";" INT "]"
+           | "Table" "<" kind_ref ">"
+           | "array" "[" type_expr "," INT "]"
+           | kind_ref
+
+gen_params:  "[" UIDENT ("," UIDENT)* ","? "]"
+params:      param ("," param)* ","?
+param:       LIDENT (":" type_expr)?
+ident_list:  LIDENT ("," LIDENT)* ","?
+field_inits: (_NL? field_init (("," | _sep) field_init)* ("," | _sep)?)?
+field_inits_spread: (_NL? (field_init | record_spread) (("," | _sep) (field_init | record_spread))* ("," | _sep)?)?
+field_init:  LIDENT ":" expr
+
+// --- Statements & Blocks ---
+// A comment on its own line leaves a newline before the first statement.
+block:       "{" _NL* (stmt (_sep stmt)* _sep?)? "}"
+stmt:        "let" LIDENT (":" type_expr)? "=" expr
+           | "var" LIDENT (":" type_expr)? "=" expr
+           | "map" LIDENT "=" expr
+           | "import_table" "(" STRING "," kind_ref "," expr ")"
+           | build_for_stmt
+           | "for" LIDENT "in" expr ".." expr block
+           | "return" expr
+           | if_stmt
+           | lhs "=" expr
+           | expr
+
+if_stmt:     "if" expr block ("else" (if_stmt | block))?
+
+build_for_stmt: "build" "for" for_bind ("," for_bind)* block
+for_bind:    LIDENT "in" (expr ".." expr | "[" expr_list "]")
+lhs:         LIDENT ("." LIDENT | "[" expr "]")*
+
+// --- Expressions (Pratt precedence encoded cleanly) ---
+expr:        pipe_expr
+pipe_expr:   or_expr ("|>" pipe_rhs)*
+pipe_rhs:    name_ref ("(" call_args? ")")?
+or_expr:     and_expr ("||" and_expr)*
+and_expr:    cmp_expr ("&&" cmp_expr)*
+cmp_expr:    bit_or_expr (("==" | "!=" | "<" | "<=" | ">" | ">=") bit_or_expr)*
+bit_or_expr: bit_xor_expr ("|" bit_xor_expr)*
+bit_xor_expr: bit_and_expr ("^" bit_and_expr)*
+bit_and_expr: shift_expr ("&" shift_expr)*
+shift_expr:  add_expr (("<<" | ">>") add_expr)*
+add_expr:    mul_expr (("+" | "-") mul_expr)*
+mul_expr:    unary_expr (("*" | "/" | "%") unary_expr)*
+unary_expr:  ("-" | "!") unary_expr | postfix_expr
+
+postfix_expr: primary ( "." LIDENT | "(" call_args? ")" | "[" expr "]" | "'" )*
+
+primary:     unit_number | NUMBER | STRING | "true" | "false" | name_ref
+           | csg_head "{" _NL* expr _sep expr (_sep expr)* _sep? "}"
+           | "(" expr ")"
+           | "[" expr_list? "]" ("@" name_ref)?
+           | ("v3" | "p3" | "d3" | "n3") "(" expr_list ")" "@" name_ref
+           | kind_ref "{" field_inits_spread? "}"
+           | "if" expr block ("else" "if" expr block)* "else" block
+           | "match" expr "{" _NL* match_case ("," match_case)* "," "_" "=>" _NL? expr ","? _NL? "}"
+           | "emit" kind_ref ("[" expr_list "]")? "(" named_args? ")"
+           | "unproved" "(" ("step_scale" ":")? expr ")" block
+           | "wgsl" "(" params? ")" "->" type_expr RAW_WGSL_BLOCK
+
+match_case:  "-"? MATCH_INT "=>" _NL? expr
+csg_head:    ("union" | "intersect" | "subtract") ("(" expr ")")? | "smooth_union" "(" expr ")"
+MATCH_INT:   /0x[0-9a-fA-F]+|[0-9]+[ui]?/
+
+// mix_bsdf(a, b, t) uses ordinary call syntax; its arguments are checked as Bsdf, Bsdf, f.
+// In build code, a spread fills matching omissions. Explicit arguments win, then the
+// first spread that has the field, then the declared default. Other fields are ignored.
+call_args:   arg ("," arg)* ","?
+           | (arg ",")* record_spread ("," record_spread)* ","?
+arg:         (IDENT ":")? expr
+named_args:  field_init ("," field_init)* ","?
+           | (field_init ",")* record_spread ("," record_spread)* ","?
+record_spread: ".." expr
+expr_list:   expr ("," expr)* ","?
+
+// --- Terminals ---
+// An authored lipschitz query parses so the checker can diagnose it as E210.
+QUERY_NAME:  "lipschitz" | "trace" | "visible" | "material" | "light" | "sky" | "hit" | "bound"
+PRIM_TY:     "p3" | "v3" | "d3" | "n3" | "v2" | "v4" | "rgb" | "quat" | "f" | "u" | "i" | "bool" | "f32" | "u32" | "i32" | "vec2f" | "vec3f" | "vec4f"
+GRID_DIM:    /[0-9]+x[0-9]+/
+unit_expr: unit_atom (("*" | "/") unit_atom)*
+unit_atom: (UNIT_SYM | "1") ("^" "-"? INT)?
+UNIT_SYM: "mm" | "m" | "rad" | "deg" | "s" | "kg" | "N" | "J" | "Hz"
+unit_number: NUM_UNIT ("^" "-"? INT)? (("*" | "/") unit_atom)*
+NUM_UNIT: /[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?(mm|m|rad|deg|s|kg|N|J|Hz)/
+NUMBER:      /0x[0-9a-fA-F]+|[0-9]+([ui]|(\.[0-9]+)?([eE][+-]?[0-9]+)?)/
+BYTE_SIZE:   /[0-9]+(KiB|MiB|GiB|KB|MB|GB|B)/
+UIDENT:      /[A-Z][a-zA-Z0-9_]*/
+LIDENT:      /[a-z_][a-zA-Z0-9_]*/
+IDENT:       UIDENT | LIDENT
+RAW_WGSL_BLOCK: /\{[^{}]*(\{[^{}]*\}[^{}]*)*\}/
+
+_NL:         /(\r?\n[ \t]*)+/
+_sep:        (_NL | ";")+
+COMMENT:     /#[^\n]*/
+%ignore /[ \t]+/
+%ignore COMMENT
+
+
+%import common.INT
+%import common.ESCAPED_STRING -> STRING

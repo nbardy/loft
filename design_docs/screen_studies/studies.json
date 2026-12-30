@@ -1,0 +1,43 @@
+{
+  "scene": "scenes/uruk_hai/main.loft",
+  "out_dir": "out/screen_studies/verification",
+  "steps": [
+    {
+      "id": "brow", "tool": "render",
+      "args": {
+        "size": "320x384", "out": "brow.webp",
+        "live": {"channel": 1, "samples": 1, "yaw": 0.22, "elevation": 0.0},
+        "sweep": {"brow_lift": [-0.45, 0, 0.45]}
+      }
+    },
+    {
+      "id": "face", "tool": "render",
+      "args": {
+        "size": "320x384", "out": "face.webp",
+        "live": {"brow_lift": 0, "yaw": 0.22, "elevation": 0, "light": -0.76, "samples": 1},
+        "sweep": {"channel": [1, 2, 3, 4, 0]}
+      }
+    },
+    {
+      "id": "profile", "tool": "render", "scene": "scenes/serenity/main.loft",
+      "args": {
+        "size": "448x288", "out": "profile.webp",
+        "live": {"channel": 1, "samples": 1},
+        "sheet": [
+          {"live": {"yaw": 1.5708, "elevation": 0, "height": 3.56}},
+          {"live": {"yaw": 0, "elevation": 1.57, "height": 5.6}},
+          {"live": {"yaw": 0, "elevation": 0, "height": 2.54}},
+          {"live": {"yaw": -2.31, "elevation": 0.17, "height": 3.38}}
+        ]
+      }
+    },
+    {
+      "id": "panel", "tool": "render", "scene": "scenes/serenity/main.loft",
+      "args": {
+        "size": "480x300", "out": "panel.webp",
+        "live": {"channel": 0, "yaw": 0.89, "elevation": 0.28, "height": 3.12, "samples": 2},
+        "sweep": {"light": [-0.8, 1.2], "detail": [0, 1]}
+      }
+    }
+  ]
+}

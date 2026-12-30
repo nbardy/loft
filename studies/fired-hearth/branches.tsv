@@ -1,0 +1,448 @@
+scope	name	at review	source	date	first integrated at	resolution
+local	audio/gorilla-astra	Outside main	5575088295cafb155f138fe59e0d70eb39dfd202	2026-12-06	afe0df28d1d348584eecdd6f33178befa966d2da	Merge the roar comparisons and preserve the three competing voice designs
+local	audio/gorilla-fable	Outside main	629f45ebe25e0caf1b9d3a7f2eccddb267a0c2a4	2026-12-06	afe0df28d1d348584eecdd6f33178befa966d2da	Merge the roar comparisons and preserve the three competing voice designs
+local	audio/gorilla-opus	In main	613aafe9808d738c260baf0ef94e858dee545490	2026-12-05	0687425d	Present at the start
+local	audio/lane1-runner	In main	9ff8a4fff66e0cc52aa0853f16f024e6b20885a5	2026-12-05	0687425d	Present at the start
+local	audio/lane2-fdtd3d	In main	4a87add1c1f0d27624140ab91438262300b7048d	2026-12-05	0687425d	Present at the start
+local	audio/lane3-rt-engine	In main	1aebce8ce381112526e2d8657a5728495894358e	2026-12-05	0687425d	Present at the start
+local	audio/lane4-qa-fitter	In main	2f06846677e44d66305582c0106a727877246e9b	2026-12-05	0687425d	Present at the start
+local	audio/meta-engine-v1	In main	6b60353da7cd3b3375b3d90aeab67d06df309699	2026-12-06	0687425d	Present at the start
+local	auncel/a	Outside main	580a18d4822c29d1cc1ea5ae04569aeff842aef8	2026-11-23	fa67dcb7f00625f62641fd1007b8954ba9b15ec0	Merge Auncel study A with its measurement tools
+local	auncel/b	Outside main	bf176dd668e2dc21819e4c16cc4a2b361750f362	2026-11-23	f38a976ee73c7d613c552e28c44c466aa19e9cfc	Merge Auncel study B with its measurement tools
+local	auncel/c	Outside main	10d42b3a7eabd1b128d68356ceac63c0f6b91dea	2026-11-23	ac1d3aca71678e61c6b6f4c520034eb1fd618811	Merge Auncel study C with its measurement tools
+local	auncel/d	Outside main	5926bcdd24f8804dc07aa80b71511662182df258	2026-11-23	129859cafc888b52aaa621007fac8d68824337a7	Merge Auncel study D with its measurement tools
+local	cockpit-wash	In main	a6b72a1f91e7afda4b876ea1dcd655677cda6538	2026-12-15	0687425d	Present at the start
+local	cut-tape	In main	328b184e80bd0ab401e46e9b1eb4ec2ae7d74b40	2026-11-23	0687425d	Present at the start
+local	cut-unused	In main	1a88865791f6c36f235cf769c5628933604e6a72	2026-11-23	0687425d	Present at the start
+local	data/form-ballot-software	In main	af043d2db62b78608cb9c089da33f502bfe588cf	2026-11-29	0687425d	Present at the start
+local	docs/crystal-palace-study	In main	03378b28b31619cc02d71d9fa0264879ce1794be	2026-12-12	0687425d	Present at the start
+local	feat/adaptive-film	In main	b73cb46ba6bc64b185a4f62515b9461f4b709dae	2026-12-14	0687425d	Present at the start
+local	feat/astra-anisotropic-skin-morph	Outside main	4e505ff632889c295ba9543e77a73b272adf46d8	2026-12-11	1780dac08bb1706ab2dc334272f3ad109a56a3f7	Reconcile the five v6 rhino experiments with their combined v7 implementation
+local	feat/astra-blubber-folds	Outside main	7da65490a727cef80f7dc660e4cb83913f293c53	2026-12-11	1780dac08bb1706ab2dc334272f3ad109a56a3f7	Reconcile the five v6 rhino experiments with their combined v7 implementation
+local	feat/astra-continuum-skin-4d	Outside main	fb48d90cf6f1fabaee7592e2b71762542d3c638b	2026-12-11	1780dac08bb1706ab2dc334272f3ad109a56a3f7	Reconcile the five v6 rhino experiments with their combined v7 implementation
+local	feat/astra-fold-colorization-voronoi	Outside main	e5495f42a9c0f66e9f605271b050e688441909c0	2026-12-11	1780dac08bb1706ab2dc334272f3ad109a56a3f7	Reconcile the five v6 rhino experiments with their combined v7 implementation
+local	feat/astra-gear-fit-physics	Outside main	c90b501713f94304b46d22231ef78f6cfba6f480	2026-12-11	1780dac08bb1706ab2dc334272f3ad109a56a3f7	Reconcile the five v6 rhino experiments with their combined v7 implementation
+local	feat/beat-cycles-v5	In main	d3ca8a320ee2b7a6243b8dac0c826db9dd51e137	2026-12-01	0687425d	Present at the start
+local	feat/granite-craft-study	In main	77fbe505122de455cf067da6c2714a769e287a00	2026-12-02	0687425d	Present at the start
+local	feat/loft-exec-v4	In main	2717ab52d2abc6687db3c9b64d155275d120165c	2026-12-20	0687425d	Present at the start
+local	feat/micro-atlas-baker-and-granite-v54	In main	1edbd3134abb3e65083f3de5343b2256a6bc5d62	2026-12-02	0687425d	Present at the start
+local	feat/micro-meta-engine	In main	a35b813c364506f9447ff1c72ae83a9f36bf66cd	2026-12-02	0687425d	Present at the start
+local	feat/micro-meta-wave2	In main	47924acdd6a8843338bb5085015dd77c96d6300c	2026-12-02	0687425d	Present at the start
+local	feat/microtexture-craft	In main	4ef5a4e185ce2463781b3a5943238492516ff52c	2026-12-01	0687425d	Present at the start
+local	feat/north-shore-v52-aliveness	In main	4b8c98217adad044e3b956eb212441472b95be6b	2026-12-02	0687425d	Present at the start
+local	feat/north-shore-v53-bark-sculpt	In main	6c7023c92170d681d803aa09a48df9a46623588c	2026-12-02	0687425d	Present at the start
+local	feat/orbital-light	In main	ba167f006765da6e85e8c02ab7cdf55da105c34c	2026-12-14	0687425d	Present at the start
+local	feat/puremath-v5-and-texguide	In main	b311cac7c0fca123e7874136390748d90d2c960a	2026-12-02	0687425d	Present at the start
+local	feat/race-app-upstream-p4	In main	a13f568d7c73854cceec0cf119b086bc29aa5d0f	2026-12-01	0687425d	Present at the start
+local	feat/serenity-cinema-looks	In main	0687425d6694ff61d676b875f18a7b9a3164825f	2026-12-21	0687425d	Present at the start
+local	feat/stdlib-dual-tlas-engine	In main	ac4e77b4d2191a3aa42767f41a8cca5447534e5d	2026-12-02	0687425d	Present at the start
+local	feat/stdlib-pnw-prototypes	In main	bf59c889d69c55d4f23ab44cd2d87250f4e895fa	2026-12-02	0687425d	Present at the start
+local	feat/stormwall-100k-opus	In main	8725b643295ebc8f8e0e0b66d5022c4e45d43bf3	2026-12-10	0687425d	Present at the start
+local	feat/stormwall-clash-opus	In main	9d0edefbfed603a75b52f9f8d6578dea251c0b46	2026-12-10	0687425d	Present at the start
+local	feat/stormwall-m1-fable	In main	cfe51bd6c0de5ee1e35c1372cf0b22ab93cc7015	2026-12-10	0687425d	Present at the start
+local	feat/stormwall-units-opus	In main	77bcb9eb51f1c134dd7b5b7f32cf829f39fe3c14	2026-12-10	0687425d	Present at the start
+local	feat/study-skill-and-lighting-rig	In main	ad789aa8ec404f9332bdb0de200b0e0a61751857	2026-12-02	0687425d	Present at the start
+local	feature/dual-usage-studies	In main	00e57e28d7735d965f68e212c522f406aa9b1eaa	2026-12-13	0687425d	Present at the start
+local	feature/loft-cinematic-studies	In main	a02ea631ec4d199d863b771e42843085f9a8dcf9	2026-12-13	0687425d	Present at the start
+local	feature/orbital-burn	In main	65e3d6ead710ca714f68baa62e6c0513b07d3a97	2026-12-14	0687425d	Present at the start
+local	feature/palace-arcade	In main	61d9b2c0d37005dc3b2c068b1c50bd69c5b20229	2026-12-12	0687425d	Present at the start
+local	feature/palace-camera	In main	14b827cc67196b848dd0d8958f8f1f124d288ce7	2026-12-12	0687425d	Present at the start
+local	feature/palace-rhino	In main	ce5a4e5057b4aaf4c3931f9e276a078a3d11b825	2026-12-12	0687425d	Present at the start
+local	feature/study-guides	In main	6791509211ef7a06704636f8346f5dde884868f4	2026-12-12	0687425d	Present at the start
+local	fired-hearth/colossal-rhino	Outside main	ca1a54c593ca2392cd2297cc4094d3e637e9b304	2026-12-14	f435c69da70d2f1789cd0412705c150ccc273588	Bring the preserved colossal rhino, hide deformation and organic deck into Fired Hearth
+local	fired-hearth/lion-ranks	Outside main	c1faa186b7878269aecf728ecaec0aa9754aa4a8	2026-12-14	96e5a4c501daa00e33a4fd6016c0a0c13faa44a6	Merge fired-hearth/lion-ranks with its own light table
+local	fired-hearth/porcelain-king	Outside main	fcbc2a047ec10d48de0ab55b73eb1250baeb4593	2026-12-14	7276479213e2e97b9b532c5ce2fe74580334c08a	Merge fired-hearth/porcelain-king with its own light table
+local	fired-hearth/war-beasts	Outside main	4ac259322fd833d7514dcdbfae8b53ffa8ab8f58	2026-12-14	6adc786ca4c3d215cd7338a5f4c90423bfa7c136	Merge the war beasts and artillery, retaining both sets of library references
+local	fitted-loft-1215	In main	660e45c5c5271d72021d11b7de19dc312ad12a36	2026-12-16	0687425d	Present at the start
+local	fix/bsdf-values	In main	cea5fe7e8b7bfdec820d5c8b3c71a7c9e79ae835	2026-11-23	0687425d	Present at the start
+local	fix/context-lobes-builtins	Outside main	77fef388bacbf76937517176ffbcc051b3be4b7a	2026-11-23	72b9711712e5eade8697dd7177454363bb6d5c13	Reconcile historical timing, affine, input and frame-recording branches
+local	fix/context-lobes-builtins-at-34bd927	Outside main	98d4efacbb885fb173f9dd084a57f058725cfc4b	2026-11-23	72b9711712e5eade8697dd7177454363bb6d5c13	Reconcile historical timing, affine, input and frame-recording branches
+local	fix/crossing-deck	Outside main	cd853a99dfdf218a40d30f6d5c0c2393963039c4	2026-11-25	9624b32aad742bac8315a99ddd6c884068a077e2	Merge the finite deck landing constraint with the current balance and reach solver
+local	fix/missing-return	In main	d8b4045adae634e44be53616544d9c5a36c44ad3	2026-11-24	0687425d	Present at the start
+local	fix/one-shot-errors	In main	257007f83faf99ba10603c565583d8de92ffc50b	2026-11-23	0687425d	Present at the start
+local	fix/round-cone-divisor	In main	6a20ce98e058dcc6d4cffa248407279e4b377913	2026-11-24	0687425d	Present at the start
+local	fix/space-hints	In main	7fbcded8feb817e3a5275606429d6a276da5df98	2026-11-24	0687425d	Present at the start
+local	flight-beta	In main	5a90f140f03985c1cbf3951ba076bb880129ec58	2026-12-15	0687425d	Present at the start
+local	hero/aa-shootout	In main	71110c60148f98656042cb890cdd1d9e65c85304	2026-12-03	0687425d	Present at the start
+local	hero/bandlimit-stdlib	In main	dcdd07b1b2c395a3761746fb45b6e21edfbde02a	2026-12-03	0687425d	Present at the start
+local	hero/blocky-golem-v2	In main	a575b76b4a615155181b1041c9f2360f667f340d	2026-12-03	0687425d	Present at the start
+local	hero/continuum-fabrics-fresh	Outside main	d5995e1d0535bbaa098a17c4e54f6b1a28781cbe	2026-12-04	8e8ed5e292dda5f2542dd78083034bafd81cd4e3	Reconcile named heist and fabric studies with their promoted locations
+local	hero/continuum-granite-bark	In main	eb32572bfc316bcd75b3375d1855fc2fa4cbc838	2026-12-04	0687425d	Present at the start
+local	hero/continuum-obsidian	In main	37964843f4d6a0038c357e45e9be4b95082c632e	2026-12-04	0687425d	Present at the start
+local	hero/continuum-v1	In main	5207a7720e36c246c66c27215f49ad1bc39687c9	2026-12-05	0687425d	Present at the start
+local	hero/continuum-v12-obsidian	In main	7d5cc9f467ddca357f59303ad81475f616bbf845	2026-12-04	0687425d	Present at the start
+local	hero/continuum-v12-wrap	In main	2747f5ab55f2907effa19272b147ae62ae19da31	2026-12-04	0687425d	Present at the start
+local	hero/docs-context	In main	254f6085a0e444a2acaa60c921d7055de6c3b9eb	2026-12-03	0687425d	Present at the start
+local	hero/forest-v6	In main	0a65dc8a5f9e3166fab5083148a3b04e3af46e82	2026-12-03	0687425d	Present at the start
+local	hero/hairy-golem-v2	In main	f104f8a62f578647a185e4ecd7005e70f7e7947a	2026-12-03	0687425d	Present at the start
+local	hero/heron-v2	In main	098ff4be8f08921d4a6a00db70d61f6d02fbda6c	2026-12-03	0687425d	Present at the start
+local	hero/leafy-aa	In main	66d908d91e932803ed5b8d45dfcb051cd5fae44b	2026-12-03	0687425d	Present at the start
+local	hero/leafy-golem	In main	29c4e9573be28771d2b5426b25a81b4c59726773	2026-12-03	0687425d	Present at the start
+local	hero/leafy-golem-v2	In main	98816ba6fef37b2ccb777bea37b5625564aa3c1d	2026-12-03	0687425d	Present at the start
+local	hero/moai-obsidian-volcano-wizard	In main	dd79701c222357e6e2a914ad9ceff92aa8f08b2d	2026-12-10	0687425d	Present at the start
+local	hero/monolith-golem	In main	eacc04ebb7993f85afe7fb1765d81682a6b123bf	2026-12-03	0687425d	Present at the start
+local	hero/monolith-materials	In main	549c9492befc493d154236be9a5da290f5ab3c77	2026-12-03	0687425d	Present at the start
+local	hero/monolith-obsidian	In main	9ac5a5a9812ccd658cb98d5a6b264a611dffb8fd	2026-12-04	0687425d	Present at the start
+local	hero/obsidian-golem-refined-head	Outside main	82d912051a4a41fb71a1349bf80a65f2ca78aeda	2026-12-07	9050145719ecbb0f6e14ae4b9928526672e642f7	Keep four distinct head sculpts under one light and retain the composite evaluations
+local	hero/v102-integrate	In main	1c811ffd793a7ad1b3c107a94caddc29b8b293aa	2026-12-04	0687425d	Present at the start
+local	integrate/main-2026-12-10	In main	1ff0e763dacd6520b741a9669704bc390234f461	2026-12-10	0687425d	Present at the start
+local	integrate/palace-modeling	In main	a57f591603f8755f33176fc4d0e348880f18a864	2026-12-12	0687425d	Present at the start
+local	loft-control-reference-1216	In main	b011a2fd23d627904ca84878204e65d1276a321a	2026-12-16	0687425d	Present at the start
+local	loft-rl-pin-dbeda571	In main	dbeda57175d4e1705e77b0ee5394e20bbf732f7e	2026-12-20	0687425d	Present at the start
+local	loft-v1-ecology	In main	a7f2fec985be0a8af7fda195cac5fafeeb968498	2026-12-01	0687425d	Present at the start
+local	loft-v1-rc	In main	88852b89760ca982d1aa6b8afab89d74d34bd46c	2026-12-03	0687425d	Present at the start
+local	loft-view-controls-1216	In main	09c17a10af0751bc523e2bfa1b9424dabb31aeee	2026-12-16	0687425d	Present at the start
+local	loft/baseline-1126	In main	b7efe6cffab79cc75e052cec763c15a6de35369e	2026-11-25	0687425d	Present at the start
+local	loft/boss-heron	Outside main	b9bb30db67d0f125e4e6589a4c3704745b47068f	2026-11-25	f54224f19c5ed9fd79ed8696ee588e40282cc69a	Merge final animal portraits, whisker close-ups and three fur studies
+local	loft/boss-otter	Outside main	bfd1267e8694fb4a66995c0cb764015db8136a15	2026-11-26	f54224f19c5ed9fd79ed8696ee588e40282cc69a	Merge final animal portraits, whisker close-ups and three fur studies
+local	loft/boss-walrus	Outside main	bf5f55eeecea60edd5e3aab343d70cd512a292ff	2026-11-25	f54224f19c5ed9fd79ed8696ee588e40282cc69a	Merge final animal portraits, whisker close-ups and three fur studies
+local	loft/boss-whiskers	Outside main	94ed96a4052144c735f860d6ede9a04424454a16	2026-11-25	f54224f19c5ed9fd79ed8696ee588e40282cc69a	Merge final animal portraits, whisker close-ups and three fur studies
+local	loft/cap1c	Outside main	1d6323a6c8f3a7d84d52b2dbfd35c87bf584f4e7	2026-11-21	0ce850a369e688b2674a1af4572371722b7039fa	Integrate the hand-scored crab cast, sea print, furnace reference and v15 measurements
+local	loft/chitin-material	In main	80472236c5ba2ad73643d73d1352366adc5b392d	2026-11-23	0687425d	Present at the start
+local	loft/d2-probe	Outside main	eee53f009a4142e19daced40d883639b56a332a2	2026-11-20	51c02131f11b5c8919a030fedba38b0b19cf310e	Reconcile the Tier 0 replay candidates and recover missing native and shader measurements
+local	loft/d2-timing	Outside main	bcd4a242a301e1e5fe92c8b2f8427b0b455be130	2026-11-20	51c02131f11b5c8919a030fedba38b0b19cf310e	Reconcile the Tier 0 replay candidates and recover missing native and shader measurements
+local	loft/div1-anatomy	Outside main	c8f6a310abf980dd0bfbb7f2fdd0b508f3eb5652	2026-11-23	b799257ec5160a34b0ed7617b5798d348de4c1a7	Merge the parameterised crab anatomy library
+local	loft/div2-styles	In main	d62525b542755899e1d21e0e07242ff5d887bfa2	2026-11-23	0687425d	Present at the start
+local	loft/fur-field	Outside main	f0d2677d63e33dd9bfccfd07a764aab8aa09da74	2026-11-25	f54224f19c5ed9fd79ed8696ee588e40282cc69a	Merge final animal portraits, whisker close-ups and three fur studies
+local	loft/fur-shape	In main	3628005ae3a3b36317ab60d8048439d12295381c	2026-11-25	0687425d	Present at the start
+local	loft/fur-strands	Outside main	d8332590ac9c9128c678375822c73652c2f504cf	2026-11-25	f54224f19c5ed9fd79ed8696ee588e40282cc69a	Merge final animal portraits, whisker close-ups and three fur studies
+local	loft/fur-surface	Outside main	5f624519d84b7b5296d2169af9934ae593b7cd35	2026-11-25	f54224f19c5ed9fd79ed8696ee588e40282cc69a	Merge final animal portraits, whisker close-ups and three fur studies
+local	loft/grammar-chars	In main	febf4f9d63d5c583997f7db95b5f3f1b6b02b688	2026-11-26	0687425d	Present at the start
+local	loft/i1-prebuild-candidate	Outside main	ed263792b5bcff9aace4ad2a6370c554016abe02	2026-11-20	51c02131f11b5c8919a030fedba38b0b19cf310e	Reconcile the Tier 0 replay candidates and recover missing native and shader measurements
+local	loft/i1-scored-candidate	Outside main	bb7e43cd8ea82a026d659ba2affadfac7c193469	2026-11-20	51c02131f11b5c8919a030fedba38b0b19cf310e	Reconcile the Tier 0 replay candidates and recover missing native and shader measurements
+local	loft/image-laws	Outside main	41ffb4e7b08e6020a662a73b9a5164effbdaafce	2026-11-25	deb17584f44cf210405258b8869b5aab19539d7f	Carry image-law hatching into an authored presentation pass
+local	loft/integrate-1125	In main	a66e04b4df9cfb0df391dcd33ab0b01063f24883	2026-11-26	0687425d	Present at the start
+local	loft/lang	In main	2e1558dc82a3a80133deae2da4de7d0b0b8df7bd	2026-11-25	0687425d	Present at the start
+local	loft/lean2	Outside main	41281de7c8e46e5982e39fba8338a7b81053abe3	2026-11-23	72b9711712e5eade8697dd7177454363bb6d5c13	Reconcile historical timing, affine, input and frame-recording branches
+local	loft/lean2-base	Outside main	09442ac823fc991611ccac593c5439f9bd53d527	2026-11-23	72b9711712e5eade8697dd7177454363bb6d5c13	Reconcile historical timing, affine, input and frame-recording branches
+local	loft/lean2-merge	In main	cad2bf4b9af20bfe22f871c9633ae949ab97c17f	2026-11-23	0687425d	Present at the start
+local	loft/lean2-r2	In main	60d18ba9251d33f50d88747914c6ca95dfcb47d1	2026-11-23	0687425d	Present at the start
+local	loft/lean2-spike	Outside main	0fe7ea090c0ab701d13d06a99b5ce336d8a53acc	2026-11-23	72b9711712e5eade8697dd7177454363bb6d5c13	Reconcile historical timing, affine, input and frame-recording branches
+local	loft/me-host	Outside main	1afd3cd6910467a101ce32a4cefdec5a6e1333cd	2026-11-25	deb17584f44cf210405258b8869b5aab19539d7f	Carry image-law hatching into an authored presentation pass
+local	loft/me-int	Outside main	c293658386888ca3687a53443d45edf4276ff2c2	2026-11-25	deb17584f44cf210405258b8869b5aab19539d7f	Carry image-law hatching into an authored presentation pass
+local	loft/me-typed	Outside main	f286b02866edd28cb12aa746ab3b2c5378fe1a98	2026-11-25	deb17584f44cf210405258b8869b5aab19539d7f	Carry image-law hatching into an authored presentation pass
+local	loft/metaengine	Outside main	15607b790dfebad8238870fe95a97b1717c87dd0	2026-11-23	deb17584f44cf210405258b8869b5aab19539d7f	Carry image-law hatching into an authored presentation pass
+local	loft/metaengine-core	Outside main	db4235722be090769ebe1c8b8f75181ac7e1e163	2026-11-23	deb17584f44cf210405258b8869b5aab19539d7f	Carry image-law hatching into an authored presentation pass
+local	loft/perf	In main	3e894fc567516ef361738f6ea13dcbd4ed93e931	2026-11-26	0687425d	Present at the start
+local	loft/perf-harden	In main	f5d6016b3898ad073a83e17d02b819f6369cba8d	2026-11-26	0687425d	Present at the start
+local	loft/phase2	Outside main	2f8d60a08d5b819df54a8a8a5ffc97f7e28ef6fb	2026-11-20	51c02131f11b5c8919a030fedba38b0b19cf310e	Reconcile the Tier 0 replay candidates and recover missing native and shader measurements
+local	loft/port1	Outside main	3c6f053355e4e7e04069ea5d611c471f18fd0f06	2026-11-20	0ce850a369e688b2674a1af4572371722b7039fa	Integrate the hand-scored crab cast, sea print, furnace reference and v15 measurements
+local	loft/std1c	Outside main	012391bb0d71f47dddb2482dafc52543ceffe72c	2026-11-20	0ce850a369e688b2674a1af4572371722b7039fa	Integrate the hand-scored crab cast, sea print, furnace reference and v15 measurements
+local	loft/std1d	Outside main	c61c9ba8d58326a2f547f6b8e9e72c342be5f1ed	2026-11-20	0ce850a369e688b2674a1af4572371722b7039fa	Integrate the hand-scored crab cast, sea print, furnace reference and v15 measurements
+local	loft/v15-native	Outside main	e33e48d0d5c8f057bf49b76d90ad2e04186e5bae	2026-11-21	0ce850a369e688b2674a1af4572371722b7039fa	Integrate the hand-scored crab cast, sea print, furnace reference and v15 measurements
+local	loft/v15-perf	Outside main	64873335abfa13b39bf3797ab8d9276ada9d41d7	2026-11-21	0ce850a369e688b2674a1af4572371722b7039fa	Integrate the hand-scored crab cast, sea print, furnace reference and v15 measurements
+local	loft/v15-stdlib-finish	Outside main	68bcb7a304d75ea718a6ec98bbc7e26332ca9e55	2026-11-21	0ce850a369e688b2674a1af4572371722b7039fa	Integrate the hand-scored crab cast, sea print, furnace reference and v15 measurements
+local	loft/wave1	Outside main	c4f080b6e06207936ed3b8968e60b1d8c20bc9ed	2026-11-25	deb17584f44cf210405258b8869b5aab19539d7f	Carry image-law hatching into an authored presentation pass
+local	loft/x2b	Outside main	4a364e9157b02b070a941d0755e1380f546338c7	2026-11-20	51c02131f11b5c8919a030fedba38b0b19cf310e	Reconcile the Tier 0 replay candidates and recover missing native and shader measurements
+local	main	In main	0687425d6694ff61d676b875f18a7b9a3164825f	2026-12-21	0687425d	Present at the start
+local	merge-2026-11-23	Outside main	b2dd43c3b3e38a1d781da36de33714944e00e79f	2026-11-23	72b9711712e5eade8697dd7177454363bb6d5c13	Reconcile historical timing, affine, input and frame-recording branches
+local	merge-2026-11-23-base	Outside main	09442ac823fc991611ccac593c5439f9bd53d527	2026-11-23	72b9711712e5eade8697dd7177454363bb6d5c13	Reconcile historical timing, affine, input and frame-recording branches
+local	merge-2026-11-23-on-09442ac8	Outside main	b2dd43c3b3e38a1d781da36de33714944e00e79f	2026-11-23	72b9711712e5eade8697dd7177454363bb6d5c13	Reconcile historical timing, affine, input and frame-recording branches
+local	merge-2026-11-23-r2	In main	a3cfe2c0ed584b7788602f53bb0818de33138a05	2026-11-23	0687425d	Present at the start
+local	meta/botany	In main	0bef69402627e0f85fdbfdc8f16f015deb43ff2b	2026-12-01	0687425d	Present at the start
+local	meta/cc0-aaa-showcase	In main	aaaf1ef9b034f46b782c39b125594bbfa8f9e3fa	2026-12-03	0687425d	Present at the start
+local	meta/cinema	In main	b076b7ef5b53319a5a03270634448a34edbd64a5	2026-12-01	0687425d	Present at the start
+local	meta/fal-patina-importer	In main	fa4b77372cfd4ea7a09fe8dfad294aad98ab5e08	2026-12-03	0687425d	Present at the start
+local	meta/import-mtlx	In main	930b81a3697711bca94c0adbcb497464fcad89ab	2026-12-03	0687425d	Present at the start
+local	meta/import-pbr-blend	In main	6f6b5851cc9660382fc3ff31ef8bdcdd2033f1d2	2026-12-03	0687425d	Present at the start
+local	meta/import-shader-naga	In main	515739d9987a43c05d6960ae41ce3e18fe896844	2026-12-03	0687425d	Present at the start
+local	meta/openpbr	In main	bc43105ec59b3f62a6763a9c35a71b6af830238d	2026-12-01	0687425d	Present at the start
+local	meta/realtime	In main	54e166b68cb19670f661d5401814abab5f4d28d5	2026-12-01	0687425d	Present at the start
+local	meta/refport	In main	f9f5c5323459e8944094d0aa2aa02946f46a9640	2026-12-01	0687425d	Present at the start
+local	meta/sota-openpbr-bus	In main	7b8847a5312f06c1e40e5f0082ca21a76c791d5f	2026-12-03	0687425d	Present at the start
+local	meta/sota-specialized-lobes	In main	1c278d323d55a41cdcd4917e77d8ed1244111fa4	2026-12-03	0687425d	Present at the start
+local	meta/texbake	In main	8cda320fca3857b41200fbed2bbb84dedd1530e8	2026-12-01	0687425d	Present at the start
+local	motion-nfeet	In main	7cbbd2793d30f3211e3da5c6f1c231e3ea188ae1	2026-11-23	0687425d	Present at the start
+local	motion-nfeet-2	In main	4b525fc7d4e00531dc529f2078fe7f581ab76f24	2026-11-23	0687425d	Present at the start
+local	motion-phase0	In main	cea51f389b917adeb4b3725c3a5d769414ede103	2026-11-30	0687425d	Present at the start
+local	motion-stride	In main	6e73400cacdcc4462037acb2a5507df2aced1659	2026-11-23	0687425d	Present at the start
+local	orbital-metal-1216	In main	19aa7b724ba477315d1434743f15f4f5d0eccfe0	2026-12-16	0687425d	Present at the start
+local	parked/crossing-deck	Outside main	cd853a99dfdf218a40d30f6d5c0c2393963039c4	2026-11-25	9624b32aad742bac8315a99ddd6c884068a077e2	Merge the finite deck landing constraint with the current balance and reach solver
+local	parked/image-laws	Outside main	41ffb4e7b08e6020a662a73b9a5164effbdaafce	2026-11-25	deb17584f44cf210405258b8869b5aab19539d7f	Carry image-law hatching into an authored presentation pass
+local	parked/me-host	Outside main	1afd3cd6910467a101ce32a4cefdec5a6e1333cd	2026-11-25	deb17584f44cf210405258b8869b5aab19539d7f	Carry image-law hatching into an authored presentation pass
+local	parked/me-typed	Outside main	f286b02866edd28cb12aa746ab3b2c5378fe1a98	2026-11-25	deb17584f44cf210405258b8869b5aab19539d7f	Carry image-law hatching into an authored presentation pass
+local	parked/wave1-cleanup	Outside main	9bcc02f42d8a74c098a2a66baf6c81e42ec05085	2026-11-25	deb17584f44cf210405258b8869b5aab19539d7f	Carry image-law hatching into an authored presentation pass
+local	perf-edges	In main	65c32ecfe0c847c9cb353256e55f31ccf03538fe	2026-11-23	0687425d	Present at the start
+local	perf-frame	In main	683bcb320356629b2f4be783e815169013c09801	2026-11-23	0687425d	Present at the start
+local	perf-frame-legacy	In main	acb7e8b947afe9544c2bbf00833883e7539b6029	2026-11-19	0687425d	Present at the start
+local	perf-instrument	In main	fc71e1584402671f6b6a932dae6c7a1b1256243d	2026-11-23	0687425d	Present at the start
+local	perf-integrate	In main	10d45763e6486ca3e75ea2771600e2ca0d29f5ab	2026-11-23	0687425d	Present at the start
+local	perf-integrate-base	In main	7a7cc2faade77949881e9931d20e43e7f46f7807	2026-11-23	0687425d	Present at the start
+local	perf-load	In main	33ef326ffaca1d2cac5e02cf0eed39570c07a2ce	2026-11-23	0687425d	Present at the start
+local	perf-precision	In main	6339b0ebb980b795b6cac23d1c6c35b12e5b5d9a	2026-11-23	0687425d	Present at the start
+local	port/crab-dance-meta-v2	In main	ce1ad24132c6ec01b3ade41ec02214958c9c64cf	2026-12-09	0687425d	Present at the start
+local	probe-door	In main	43e590ce6e3f0a0b124c4b96745bfaf0384903f0	2026-11-23	0687425d	Present at the start
+local	probe-rows	In main	6461478d0ad06eed68ab531a0f139c0138c5c008	2026-11-23	0687425d	Present at the start
+local	rescue/2026-11-21/_wt-loft-ab2-legacy	Outside main	74b6cb6493e1e20cde81d933c3a80148fcc4acc1	2026-11-21	fbca9e4abc224df9d347a23a9b26983936a2501b	Keep the text-only review reproducible without stripping the working project
+local	rescue/2026-11-24/_wt-loft-auncel-a	Outside main	580a18d4822c29d1cc1ea5ae04569aeff842aef8	2026-11-23	fa67dcb7f00625f62641fd1007b8954ba9b15ec0	Merge Auncel study A with its measurement tools
+local	rescue/2026-11-24/_wt-loft-auncel-b	Outside main	bf176dd668e2dc21819e4c16cc4a2b361750f362	2026-11-23	f38a976ee73c7d613c552e28c44c466aa19e9cfc	Merge Auncel study B with its measurement tools
+local	rescue/2026-11-24/_wt-loft-auncel-c	Outside main	10d42b3a7eabd1b128d68356ceac63c0f6b91dea	2026-11-23	ac1d3aca71678e61c6b6f4c520034eb1fd618811	Merge Auncel study C with its measurement tools
+local	rescue/2026-11-24/_wt-loft-auncel-d	Outside main	5926bcdd24f8804dc07aa80b71511662182df258	2026-11-23	129859cafc888b52aaa621007fac8d68824337a7	Merge Auncel study D with its measurement tools
+local	rescue/2026-11-24/_wt-loft-lean2-spike	Outside main	0fe7ea090c0ab701d13d06a99b5ce336d8a53acc	2026-11-23	72b9711712e5eade8697dd7177454363bb6d5c13	Reconcile historical timing, affine, input and frame-recording branches
+local	rescue/2026-11-26/_wt-boss-whiskers	Outside main	94ed96a4052144c735f860d6ede9a04424454a16	2026-11-25	f54224f19c5ed9fd79ed8696ee588e40282cc69a	Merge final animal portraits, whisker close-ups and three fur studies
+local	rescue/2026-11-26/_wt-fur-field	Outside main	f0d2677d63e33dd9bfccfd07a764aab8aa09da74	2026-11-25	f54224f19c5ed9fd79ed8696ee588e40282cc69a	Merge final animal portraits, whisker close-ups and three fur studies
+local	rescue/2026-11-26/_wt-fur-strands	Outside main	d8332590ac9c9128c678375822c73652c2f504cf	2026-11-25	f54224f19c5ed9fd79ed8696ee588e40282cc69a	Merge final animal portraits, whisker close-ups and three fur studies
+local	rescue/2026-11-26/_wt-fur-surface	Outside main	5f624519d84b7b5296d2169af9934ae593b7cd35	2026-11-25	f54224f19c5ed9fd79ed8696ee588e40282cc69a	Merge final animal portraits, whisker close-ups and three fur studies
+local	rescue/2026-11-27/_wt-boss-heron	Outside main	f872f0d9824eb0b3887b531b3fef09709fd8be6d	2026-11-27	f54224f19c5ed9fd79ed8696ee588e40282cc69a	Merge final animal portraits, whisker close-ups and three fur studies
+local	rescue/2026-11-27/_wt-boss-otter	Outside main	c90e3bcae601ea09ee5e3f4118fe77fba2bbb3f6	2026-11-27	f54224f19c5ed9fd79ed8696ee588e40282cc69a	Merge final animal portraits, whisker close-ups and three fur studies
+local	rescue/2026-11-27/_wt-boss-walrus	Outside main	bf5f55eeecea60edd5e3aab343d70cd512a292ff	2026-11-25	f54224f19c5ed9fd79ed8696ee588e40282cc69a	Merge final animal portraits, whisker close-ups and three fur studies
+local	rescue/2026-11-27/_wt-loft-integrate-1125	In main	a66e04b4df9cfb0df391dcd33ab0b01063f24883	2026-11-26	0687425d	Present at the start
+local	rescue/2026-12-01/_wt-v3-vir-integrate	Outside main	1d1d85937d6f38a85d7948f3462b92404e3545d8	2026-12-01	b0f73b6f4676618bbc1c9cf078655eb3a5232e7e	Recover seven volume and hair studies from the VIR worktree
+local	rescue/2026-12-02/_wt-std-cars	In main	ddfd4000cbb894f17875cf64ae85a57998d9cf1b	2026-12-01	0687425d	Present at the start
+local	rescue/2026-12-02/_wt-std-lava	In main	6fccfe3982423ee848b5c2b3774e13eba6f2d6d8	2026-12-01	0687425d	Present at the start
+local	rescue/2026-12-02/_wt-std-rocks	In main	01496fc75c5ce95bc4d8b5ea6d130ae9e5df4768	2026-12-01	0687425d	Present at the start
+local	rescue/2026-12-02/_wt-std-skin	In main	5e126bde2520f804806f47634dbc7625f3d08994	2026-12-01	0687425d	Present at the start
+local	rescue/2026-12-05/_wt-rollout-aaa-timber-granite-polish-study-bark-aaa	Outside main	968ff324bb6e4d425d01ccf88580327188fd8854	2026-12-04	94d02bec01691251f136d646315aabe8da34df0a	Merge the directional bark and near-field observation study
+local	rescue/2026-12-05/_wt-rollout-obsidian-golem-roar-study-01-basalt-obsi	Outside main	4f901a6c4550f148818fcff97db619aed771112d	2026-12-04	7f1f986c8a9afd45c35d84bbd43cad0b576831f1	Preserve stride, film and fissure studies beside the selected Monolith
+local	rescue/2026-12-05/_wt-rollout-obsidian-golem-roar-study-02-gorilla-knu	Outside main	398f11dbc36a179bf8abd967711caf6a3b92dc31	2026-12-04	69ce3210d0a3ae12795388bc346a1f5e8350d551	Merge the knuckle gait, clearance audit and world-pinned performance functions
+local	rescue/2026-12-05/_wt-rollout-obsidian-golem-roar-study-03-turn-roar-c	Outside main	ea9edbf9c95791f3a0a76558c3c92fcfe4151372	2026-12-04	69ce3210d0a3ae12795388bc346a1f5e8350d551	Merge the knuckle gait, clearance audit and world-pinned performance functions
+local	rescue/2026-12-05/_wt-rollout-obsidian-golem-roar-study-05-physical-go	Outside main	a8c585dd0b6c00c8a79ec8b161bdb5ba1aded361	2026-12-04	44afb34c0cb8a7a5edae21d0883e451624139e38	Merge the standalone physical roar synthesis study
+local	rescue/2026-12-06/_wt-gorilla-bakeoff-opus	Outside main	1d3ef9f78aa4640b8e5741bc4bb261cf90b8663d	2026-12-06	afe0df28d1d348584eecdd6f33178befa966d2da	Merge the roar comparisons and preserve the three competing voice designs
+local	rescue/2026-12-06/_wt-loft-continuum-v1	Outside main	5aa3c986a57be5e219ac67b9dd1999dee118c2a4	2026-12-06	34b47a6cb0127eab7fa5990e3a8a82644f915bcf	Reconcile the WebP capture work with the v4 tools and share one quality-95 writer
+local	rescue/2026-12-06/_wt-rollout-obsidian-gol-study-01-obsidia	In main	a0d5e3d8b48854baec58581342135df116f6bf66	2026-12-05	0687425d	Present at the start
+local	rescue/2026-12-06/_wt-rollout-obsidian-gol-study-05-epic-aa	Outside main	8b0075d116586ba7e58a0990c68adf132b9caf2a	2026-12-05	7f1f986c8a9afd45c35d84bbd43cad0b576831f1	Preserve stride, film and fissure studies beside the selected Monolith
+local	rescue/2026-12-06/_wt-rollout-overnight-aa-study-cedar-tree	In main	4a18d949e430f72c02a7540633b968d48f3d0c1e	2026-12-05	0687425d	Present at the start
+local	rescue/2026-12-07/_wt-audio-integration	In main	6b60353da7cd3b3375b3d90aeab67d06df309699	2026-12-06	0687425d	Present at the start
+local	rescue/2026-12-07/_wt-gorilla-bakeoff-astra	Outside main	5575088295cafb155f138fe59e0d70eb39dfd202	2026-12-06	afe0df28d1d348584eecdd6f33178befa966d2da	Merge the roar comparisons and preserve the three competing voice designs
+local	rescue/2026-12-07/_wt-gorilla-bakeoff-fable	Outside main	629f45ebe25e0caf1b9d3a7f2eccddb267a0c2a4	2026-12-06	afe0df28d1d348584eecdd6f33178befa966d2da	Merge the roar comparisons and preserve the three competing voice designs
+local	rescue/2026-12-08/_wt-gorilla-face-walk-v4-base	Outside main	e5e21ab6413aac0b1702b06f61b86c51dc9895ad	2026-12-07	bfdbacbbed59965eab8e629c92fbeb24c3c386ad	Merge the reusable wireframe pass and Emerge storyboard
+local	rescue/2026-12-08/_wt-hero-obsidian-golem-refined-head	Outside main	82d912051a4a41fb71a1349bf80a65f2ca78aeda	2026-12-07	9050145719ecbb0f6e14ae4b9928526672e642f7	Keep four distinct head sculpts under one light and retain the composite evaluations
+local	rescue/2026-12-08/_wt-rollout-obsidian-gor-face-02-flared-n	Outside main	a2ee0285f9f4c7c2a7cecaf7167d0cbf4bc8ad55	2026-12-07	9050145719ecbb0f6e14ae4b9928526672e642f7	Keep four distinct head sculpts under one light and retain the composite evaluations
+local	rescue/2026-12-08/_wt-rollout-obsidian-gor-face-03-volcanic	Outside main	07ead3ce9edbd598dcecb5f01f3cb11866a0c782	2026-12-07	9050145719ecbb0f6e14ae4b9928526672e642f7	Keep four distinct head sculpts under one light and retain the composite evaluations
+local	rescue/2026-12-08/_wt-rollout-obsidian-gor-face-04-molten-s	Outside main	35c8915bc590f9a758ea19a2c738364270701051	2026-12-07	9050145719ecbb0f6e14ae4b9928526672e642f7	Keep four distinct head sculpts under one light and retain the composite evaluations
+local	rescue/2026-12-08/_wt-rollout-obsidian-gor-face-05-razor-fa	Outside main	089e5258b45e59a6883a84485a59e3486a3913a8	2026-12-07	9050145719ecbb0f6e14ae4b9928526672e642f7	Keep four distinct head sculpts under one light and retain the composite evaluations
+local	rescue/2026-12-09/_wt-rollout-robinhood-gp-heist-scene-v1-fable52	Outside main	b59fca8bb6fcb2254340a83bc907a5ed5eb9bdee	2026-12-08	8e8ed5e292dda5f2542dd78083034bafd81cd4e3	Reconcile named heist and fabric studies with their promoted locations
+local	rescue/2026-12-09/_wt-rollout-robinhood-gp-heist-scene-v1-opus55	In main	fc06a33e03badc06a9e6a986cec17c64667ebafd	2026-12-08	0687425d	Present at the start
+local	rescue/2026-12-10/_wt-rollout-reefback-lin-s1-fiddler	Outside main	908ab9b85f05db740d4102a84a5639c28e4ca0a4	2026-12-09	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rescue/2026-12-10/_wt-rollout-reefback-lin-s2-mask	Outside main	9c334336c6960aa7f0d56c6ceafadea0554feb28	2026-12-10	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rescue/2026-12-10/_wt-rollout-reefback-lin-s3-islander	Outside main	0127269fa90f459cd9654470079b8c29dae8801a	2026-12-10	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rescue/2026-12-10/_wt-rollout-reefback-lin-s4-bruiser	Outside main	4070deec327769aee4518718cd0c6df087726947	2026-12-10	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rescue/2026-12-10/_wt-rollout-reefback-lin-s5-stilt-and-sta	Outside main	6db467956e52d965995fadbc5059a370590a7230	2026-12-10	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rescue/2026-12-10/_wt-rollout-reefback-lin-stage-ocean-danc	Outside main	878ec61260f2d272f9754c49e3dfb129feb40623	2026-12-10	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rescue/2026-12-11/_wt-rollout-reefback-lin-crab-01-fiddler	Outside main	626563b2b0d779b03c24feea9087e0f31cc45715	2026-12-10	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rescue/2026-12-11/_wt-rollout-reefback-lin-crab-02-mask-sam	Outside main	f4e099c5fc0f7f54e6270fda0a91df0fb257ca69	2026-12-10	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rescue/2026-12-11/_wt-rollout-reefback-lin-crab-03-islander	Outside main	2d8c4fd4eaa117d8f39f23113f2e51a199565563	2026-12-10	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rescue/2026-12-11/_wt-rollout-reefback-lin-crab-04-bruiser-	Outside main	187f4bb14eedc16e19d28d8b1e788c1724db4cfc	2026-12-10	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rescue/2026-12-12/_wt-loft-shape-detail	Outside main	89cf229f984ae18b79ab4c7d52ef4dd949ae5a52	2026-12-12	1780dac08bb1706ab2dc334272f3ad109a56a3f7	Reconcile the five v6 rhino experiments with their combined v7 implementation
+local	rescue/2026-12-14/_wt-rollout-astra63-medi-proj-01-reefback	Outside main	4a541528409abd7040eceeb72f4c30d6f9e30714	2026-12-12	149d94d2428f47152a22dd2475522a919276df2a	Merge the full Reefback lineup and print from the December 12 art pass
+local	rescue/2026-12-14/_wt-rollout-astra63-medi-proj-02-obsidian	Outside main	f51b58054e4ae3d5521d01b397cd564fcd5ec66f	2026-12-12	96900a93571a8e5be1dd51f4ae93a8be2fd0e132	Merge the obsidian shell and Emerge lighting from the December 12 art pass
+local	rescue/2026-12-14/_wt-rollout-astra63-medi-proj-03-robinhoo	Outside main	3a3d3020118dce188ca72a1c3de2056186b27010	2026-12-12	f6f31fb30d16335e57284f58f29060953232566f	Merge the GPU heist composition from the December 12 art pass
+local	rescue/2026-12-14/_wt-rollout-astra63-medi-proj-04-war-rhin	Outside main	d0ffc12928a4f5b303b11712beef4bc2366c27f2	2026-12-12	6d1ce6fea8e95ebb564540e280ff012413af4752	Merge the wet-weather rhino as a separate study alongside the fitted animal from the December 12 art pass
+local	research/crab-render-recovery	In main	34bd927bf3d3e32beb72f33b1a9ce1c0404ab843	2026-11-22	0687425d	Present at the start
+local	research/crab-rollout-replay	In main	34bd927bf3d3e32beb72f33b1a9ce1c0404ab843	2026-11-22	0687425d	Present at the start
+local	research/crab-timestamp-repair	Outside main	86cfa2213a44f2697db097a4988c36c68c83f991	2026-11-23	72b9711712e5eade8697dd7177454363bb6d5c13	Reconcile historical timing, affine, input and frame-recording branches
+local	research/crab64-runtime-34bd927	In main	34bd927bf3d3e32beb72f33b1a9ce1c0404ab843	2026-11-22	0687425d	Present at the start
+local	review	Outside main	de9f3143f89d868553a12261b7ce449ccb139dbb	2026-11-20	fbca9e4abc224df9d347a23a9b26983936a2501b	Keep the text-only review reproducible without stripping the working project
+local	rework/2026-11-27-c1-cut-frontend	In main	aee3a49c550d9fb4e183f77f2213ee36c2642301	2026-11-27	0687425d	Present at the start
+local	rework/2026-11-27-c2-collapse-runtime	In main	8622d0a99724930910e35300e32731532fe650d7	2026-11-27	0687425d	Present at the start
+local	rework/2026-11-27-c3-cut-passes-and-cli	In main	eb41c33589ea170ad9e86813d3c06f491dba6b66	2026-11-27	0687425d	Present at the start
+local	rework/2026-11-27-c4-stdlib-reorg	In main	749fca9671776af7770e450a7fbdbc3151be9831	2026-11-27	0687425d	Present at the start
+local	rework/2026-11-27-d5-slim-core	In main	ee1860a60b1bc6701e0788ba6df87f07d348e81e	2026-11-27	0687425d	Present at the start
+local	rework/2026-11-27-gates-and-grammar	In main	3ae80a147928f1d5b5311e7c4bcb8190edbcfc06	2026-11-27	0687425d	Present at the start
+local	rework/2026-11-27-l1-token-ergonomics	In main	6ebef8dcc83cb98cc66db63aa9e02481db6af7ae	2026-11-27	0687425d	Present at the start
+local	rework/2026-11-27-m2-targets-and-passgraph	In main	90072de09ebe18203bba5c8e76141b9584862deb	2026-11-27	0687425d	Present at the start
+local	rework/2026-11-27-m3-demote-engines	In main	64d20eaf7d59bcb30886a04a1ba628db418fc268	2026-11-27	0687425d	Present at the start
+local	rework/2026-11-27-meta-passgraph	In main	8fac043457a346e9378f0845329d057207315405	2026-11-27	0687425d	Present at the start
+local	rework/2026-11-27-perf	Outside main	d89c289554974d3b82bb1ddb0e80af68622af7b7	2026-11-27	72b9711712e5eade8697dd7177454363bb6d5c13	Reconcile historical timing, affine, input and frame-recording branches
+local	rework/2026-11-27-soundness	In main	e962928345b32f140b3ce82d81c7ba37cff84648	2026-11-27	0687425d	Present at the start
+local	rework/2026-11-27-v3a-gltf-pbr	In main	c51b22f27272f5856130b3b977f05c4d34231b08	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-27-v3a-hw-rayquery	In main	51fe48b4e05ba94c93924eeaa6b376841bc2fddc	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-27-v3a-raster-pbr-and-vir	In main	2ecc21a9435c9868f402167196b605d4eddaab24	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-27-v3a-slim-runtime	In main	89483810781620fc15a1c7552617d1f4d6b349dd	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-27-v3a-unified-shape	In main	f4abdc3b2c10e1c03b892f3d2f9e6e2574677a68	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-27-v3a-vir-host	In main	b5d2a632d5a780eed3ff5ad9b79ff5a1d901a290	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-27-v3b-collapse-wgpu-into-runner	In main	30a14b7ace4d615b6849bb98137f922cb39e69a1	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-27-v3b-slim-passes-and-emit	In main	73f938d9cd154ed78305bd9be0fa3f62dfe6b76f	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-27-v3b-token-killers-v3	In main	8516d5502998130b4453bfa517ede1f46153eb18	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-clippy-and-eval-slim	In main	933c36285cc7d26e00dbe9983c66c0fb77b35f86	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-direct-naga-core	In main	2213314855aec45f4783e45aae93bc09fd561a55	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-general-glb-pbr	In main	1dac895cffbe9ae33a753e0910784f64c1969dae	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-naga-runner-and-slim	In main	baf0662c3b684098fe9cae190a2f9ba4b457e27f	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-stock-engines-m2	In main	f696cd374a46a1993f33021f2e69aa9967660e93	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v09-01-gltf	In main	26e3aab663fbf262cd1d0f40cfb7656693e60d16	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v09-02-pbr	In main	8bb6f205be04c40277861848e863875b1b03efe9	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v09-03-vir	In main	56e089848eb3e7fb62b3744bf865ed9c05ffecb6	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v09-04-stdlib	In main	66f460ed5d8da9eb1cc90284460c2827e0648f0a	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v09-05-naga	In main	6aefea3b23f44d6449e8208fe16426552707f121	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v09-06-play	In main	723003bbf5568def2843cbd6e43be64d43d6c052	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v09-07-passes	In main	9649cee77870ef1271f37fc72a891922b91a55fa	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v09-08-frontend	In main	0e5fcd561cb3e9a49647ff9f0f9fad84752cf488	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v09-09-runner	In main	eb0d16f9a64e79a708d0e4b7e6384c77bf11d927	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v09b-emit	In main	a29bd435f46441ac82736b66f5816ff9c36047d2	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v09b-passes	In main	b006448badc55154d0d704499094b89089128aaf	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v3d-cull-csm-rt	In main	d50fd5f2c83b3939fa565c61aa9d31c60c8daa2e	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v3d-instanced-glb-and-cli	In main	90898c9d3cafe758bd3a228a98bdbccf9e9bd7a2	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v3d-runner-indirect-and-slim	In main	340dee1b09c47275fe1629f94430b5aea6360626	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v3d-shrink-loft-vir-consumer	In main	b89c395c99b797e23d4e3e9b3722c8766351d980	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v3e-emit-naga-cutover	In main	1378a6f6296d00c988069ae3290f1f74836a0d28	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v3e-naga-cutover-and-attrs	In main	e6ba4bb4e4911e34d4e54261ae107d5abb1a34e1	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v3e-native-verify-clippy-slim	In main	28545cbb6ad663eddb58f16d29367d3408d01a6c	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v3f-stdlib-geometry-foliage	In main	08c3641247b379014c4bc7829a9e11549733b3c8	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-v3f-stdlib-sculpt-bricks	In main	b529bf7c3838451a113afd05f015072e5ab560b4	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-vir-pbr-shadows-bench	In main	202000d3f62cb9bc58e1a765092df324fedefc54	2026-11-28	0687425d	Present at the start
+local	rework/2026-11-28-vir-world-and-car	In main	4ea0c181b7fe6524d2bcf13462cc3f4efb1a9bd2	2026-11-28	0687425d	Present at the start
+local	rework/meta-10k	In main	5a84b5fa43fc21a506abc33fc0cbd9236d1c28f8	2026-11-27	0687425d	Present at the start
+local	rework/v3-vir	In main	3803b5445eabcc4e10b5548ceb106f78b6622d3a	2026-11-30	0687425d	Present at the start
+local	rhino-v71-proof	In main	7836a2e64c70cf7a327c12341e914ee02dbb9cc2	2026-12-11	0687425d	Present at the start
+local	rhino-v72-material	In main	7836a2e64c70cf7a327c12341e914ee02dbb9cc2	2026-12-11	0687425d	Present at the start
+local	rhino-v73	In main	e20c237ae1a2d5b972cd7a458dc17799e2da64db	2026-12-12	0687425d	Present at the start
+local	rollout/aaa_timber_granite_polish/study_bark_aaa_push	Outside main	968ff324bb6e4d425d01ccf88580327188fd8854	2026-12-04	94d02bec01691251f136d646315aabe8da34df0a	Merge the directional bark and near-field observation study
+local	rollout/aaa_timber_granite_polish/study_granite_aaa_push	In main	061d1d197317d8d205834b09a503a09ad5d83ee6	2026-12-04	0687425d	Present at the start
+local	rollout/astra63_medium_art_polish/proj_01_reefback_lineup	Outside main	4a541528409abd7040eceeb72f4c30d6f9e30714	2026-12-12	149d94d2428f47152a22dd2475522a919276df2a	Merge the full Reefback lineup and print from the December 12 art pass
+local	rollout/astra63_medium_art_polish/proj_02_obsidian_golem	Outside main	f51b58054e4ae3d5521d01b397cd564fcd5ec66f	2026-12-12	96900a93571a8e5be1dd51f4ae93a8be2fd0e132	Merge the obsidian shell and Emerge lighting from the December 12 art pass
+local	rollout/astra63_medium_art_polish/proj_03_robinhood_heist	Outside main	3a3d3020118dce188ca72a1c3de2056186b27010	2026-12-12	f6f31fb30d16335e57284f58f29060953232566f	Merge the GPU heist composition from the December 12 art pass
+local	rollout/astra63_medium_art_polish/proj_04_war_rhino	Outside main	d0ffc12928a4f5b303b11712beef4bc2366c27f2	2026-12-12	6d1ce6fea8e95ebb564540e280ff012413af4752	Merge the wet-weather rhino as a separate study alongside the fitted animal from the December 12 art pass
+local	rollout/epic-v2/neon-director-cut	In main	1e3f6a665fb103c1a2d652b39bcf7932d6154546	2026-12-04	0687425d	Present at the start
+local	rollout/gorilla-face-walk-v4-base	Outside main	e5e21ab6413aac0b1702b06f61b86c51dc9895ad	2026-12-07	bfdbacbbed59965eab8e629c92fbeb24c3c386ad	Merge the reusable wireframe pass and Emerge storyboard
+local	rollout/grounded-v3/neon-gorilla-stride	In main	e4e3329e9078ba741e1f786048fe9170c9dc864c	2026-12-05	0687425d	Present at the start
+local	rollout/obsidian_golem_epic_v2/study_01_composite_granite_obsidian_lava	In main	5a30076fba406f1132498ec85ee233eb14787b9f	2026-12-04	0687425d	Present at the start
+local	rollout/obsidian_golem_epic_v2/study_02_audio_v3_dual_signal_graph	In main	4c6528bb58e1f334925e6431941937fdeb766749	2026-12-04	0687425d	Present at the start
+local	rollout/obsidian_golem_epic_v2/study_03_gorilla_arm_vault_camera_fast	In main	ed0bee3503e0a81b58c14d67c805a3b1094fece3	2026-12-04	0687425d	Present at the start
+local	rollout/obsidian_golem_epic_v2/study_04_volume_carved_cedar_trees	In main	73e2a5d628be2245b4bad9cd595c6036b7c21c5a	2026-12-04	0687425d	Present at the start
+local	rollout/obsidian_golem_epic_v2/study_05_epic_aaa_multibounce_movie	Outside main	8b0075d116586ba7e58a0990c68adf132b9caf2a	2026-12-05	7f1f986c8a9afd45c35d84bbd43cad0b576831f1	Preserve stride, film and fissure studies beside the selected Monolith
+local	rollout/obsidian_golem_grounded_v3/study_01_obsidian_dominant_aligned_lava	In main	a0d5e3d8b48854baec58581342135df116f6bf66	2026-12-05	0687425d	Present at the start
+local	rollout/obsidian_golem_grounded_v3/study_02_audio_v4_reference_matched	Outside main	ce0df6c5a82783c7493782166dafacbd46f82008	2026-12-05	8d2cd4871816c11a355b39c2b543a95457c4c963	Merge independent mouth and impact envelopes with the v4 sound study
+local	rollout/obsidian_golem_grounded_v3/study_03_gorilla_stride_reference_matched	Outside main	bba1824ccd4ff6b5a06f182a85b227a9b0cfc659	2026-12-05	7f1f986c8a9afd45c35d84bbd43cad0b576831f1	Preserve stride, film and fissure studies beside the selected Monolith
+local	rollout/obsidian_golem_roar/study_01_basalt_obsidian_fissures	Outside main	4f901a6c4550f148818fcff97db619aed771112d	2026-12-04	7f1f986c8a9afd45c35d84bbd43cad0b576831f1	Preserve stride, film and fissure studies beside the selected Monolith
+local	rollout/obsidian_golem_roar/study_02_gorilla_knuckle_gait	Outside main	398f11dbc36a179bf8abd967711caf6a3b92dc31	2026-12-04	69ce3210d0a3ae12795388bc346a1f5e8350d551	Merge the knuckle gait, clearance audit and world-pinned performance functions
+local	rollout/obsidian_golem_roar/study_03_turn_roar_chestbeat_stance	Outside main	ea9edbf9c95791f3a0a76558c3c92fcfe4151372	2026-12-04	69ce3210d0a3ae12795388bc346a1f5e8350d551	Merge the knuckle gait, clearance audit and world-pinned performance functions
+local	rollout/obsidian_golem_roar/study_04_lava_eye_seam_growth	In main	074672e077da0c28b5ffef5a9867e62c1421b7c7	2026-12-04	0687425d	Present at the start
+local	rollout/obsidian_golem_roar/study_05_physical_gorilla_obsidian_audio	Outside main	a8c585dd0b6c00c8a79ec8b161bdb5ba1aded361	2026-12-04	44afb34c0cb8a7a5edae21d0883e451624139e38	Merge the standalone physical roar synthesis study
+local	rollout/obsidian_gorilla_volcano_v4/emerge_01_violent_lunge_slam	In main	c63b14bb9641238267c5c6d6ccbf4e524b0cf329	2026-12-07	0687425d	Present at the start
+local	rollout/obsidian_gorilla_volcano_v4/emerge_02_heavy_colossus_haul	In main	c63b14bb9641238267c5c6d6ccbf4e524b0cf329	2026-12-07	0687425d	Present at the start
+local	rollout/obsidian_gorilla_volcano_v4/emerge_03_predator_claw_leap	In main	c63b14bb9641238267c5c6d6ccbf4e524b0cf329	2026-12-07	0687425d	Present at the start
+local	rollout/obsidian_gorilla_volcano_v4/emerge_04_shaman_obsidian_wizard	In main	c63b14bb9641238267c5c6d6ccbf4e524b0cf329	2026-12-07	0687425d	Present at the start
+local	rollout/obsidian_gorilla_volcano_v4/face_01_pure_black_glass	In main	72c8ed1940a5014ca1178a9f459f9ed112b33912	2026-12-07	0687425d	Present at the start
+local	rollout/obsidian_gorilla_volcano_v4/face_02_flared_nostril_king	Outside main	a2ee0285f9f4c7c2a7cecaf7167d0cbf4bc8ad55	2026-12-07	9050145719ecbb0f6e14ae4b9928526672e642f7	Keep four distinct head sculpts under one light and retain the composite evaluations
+local	rollout/obsidian_gorilla_volcano_v4/face_03_volcanic_wizard_crown	Outside main	07ead3ce9edbd598dcecb5f01f3cb11866a0c782	2026-12-07	9050145719ecbb0f6e14ae4b9928526672e642f7	Keep four distinct head sculpts under one light and retain the composite evaluations
+local	rollout/obsidian_gorilla_volcano_v4/face_04_molten_slag_titan	Outside main	35c8915bc590f9a758ea19a2c738364270701051	2026-12-07	9050145719ecbb0f6e14ae4b9928526672e642f7	Keep four distinct head sculpts under one light and retain the composite evaluations
+local	rollout/obsidian_gorilla_volcano_v4/face_05_razor_fang_berserker	Outside main	089e5258b45e59a6883a84485a59e3486a3913a8	2026-12-07	9050145719ecbb0f6e14ae4b9928526672e642f7	Keep four distinct head sculpts under one light and retain the composite evaluations
+local	rollout/overnight_aaa_polish/study_cedar_trees_aaa_16spp	In main	4a18d949e430f72c02a7540633b968d48f3d0c1e	2026-12-05	0687425d	Present at the start
+local	rollout/overnight_aaa_polish/study_fabrics_round2_overnight	In main	7de92291681852d97358369b32000ffdb139a04a	2026-12-05	0687425d	Present at the start
+local	rollout/reefback_lineup_1to1_surface/s1_fiddler	Outside main	908ab9b85f05db740d4102a84a5639c28e4ca0a4	2026-12-09	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rollout/reefback_lineup_1to1_surface/s2_mask	Outside main	93dc80f0079fd4748130e186c64385832ac0352f	2026-12-09	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rollout/reefback_lineup_1to1_surface/s3_islander	Outside main	42f2d3203342e2d204b752c3fcc30159e7fc47b3	2026-12-09	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rollout/reefback_lineup_1to1_surface/s4_bruiser	Outside main	fb0aa5bd1a095b8ffaa899b81d361ef9afc6f078	2026-12-09	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rollout/reefback_lineup_1to1_surface/s5_stilt_and_stage	Outside main	3cce53997a4931934debc89a728f883a0341853f	2026-12-09	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rollout/reefback_lineup_faithful_port/crab_01_fiddler	Outside main	626563b2b0d779b03c24feea9087e0f31cc45715	2026-12-10	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rollout/reefback_lineup_faithful_port/crab_02_mask_samurai	Outside main	f4e099c5fc0f7f54e6270fda0a91df0fb257ca69	2026-12-10	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rollout/reefback_lineup_faithful_port/crab_03_islander	Outside main	2d8c4fd4eaa117d8f39f23113f2e51a199565563	2026-12-10	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rollout/reefback_lineup_faithful_port/crab_04_bruiser_stilt	Outside main	187f4bb14eedc16e19d28d8b1e788c1724db4cfc	2026-12-10	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rollout/reefback_lineup_faithful_port/stage_ocean_dance_rig	Outside main	0efdd570aceafbae6f1f9e08e115442a8f77e1d8	2026-12-09	e851151aaead6cfee99ed98c0e88b7a6dc4599f0	Merge the individual Reefback sculpts, ocean rig, ink mask and surface design notes
+local	rollout/robinhood_gpu_heist/heist_scene_v1-fable52	Outside main	b59fca8bb6fcb2254340a83bc907a5ed5eb9bdee	2026-12-08	8e8ed5e292dda5f2542dd78083034bafd81cd4e3	Reconcile named heist and fabric studies with their promoted locations
+local	rollout/robinhood_gpu_heist/heist_scene_v1-opus55	In main	fc06a33e03badc06a9e6a986cec17c64667ebafd	2026-12-08	0687425d	Present at the start
+local	rollout/wave15/opus-motion-challenger	In main	f801c08bb281adf3a36c6c0976c06d7b22bfced1	2026-12-04	0687425d	Present at the start
+local	rollout/wave15_pillars_astra/pillar_audio_astra	In main	2f6e7e811cb695da0cf4418752ca2e4fd11f0634	2026-12-04	0687425d	Present at the start
+local	rollout/wave15_pillars_astra/pillar_motion_astra	In main	ff27f264570245aa726ba1b684fd83c4035a083a	2026-12-04	0687425d	Present at the start
+local	rollout/wave15_pillars_astra/pillar_motion_astra-fable	In main	f44d1c6caf8d656bfdc2abaa2ffed54502b2924c	2026-12-04	0687425d	Present at the start
+local	rollout/wave15_pillars_astra/pillar_volume_fissures_astra	In main	a950cdd838b12c6b29cbad6eb5ec31fdb579d04c	2026-12-04	0687425d	Present at the start
+local	rollout/wave15_pillars_astra/pillar_volume_fissures_astra-opus	In main	f44d1c6caf8d656bfdc2abaa2ffed54502b2924c	2026-12-04	0687425d	Present at the start
+local	stdlib/cars	In main	ddfd4000cbb894f17875cf64ae85a57998d9cf1b	2026-12-01	0687425d	Present at the start
+local	stdlib/forest-v4	In main	4733295d3cde4d225ed3f9479b6bf4484216f357	2026-12-01	0687425d	Present at the start
+local	stdlib/grass	In main	1d3c40d2991b9c4b88b2c8962b26fe5dd0fa142c	2026-12-01	0687425d	Present at the start
+local	stdlib/lava	In main	6fccfe3982423ee848b5c2b3774e13eba6f2d6d8	2026-12-01	0687425d	Present at the start
+local	stdlib/noise	In main	08691ade35365fb0e51cd11af96ee525b547c50a	2026-12-01	0687425d	Present at the start
+local	stdlib/roads	In main	5d1a1b7ce9ec8cf061bd19375c5ac30bbf63fc4d	2026-12-01	0687425d	Present at the start
+local	stdlib/rocks	In main	01496fc75c5ce95bc4d8b5ea6d130ae9e5df4768	2026-12-01	0687425d	Present at the start
+local	stdlib/skin	In main	5e126bde2520f804806f47634dbc7625f3d08994	2026-12-01	0687425d	Present at the start
+local	stdlib/tlas	In main	31f627200e2068defc4774175b62257f6b99a01f	2026-12-01	0687425d	Present at the start
+local	study/avian-plumage	In main	c25e740268e13a725f8e2a29c9ada001a442b5aa	2026-12-02	0687425d	Present at the start
+local	study/bark-wood	In main	3abb55cc982873f5ae3c4b070f4561e4609c06b7	2026-12-02	0687425d	Present at the start
+local	study/cloth-hide-steel	In main	f0f0ad4ad8d30077793881dcb9f6d8dc91c8a0aa	2026-12-02	0687425d	Present at the start
+local	study/engine-relief-translucency	In main	da20b0e72611e1dabab5bb5288ceb874d08af80d	2026-12-02	0687425d	Present at the start
+local	study/foliage-leaves	In main	555aef7d96f411ff4728295fb9823a228fe8740c	2026-12-02	0687425d	Present at the start
+local	study/foliage-v2	In main	8cbd6bc42495336a0eba30d6147c51263ac89af3	2026-12-03	0687425d	Present at the start
+local	study/fur-v2	In main	07383e42baf1b18ab719390e8e4ccc9dc4891e5d	2026-12-03	0687425d	Present at the start
+local	study/moss-lichen-humus	In main	194728e9d32fe875e00659a73afb9ff75b2e3976	2026-12-02	0687425d	Present at the start
+local	study/pixar-stylized	In main	beafa7b897d0bd4e0d9b6f709bd6ea082c8d41aa	2026-12-02	0687425d	Present at the start
+local	study/pixar-v2	In main	5289becfd491d47808458dac926d0941aefdef7c	2026-12-03	0687425d	Present at the start
+local	study/salt-marsh-maw	Outside main	136ba4d77e35135c0039fccf51c7075c6c7c138d	2026-12-21	25eaad569732fb208e0915a67fb2b45bc03263fd	Merge the Salt Maw physical surface, granular contact and lighting studies at the audited tip
+local	study/shaggy-fur	In main	c864ae8c197a6faeb7b33f56e1c20ae355a2d0b2	2026-12-02	0687425d	Present at the start
+local	subagent-Helium-Bridge-Cinematographer-self-4079c3b7	Outside main	eebe2357d5cf74fadfd751a9ece181503856eeb2	2026-12-21	9de500b94ddf2c3400ef039bc50f6487c0544dcc	Reunite original Helium studies with their identical main-branch cherry-picks
+local	subagent-Helium-Cinema-Look-Dev-Challenger-self-0961f434	Outside main	4ead6390da5210b5e44d5c1a9582c1c636584b94	2026-12-21	9de500b94ddf2c3400ef039bc50f6487c0544dcc	Reunite original Helium studies with their identical main-branch cherry-picks
+local	subagent-Helium-Planet-Challenger-self-3618dd91	Outside main	b5ec2e046a1ec07cda89b906bc3b7ed237154a28	2026-12-21	9de500b94ddf2c3400ef039bc50f6487c0544dcc	Reunite original Helium studies with their identical main-branch cherry-picks
+local	swarm-neon-emerge-1-292aabd2	In main	af043d2db62b78608cb9c089da33f502bfe588cf	2026-11-29	0687425d	Present at the start
+local	swarm-neon-emerge-2-bd355780	In main	af043d2db62b78608cb9c089da33f502bfe588cf	2026-11-29	0687425d	Present at the start
+local	swarm-neon-emerge-3-ec9953c8	In main	af043d2db62b78608cb9c089da33f502bfe588cf	2026-11-29	0687425d	Present at the start
+local	swarm-neon-emerge-4-6361d503	In main	af043d2db62b78608cb9c089da33f502bfe588cf	2026-11-29	0687425d	Present at the start
+local	swarm-neon-emerge-5-d3350b88	In main	af043d2db62b78608cb9c089da33f502bfe588cf	2026-11-29	0687425d	Present at the start
+local	swarm-neon-face-1-01a74f17	In main	af043d2db62b78608cb9c089da33f502bfe588cf	2026-11-29	0687425d	Present at the start
+local	swarm-neon-face-2-cfebf72e	In main	af043d2db62b78608cb9c089da33f502bfe588cf	2026-11-29	0687425d	Present at the start
+local	swarm-neon-face-3-b999ade0	In main	af043d2db62b78608cb9c089da33f502bfe588cf	2026-11-29	0687425d	Present at the start
+local	swarm-neon-face-4-45b87fe0	In main	af043d2db62b78608cb9c089da33f502bfe588cf	2026-11-29	0687425d	Present at the start
+local	swarm-neon-face-5-1a921280	In main	af043d2db62b78608cb9c089da33f502bfe588cf	2026-11-29	0687425d	Present at the start
+local	swarm-opus-motion-v2-a33e4009	In main	af043d2db62b78608cb9c089da33f502bfe588cf	2026-11-29	0687425d	Present at the start
+local	swarm-opus-v4-face-3-7023290d	In main	af043d2db62b78608cb9c089da33f502bfe588cf	2026-11-29	0687425d	Present at the start
+local	swarm/neon-emerge-v4-emerge_01_violent_lunge_slam	Outside main	08c9520c58d4622d1d98ea4bad13017bd8aacf3a	2026-12-07	14291c69114c28531ed6a2aecb27b539827f79f9	Keep five emergence performances on a shared wireframe stage
+local	swarm/neon-emerge-v4-emerge_02_heavy_colossus_haul	Outside main	f408f79d265da6d34d63a91672433a6d718a7f9b	2026-12-07	14291c69114c28531ed6a2aecb27b539827f79f9	Keep five emergence performances on a shared wireframe stage
+local	swarm/neon-emerge-v4-emerge_03_predator_claw_leap	Outside main	e672c523623d57d2030de4f7af6f92ef6c36a129	2026-12-07	14291c69114c28531ed6a2aecb27b539827f79f9	Keep five emergence performances on a shared wireframe stage
+local	swarm/neon-emerge-v4-emerge_04_shaman_obsidian_wizard	Outside main	0cafca6966d72a34b0744557dd62e480f183313d	2026-12-07	14291c69114c28531ed6a2aecb27b539827f79f9	Keep five emergence performances on a shared wireframe stage
+local	swarm/neon-emerge-v4-emerge_05_berserker_catapult	Outside main	c0b878271045f368c890cef2040b89fd22d05d95	2026-12-07	14291c69114c28531ed6a2aecb27b539827f79f9	Keep five emergence performances on a shared wireframe stage
+local	swarm/neon-face-v4-face_01_pure_black_glass	Outside main	206192301b29eb093e8b29449fd7e1936dbc829b	2026-12-07	9050145719ecbb0f6e14ae4b9928526672e642f7	Keep four distinct head sculpts under one light and retain the composite evaluations
+local	swarm/neon-face-v4-face_02_flared_nostril_king	Outside main	cbd156a220d9aed2803113d4ba25e09382757615	2026-12-07	9050145719ecbb0f6e14ae4b9928526672e642f7	Keep four distinct head sculpts under one light and retain the composite evaluations
+local	swarm/neon-face-v4-face_03_volcanic_wizard_crown	Outside main	43e3ff0d26736623f945b26472e2c986f19be091	2026-12-07	9050145719ecbb0f6e14ae4b9928526672e642f7	Keep four distinct head sculpts under one light and retain the composite evaluations
+local	swarm/neon-face-v4-face_04_molten_slag_titan	Outside main	81cd54a654959f684ed95d689acd6b762c8773dd	2026-12-07	9050145719ecbb0f6e14ae4b9928526672e642f7	Keep four distinct head sculpts under one light and retain the composite evaluations
+local	swarm/neon-face-v4-face_05_razor_fang_berserker	Outside main	39387f50fb2e577b3e40b2e42c777ed45c8737b9	2026-12-07	9050145719ecbb0f6e14ae4b9928526672e642f7	Keep four distinct head sculpts under one light and retain the composite evaluations
+local	swarm/opus-emerge-v4-emerge_01_violent_lunge_slam	In main	c63b14bb9641238267c5c6d6ccbf4e524b0cf329	2026-12-07	0687425d	Present at the start
+local	swarm/opus-emerge-v4-emerge_02_heavy_colossus_haul	In main	c63b14bb9641238267c5c6d6ccbf4e524b0cf329	2026-12-07	0687425d	Present at the start
+local	swarm/opus-emerge-v4-emerge_03_predator_claw_leap	In main	c63b14bb9641238267c5c6d6ccbf4e524b0cf329	2026-12-07	0687425d	Present at the start
+local	swarm/opus-emerge-v4-emerge_04_shaman_obsidian_wizard	In main	c63b14bb9641238267c5c6d6ccbf4e524b0cf329	2026-12-07	0687425d	Present at the start
+local	swarm/opus-emerge-v4-emerge_05_berserker_catapult	In main	c63b14bb9641238267c5c6d6ccbf4e524b0cf329	2026-12-07	0687425d	Present at the start
+local	swarm/opus-face-v4-face_01_pure_black_glass	In main	c63b14bb9641238267c5c6d6ccbf4e524b0cf329	2026-12-07	0687425d	Present at the start
+local	swarm/opus-face-v4-face_02_flared_nostril_king	In main	c63b14bb9641238267c5c6d6ccbf4e524b0cf329	2026-12-07	0687425d	Present at the start
+local	swarm/opus-face-v4-face_03_volcanic_wizard_crown	Outside main	3eb34eab59de9471319a88cca7ef3b1482acdfe9	2026-12-07	9050145719ecbb0f6e14ae4b9928526672e642f7	Keep four distinct head sculpts under one light and retain the composite evaluations
+local	swarm/opus-face-v4-face_04_molten_slag_titan	In main	c63b14bb9641238267c5c6d6ccbf4e524b0cf329	2026-12-07	0687425d	Present at the start
+local	swarm/opus-face-v4-face_05_razor_fang_berserker	In main	c63b14bb9641238267c5c6d6ccbf4e524b0cf329	2026-12-07	0687425d	Present at the start
+local	tools-agent-build	In main	ee0f403d04f19d6346f3f955a258dc080003d8f4	2026-11-23	0687425d	Present at the start
+local	vir-film-baseline	In main	8130733027d350f41a4a58313659e3ba6e9edd12	2026-12-14	0687425d	Present at the start
+local	vir-film-integration	Outside main	c9182f260c7b089cedf61d1e5d38d96a0c4c7fff	2026-12-14	4238ddd4d4251f9e311c33f0adcc815fd994664e	Merge the VIR film, material atlas and shutter branches with the v4 execution model
+local	vir-film-pair-30	In main	8130733027d350f41a4a58313659e3ba6e9edd12	2026-12-14	0687425d	Present at the start
+local	vir-hdr-exposure	Outside main	f2d911b12138981453b2cdd512e961ad8641d2b2	2026-12-14	4238ddd4d4251f9e311c33f0adcc815fd994664e	Merge the VIR film, material atlas and shutter branches with the v4 execution model
+local	vir-long-exposure	Outside main	8dc745147e48dc876dc56281733faa4d8909301d	2026-12-14	4238ddd4d4251f9e311c33f0adcc815fd994664e	Merge the VIR film, material atlas and shutter branches with the v4 execution model
+local	vir-material-atlas	Outside main	38e50542ae715271548b54a706b59fed51c0e276	2026-12-14	4238ddd4d4251f9e311c33f0adcc815fd994664e	Merge the VIR film, material atlas and shutter branches with the v4 execution model
+local	vir-temporal-chroma	In main	6c8b83f31e17e32fcf0fefcf4f957031179d6d3e	2026-12-13	0687425d	Present at the start
+local	wip/main-training-2026-12-20	Outside main	7a241bb1fa7fa2688e7b2083fb021e62fab14755	2026-12-20	ef15a1261c60cb98afeda49a83a34d01e56a6786	Merge the December 20 work including the standing commander and training tools
+local	work/shape-detail	In main	4441b5c8d09dd1a623176a30aa0a36f062b218e1	2026-12-11	0687425d	Present at the start
+local	work/shape-detail-sdf	In main	4441b5c8d09dd1a623176a30aa0a36f062b218e1	2026-12-11	0687425d	Present at the start
+origin	audio/gorilla-astra	Outside main	5575088295cafb155f138fe59e0d70eb39dfd202	2026-12-06	afe0df28d1d348584eecdd6f33178befa966d2da	Merge the roar comparisons and preserve the three competing voice designs
+origin	audio/gorilla-fable	Outside main	629f45ebe25e0caf1b9d3a7f2eccddb267a0c2a4	2026-12-06	afe0df28d1d348584eecdd6f33178befa966d2da	Merge the roar comparisons and preserve the three competing voice designs
+origin	docs/crystal-palace-study	In main	03378b28b31619cc02d71d9fa0264879ce1794be	2026-12-12	0687425d	Present at the start
+origin	fired-hearth/colossal-rhino	Outside main	ca1a54c593ca2392cd2297cc4094d3e637e9b304	2026-12-14	f435c69da70d2f1789cd0412705c150ccc273588	Bring the preserved colossal rhino, hide deformation and organic deck into Fired Hearth
+origin	fired-hearth/lion-ranks	Outside main	c1faa186b7878269aecf728ecaec0aa9754aa4a8	2026-12-14	96e5a4c501daa00e33a4fd6016c0a0c13faa44a6	Merge fired-hearth/lion-ranks with its own light table
+origin	fired-hearth/porcelain-king	Outside main	fcbc2a047ec10d48de0ab55b73eb1250baeb4593	2026-12-14	7276479213e2e97b9b532c5ce2fe74580334c08a	Merge fired-hearth/porcelain-king with its own light table
+origin	fired-hearth/war-beasts	Outside main	4ac259322fd833d7514dcdbfae8b53ffa8ab8f58	2026-12-14	6adc786ca4c3d215cd7338a5f4c90423bfa7c136	Merge the war beasts and artillery, retaining both sets of library references
+origin	loft/c1a	Outside main	f9bd52cb89f2195314cb25ccbf496447ac53890c	2026-11-20	51c02131f11b5c8919a030fedba38b0b19cf310e	Reconcile the Tier 0 replay candidates and recover missing native and shader measurements
+origin	loft/c1b	Outside main	b656186b7cc6b00f2a3df35ed3f821be6805c040	2026-11-20	51c02131f11b5c8919a030fedba38b0b19cf310e	Reconcile the Tier 0 replay candidates and recover missing native and shader measurements
+origin	loft/c1c	Outside main	f01386f81d638fa2d9a0acdb29409bcd13016cc3	2026-11-20	51c02131f11b5c8919a030fedba38b0b19cf310e	Reconcile the Tier 0 replay candidates and recover missing native and shader measurements
+origin	loft/c1d	Outside main	009fca1a898cbf451f0125aa999d053e0933ab14	2026-11-20	51c02131f11b5c8919a030fedba38b0b19cf310e	Reconcile the Tier 0 replay candidates and recover missing native and shader measurements
+origin	loft/cap1c	Outside main	1d6323a6c8f3a7d84d52b2dbfd35c87bf584f4e7	2026-11-21	0ce850a369e688b2674a1af4572371722b7039fa	Integrate the hand-scored crab cast, sea print, furnace reference and v15 measurements
+origin	loft/d2a	Outside main	71b0be06235d4b1fc68e9782b75245a27009ca5a	2026-11-20	51c02131f11b5c8919a030fedba38b0b19cf310e	Reconcile the Tier 0 replay candidates and recover missing native and shader measurements
+origin	loft/d2b	Outside main	8177a09ea58bf6ffc6bfaec59b90acf975bc19d9	2026-11-20	51c02131f11b5c8919a030fedba38b0b19cf310e	Reconcile the Tier 0 replay candidates and recover missing native and shader measurements
+origin	loft/lean1a	Outside main	6d6f25c8e94ec50b23fdbe6ba6c6a2fca6e2546c	2026-11-20	51c02131f11b5c8919a030fedba38b0b19cf310e	Reconcile the Tier 0 replay candidates and recover missing native and shader measurements
+origin	loft/phase2	Outside main	2a474e764f5373e48ff452a889cebc9666828467	2026-11-20	51c02131f11b5c8919a030fedba38b0b19cf310e	Reconcile the Tier 0 replay candidates and recover missing native and shader measurements
+origin	loft/port1	Outside main	3c6f053355e4e7e04069ea5d611c471f18fd0f06	2026-11-20	0ce850a369e688b2674a1af4572371722b7039fa	Integrate the hand-scored crab cast, sea print, furnace reference and v15 measurements
+origin	loft/std1c	Outside main	012391bb0d71f47dddb2482dafc52543ceffe72c	2026-11-20	0ce850a369e688b2674a1af4572371722b7039fa	Integrate the hand-scored crab cast, sea print, furnace reference and v15 measurements
+origin	loft/std1d	Outside main	c61c9ba8d58326a2f547f6b8e9e72c342be5f1ed	2026-11-20	0ce850a369e688b2674a1af4572371722b7039fa	Integrate the hand-scored crab cast, sea print, furnace reference and v15 measurements
+origin	loft/v15-native	Outside main	e33e48d0d5c8f057bf49b76d90ad2e04186e5bae	2026-11-21	0ce850a369e688b2674a1af4572371722b7039fa	Integrate the hand-scored crab cast, sea print, furnace reference and v15 measurements
+origin	loft/v15-perf	Outside main	64873335abfa13b39bf3797ab8d9276ada9d41d7	2026-11-21	0ce850a369e688b2674a1af4572371722b7039fa	Integrate the hand-scored crab cast, sea print, furnace reference and v15 measurements
+origin	loft/v15-stdlib-finish	Outside main	68bcb7a304d75ea718a6ec98bbc7e26332ca9e55	2026-11-21	0ce850a369e688b2674a1af4572371722b7039fa	Integrate the hand-scored crab cast, sea print, furnace reference and v15 measurements
+origin	loft/x2b	Outside main	4a364e9157b02b070a941d0755e1380f546338c7	2026-11-20	51c02131f11b5c8919a030fedba38b0b19cf310e	Reconcile the Tier 0 replay candidates and recover missing native and shader measurements
+origin	main	In main	dcd726b1bbb52f5157651634adbb61fee729a605	2026-12-17	0687425d	Present at the start
+origin	review	Outside main	de9f3143f89d868553a12261b7ce449ccb139dbb	2026-11-20	fbca9e4abc224df9d347a23a9b26983936a2501b	Keep the text-only review reproducible without stripping the working project
+local	feat/loft-v2-ir-rework	Added	db887301e6b1d127c21e09e392faf3acc6fa8a55	2026-12-21	c086695c6a00a894a87966874c7d006f951f0420	Reconcile the second post-processing integration at the shared cinema tip
+local	feat/serenity-astra-synthesis	Added	6cec2803e3f0e7a6a70ee09d88c73c5d02182566	2026-12-21	18020245d11a3438eb2fae6cc34d67188f3fbe45	Reconcile the latest light, watch and orbital study in the combined Serenity scenes
+local	feat/serenity-cinema-looks	Advanced	db887301e6b1d127c21e09e392faf3acc6fa8a55	2026-12-21	c086695c6a00a894a87966874c7d006f951f0420	Reconcile the second post-processing integration at the shared cinema tip
+local	fix/loft-metal-bands	Added	520b17f52b6ce8f94274b9960b09073e448c8a86	2026-12-21	a2f59edeb7b31c0696072d06400465d6bf77ba25	Keep concurrent main’s per-band drain and Metal recovery guard in the integrated scenes
+local	helium/audio-mix	Added	bad601a68eeb0a77efcf1f4965012970c07b8c88	2026-12-21	54268c17142757c143ab17e99be64b37bdc1c32f	Integrate seven independent Serenity contributions to sky, motion, materials, instruments and sound
+local	helium/bridge-dial	Added	40e81e3e58f58eee74de80eaed7361a43a8ec5da	2026-12-21	54268c17142757c143ab17e99be64b37bdc1c32f	Integrate seven independent Serenity contributions to sky, motion, materials, instruments and sound
+local	helium/bridge-motion	Added	59f5a9a1211c94eeaa04d97630ced019079e94de	2026-12-21	54268c17142757c143ab17e99be64b37bdc1c32f	Integrate seven independent Serenity contributions to sky, motion, materials, instruments and sound
+local	helium/cinema-ship	Added	a2700392e811aa01ff6d4f5c69deb52354b0e3c5	2026-12-21	54268c17142757c143ab17e99be64b37bdc1c32f	Integrate seven independent Serenity contributions to sky, motion, materials, instruments and sound
+local	helium/clouds-polish	Added	b0166484a0dcf243e605b7a853b2393956e91a32	2026-12-21	54268c17142757c143ab17e99be64b37bdc1c32f	Integrate seven independent Serenity contributions to sky, motion, materials, instruments and sound
+local	helium/feed-comets	Added	9057825ee8c167d667b698275324384cc613e04b	2026-12-21	54268c17142757c143ab17e99be64b37bdc1c32f	Integrate seven independent Serenity contributions to sky, motion, materials, instruments and sound
+local	helium/jet-end-sky	Added	1c9576963d4da0d370871932715075cbf4f51f27	2026-12-21	237af4fd2613630b16ce213bf8e6f8d12e9cc6e9	Include the committed jet and dusk comparison harnesses
+local	helium/thick-ring	Added	2962dbfd01a00ee71a3779d0c4f2635a8cbd6d7e	2026-12-21	54268c17142757c143ab17e99be64b37bdc1c32f	Integrate seven independent Serenity contributions to sky, motion, materials, instruments and sound
+local	integrate/loft-branches-20261221	Integration	afe0df28d1d348584eecdd6f33178befa966d2da	2026-12-21	afe0df28d1d348584eecdd6f33178befa966d2da	Merge the roar comparisons and preserve the three competing voice designs
+local	integrate/loft-review-20261221	Integration	7734cb3be30012cac9764bdbc69a44c19426c4f2	2026-12-21	7734cb3be30012cac9764bdbc69a44c19426c4f2	Separate the joint that starts a fall from the strongest hit in that frame
+local	integrate/loft-rhino-20261221	Integration	afe0df28d1d348584eecdd6f33178befa966d2da	2026-12-21	afe0df28d1d348584eecdd6f33178befa966d2da	Merge the roar comparisons and preserve the three competing voice designs
+local	main	Advanced	7734cb3be30012cac9764bdbc69a44c19426c4f2	2026-12-21	7734cb3be30012cac9764bdbc69a44c19426c4f2	Separate the joint that starts a fall from the strongest hit in that frame
+local	study/salt-marsh-maw	Advanced	90e8d284e6c00d547c70f25c7ce3972f334fe1f6	2026-12-21	90d38527c76f280a5d50cfbc28e65d1d36f31d00	Bring the paired sensor check, landing timing and engraved relief studies into Salt Maw

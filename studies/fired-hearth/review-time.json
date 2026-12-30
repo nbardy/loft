@@ -1,0 +1,98 @@
+[
+  {
+    "study": "Solver control",
+    "queued_utc": "04:32:21",
+    "wait_s": 1280,
+    "held_s": 20
+  },
+  {
+    "study": "First mounted view",
+    "queued_utc": "04:39:44",
+    "wait_s": 1012,
+    "held_s": 179
+  },
+  {
+    "study": "Arm and rein",
+    "queued_utc": "05:03:13",
+    "wait_s": 1765,
+    "held_s": 20
+  },
+  {
+    "study": "Clearance map",
+    "queued_utc": "05:22:58",
+    "wait_s": 601,
+    "held_s": 8
+  },
+  {
+    "study": "First stride",
+    "queued_utc": "05:26:06",
+    "wait_s": 574,
+    "held_s": 15
+  },
+  {
+    "study": "Camera sheets",
+    "queued_utc": "05:31:08",
+    "wait_s": 851,
+    "held_s": 24
+  },
+  {
+    "study": "Camera angles",
+    "queued_utc": "05:34:23",
+    "wait_s": 872,
+    "held_s": 23
+  },
+  {
+    "study": "Stride pickups",
+    "queued_utc": "05:37:02",
+    "wait_s": 769,
+    "held_s": 58
+  },
+  {
+    "study": "Contact at three rates",
+    "queued_utc": "05:47:34",
+    "wait_s": 1745,
+    "held_s": 9
+  },
+  {
+    "study": "Close and wide motion",
+    "queued_utc": "05:52:11",
+    "wait_s": 1771,
+    "held_s": 42
+  },
+  {
+    "study": "Selected stills",
+    "queued_utc": "05:52:37",
+    "wait_s": 1788,
+    "held_s": 53
+  },
+  {
+    "study": "Workspace tests",
+    "queued_utc": "06:02:33",
+    "wait_s": 2250,
+    "held_s": 115
+  },
+  {
+    "study": "Three defenders",
+    "queued_utc": "06:05:59",
+    "wait_s": 1448,
+    "held_s": 38
+  },
+  {
+    "study": "Light and stride",
+    "queued_utc": "06:09:47",
+    "wait_s": 2145,
+    "held_s": 13
+  },
+  {
+    "study": "Landing replay",
+    "queued_utc": "06:22:29",
+    "wait_s": 1761,
+    "held_s": 21
+  },
+  {
+    "study": "Archive checks",
+    "queued_utc": "06:43:27",
+    "wait_s": 1084,
+    "held_s": 9
+  }
+]

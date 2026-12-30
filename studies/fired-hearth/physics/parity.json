@@ -1,0 +1,13 @@
+{
+  "original": {
+    "RagdollNodes": "83bb4e21343657a1dd6990b9b7f7b9aff6a22f4ffb1dc1a6ca00e24f7e0da365",
+    "RagdollState": "bf1eeffc6bbbf61a622389704899dde805e9c04e6a87f7e5641732e3fd3c0c68",
+    "RagdollContacts": "4e0cdaa845ab298d0369f1beeceb04898aae1d79d4b5ef6e83cf2a84986a43df"
+  },
+  "candidate": {
+    "RagdollNodes": "83bb4e21343657a1dd6990b9b7f7b9aff6a22f4ffb1dc1a6ca00e24f7e0da365",
+    "RagdollState": "bf1eeffc6bbbf61a622389704899dde805e9c04e6a87f7e5641732e3fd3c0c68",
+    "RagdollContacts": "4e0cdaa845ab298d0369f1beeceb04898aae1d79d4b5ef6e83cf2a84986a43df"
+  },
+  "matched": true
+}

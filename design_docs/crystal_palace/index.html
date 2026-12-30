@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Crystal Palace · A Loft shot study</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:1344px;background:#131719;color:#f5efdd;font:16px/1.5 system-ui;padding:0 4vw 60px}
+header{padding:40px 0 22px}small,summary{font:12px/1.6 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.12em;color:#dfb879}h1,h2{font:normal clamp(34px,5vw,67px)/1.04 Georgia,serif;margin:10px 0 16px}h2{font-size:30px}p{margin:0;max-width:72ch;color:#c9cdcb}a{color:#dfb879}
+nav{display:flex;gap:16px;position:sticky;top:0;z-index:1;background:#131719f7;border-block:1px solid #434642;padding:14px 0;align-items:center;flex-wrap:wrap;font-size:14px}
+label{cursor:pointer}input{accent-color:#e7b973;vertical-align:middle}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:38px 24px;margin:26px 0}
+article:first-child,section,details{grid-column:1/-1}img{width:100%;display:block;filter:grayscale(var(--gray,0)) blur(var(--blur,0px))}article a,section a{display:block;overflow:hidden;background:#181b1b;margin-bottom:16px}body:has(#gray:checked){--gray:1}body:has(#blur:checked){--blur:6px}body:has(#tiny:checked) main a{width:25%}
+section,details{border-top:1px solid #434642;padding-top:26px}summary{cursor:pointer}details p{margin-top:18px}footer{color:#bdc1bb;font-size:14px}
+@media(max-width:750px){main{grid-template-columns:1fr}nav{gap:10px;font-size:13px}header{padding-top:22px}}
+</style>
+<header><small>Loft &nbsp; / &nbsp; Shot study</small><h1>The Crystal Palace</h1>
+<p>Blur the nave and watch where your eye goes. Then bring the detail back and look at how the brass lens and the arcade are assembled. Open any frame for a closer look.</p></header>
+<nav><label><input id="gray" type="checkbox"> Grayscale</label><label><input id="blur" type="checkbox"> Blur detail</label><label><input id="tiny" type="checkbox"> Quarter size</label></nav>
+<main>
+<article><a href="20.webp"><img src="20.webp" alt="Family entering the nave from behind, shafts of light crossing the aisle"></a>
+<small>00:20 &nbsp; / &nbsp; Depth</small><h2>Three people give the roof its height.</h2>
+<p>The child’s white collar separates a small dark figure from the floor. The hats lead upward to the pale arch. The family gives us a scale we can carry all the way to the distant statues. We never need to see their faces.</p></article>
+<article><a href="13.5.webp"><img src="13.5.webp" alt="Red sphinx against the arcades and cross braces"></a>
+<small>00:13.5 &nbsp; / &nbsp; Repetition</small><h2>One bay, many scales</h2>
+<p>Follow the arch down to its stepped capital. On the right, two braces cross at a gold boss. Change the span in a procedural model and those joints should follow automatically. The broad red sculpture gives the eye a rest.</p></article>
+<article><a href="16.5.webp"><img src="16.5.webp" alt="Wooden camera with a stepped brass lens and corner joinery"></a>
+<small>00:16.5 &nbsp; / &nbsp; Construction</small><h2>A sliver of light describes a lip.</h2>
+<p>The barrel has a thin rim, a dark bore, stepped rings and a mounting flange. The slot in each screw tells you how small it is. Try drawing one half-section through the lens and revolving it. Most of the highlights now have somewhere to land.</p></article>
+<article><a href="31.5.webp"><img src="31.5.webp" alt="Fountain framed by palms with visitors and a distant pair of statues"></a>
+<small>00:31.5 &nbsp; / &nbsp; Staging</small><h2>Dark leaves frame bright water.</h2>
+<p>The palms overlap the balconies, the jets cross the palms, and the people cross the pool edge. Each overlap tells us which surface is closer. Haze lets the enormous statues recede behind the much smaller fountain.</p></article>
+<article><a href="37.5.webp"><img src="37.5.webp" alt="Pointed painted arches around stained glass"></a>
+<small>00:37.5 &nbsp; / &nbsp; Ornament</small><h2>Two different kinds of detail</h2>
+<p>The deeply recessed stone casts shadows you can read at a distance. The colored medallions carry pictures you can read up close. Give the first job to geometry and the second to authored artwork.</p></article>
+<section><small>Loft &nbsp; / &nbsp; Stormwall v7.3</small><h2>What survives in clay?</h2>
+<a href="rhino.webp"><img src="rhino.webp" alt="Photograph, Loft rhino and clay render side by side"></a>
+<p>Look at the slope from the shoulders into the neck and the gaps between the legs. Those are good targets for fitting after matching pose and camera. The saddle and armor are intentional differences. Mask them out or render the body separately.</p></section>
+<section><small>Loft &nbsp; / &nbsp; Emerge 01</small><h2>What else gives the giant scale?</h2>
+<a href="moai.webp"><img src="moai.webp" alt="Six views of the obsidian giant from Loft"></a>
+<p>The bright eyes and rim already stand out. In the airborne shot, the ridges and the giant could both be any size. Try a recognizable foreground object, such as a wind-bent pine, then let the giant pass behind it. Compare at quarter size.</p></section>
+<details open><summary>One controlled Loft experiment</summary><p>Make one original arcade bay. Compare plain and articulated geometry under both flat sky and raking sun with haze. Keep the camera, exposure and material assignments fixed. Check the joints close up, repeat the bay down an aisle and move sideways to check the thin rails. Judge the four versions blind before investing in another renderer.</p></details>
+</main>
+<footer>Reference frames from <a href="https://x.com/Dimillian/status/2131468152685121921">Thomas Ricouard’s Crystal Palace film</a>. The construction suggestions are interpretations of the images. The two Loft studies use existing Loft renders. See the <a href="README.md">modeling proposal</a>.</footer></html>
