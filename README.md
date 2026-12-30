@@ -31,9 +31,17 @@ Loft is a **3D meta-engine**, an engine for writing engines. It’s a collection
 
 **[Live Interactive WebGPU &amp; Visual Studies Portal &rarr;](https://nbardy.github.io/loft/)** · [Showcase](#what-loft-renders-today) · [Face & Character Tools (Beta)](#face--character-tools-beta) · [Materials](#materials--ecosystem-importers) · [Quick start](#quick-start) · [Performance](#performance) · [Reference](#start-reading)
 
-[![Serenity in orbit over a night-lit planet with volumetric drive plume and weathered metallic plating](design_docs/screen_studies/cinema/serenity-ultra.webp)](https://nbardy.github.io/loft/)
+[![Serenity 4K in orbit over night-lit city lights and blue atmospheric limb with twin thruster plumes](docs/showcase/serenity_4k_hero.webp)](https://nbardy.github.io/loft/)
 
-*Fitted Serenity airframe in orbit* · [Live Studies Portal](https://nbardy.github.io/loft/) · [Close-up Inspector](https://nbardy.github.io/loft/design_docs/screen_studies/serenity-closeups/index.html) · [Live 3D WebGPU Orbit](https://nbardy.github.io/loft/design_docs/screen_studies/serenity-orbit.html) · [18s Film + Pause-to-3D](https://nbardy.github.io/loft/design_docs/screen_studies/serenity-loft.html)
+*Stills from the 24.5 s 4K (3840×1664) Serenity film rendered in Loft — 500T film grade, 3D fluid exhaust, volumetric spiral galaxy, and 3D FDTD physical engine audio.* · [Live Studies Portal](https://nbardy.github.io/loft/) · [Close-up Inspector](https://nbardy.github.io/loft/design_docs/screen_studies/serenity-closeups/index.html) · [Live 3D WebGPU Orbit](https://nbardy.github.io/loft/design_docs/screen_studies/serenity-orbit.html)
+
+| Drive Core & Petals Over the Planet Limb (4K) | Illuminated Hull Livery Over Horizon (4K) |
+| --- | --- |
+| ![4K close-up of Serenity glowing reactor core and drive petals above the planetary horizon](docs/showcase/serenity_4k_core.webp) | ![4K dramatic close-up of illuminated Serenity hull livery above the curved blue planet rim](docs/showcase/serenity_4k_livery.webp) |
+
+| Main Drive Ignition & Shock Ring (4K) | 3D Volumetric Fluid Exhaust Across the Spiral Galaxy (4K) |
+| --- | --- |
+| ![4K Serenity main drive ignition blasting through a glowing shock ring with scattered embers](docs/showcase/serenity_4k_shockring.webp) | ![4K 3D turbulent plasma exhaust streaking diagonally across the volumetric spiral galaxy](docs/showcase/serenity_4k_plume.webp) |
 
 | Mid-Field Hull & Copper Conduits | Stamped Hatches & Rolled Hinges |
 | --- | --- |
@@ -43,7 +51,7 @@ Loft is a **3D meta-engine**, an engine for writing engines. It’s a collection
 | --- | --- |
 | ![Macro close-up of scratched steel louvers, warm bronze backing, and emissive strip bounce](design_docs/screen_studies/serenity-closeups/blinds.webp) | ![Extreme macro of domed rivets, rolled bevel lip wear, micro-scratches, and hammered copper badge](design_docs/screen_studies/serenity-closeups/seam.webp) |
 
-*All four close-ups come from the same fitted Loft scene — formed edges, analytic scratches, and linear-moment wear filtering with zero texture packs.*
+*All hull macro close-ups come from the same fitted Loft scene — formed edges, analytic scratches, and linear-moment wear filtering with zero texture packs.*
 
 ## What Loft Renders Today
 
@@ -59,11 +67,11 @@ Loft is a **3D meta-engine**, an engine for writing engines. It’s a collection
 
 Coupled mounted-gait simulation drives felt pad compression, strap contact, and hem motion directly from the rhino's stride, while sharing Continuum leather, bronze, cloth, fur, and feather evaluators across the whole army.
 
-### Volumetric Drive Plumes, Spiral Galaxy & Coupled Granular Sand
+### Volumetric Spiral Galaxy, Coupled Granular Sand & 3D FDTD Physical Audio
 
-| Serenity Roar — 3D Fluid Exhaust Across a Volumetric Spiral Galaxy | Volumetric Spiral Galaxy Ending |
-| --- | --- |
-| ![3D fluid exhaust plume dissipating in front of a volumetric spiral galaxy](docs/showcase/serenity_jet_plume.webp) | ![3D volumetric spiral galaxy and starfield rendered in Loft](docs/showcase/serenity_galaxy.webp) |
+| Volumetric Spiral Galaxy Finale (4K) |
+| --- |
+| ![3D volumetric spiral galaxy and starfield rendered in Loft](docs/showcase/serenity_galaxy.webp) |
 
 | Salt Maw — Coupled Granular Sand & Volumetric Dust Plume |
 | --- |
