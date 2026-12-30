@@ -1,4 +1,4 @@
-"""Prepare a three-update, conditioned artist pilot for the pinned Linux Loft worker."""
+"""Prepare a bounded, conditioned artist pilot for the pinned Linux Loft worker."""
 
 import argparse
 import asyncio
@@ -14,7 +14,7 @@ from .mini_artist import ConditionedArtist
 from .mini_data import MODEL
 
 
-def spec(template, midtrain, corrected, replay, directory):
+def spec(template, midtrain, corrected, replay, directory, *, arm=None):
     require(
         midtrain != corrected
         and all(
@@ -23,18 +23,20 @@ def spec(template, midtrain, corrected, replay, directory):
         ),
         "expected two clean Mini checkpoints",
     )
+    require(arm in (None, "baseline", "hybrid"), "unknown RL arm")
+    rounds = 4 if arm else 3
     cfg = read(template)
     cfg["model"].update(name=MODEL, rank=32)
     cfg.update(
         init_weights=corrected,
-        rounds=3,
-        check_rounds=[0, 1, 2],
+        rounds=rounds,
+        check_rounds=list(range(rounds)),
         output=str(directory),
         budget_usd=8.0,
         max_seconds=6600,
     )
     cfg["curriculum"].update(
-        groups=6,
+        groups=4 if arm else 6,
         kinds={"generate": 0.5, "improve": 0.5},
         learning_rate=[[0.0, 4e-5], [1.0, 4e-5]],
     )
@@ -72,9 +74,31 @@ class Pilot(ConditionedArtist):
         return await super().update(groups, learning_rate, snapshot=snapshot)
 
 
+def fork_input(folder, arm, mid, last):
+    comparison = read(folder / "comparison.json")
+    path = comparison[arm]["path"]
+    require(
+        comparison["midtrain"]["path"] == mid["path"]
+        and comparison["baseline"]["path"] == last["path"]
+        and len(
+            {
+                comparison[k]["path"]
+                for k in ("baseline", "replay", "hybrid", "midtrain")
+            }
+        )
+        == 4
+        and path.endswith(
+            "/weights/loft-mini-" + ("00603" if arm == "baseline" else "hybrid-10")
+        ),
+        "fork comparison mismatch",
+    )
+    return path
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("bundle", type=Path)
+    parser.add_argument("--arm", choices=("baseline", "hybrid"))
     parser.add_argument("--execute", action="store_true")
     a = parser.parse_args()
     folder = a.bundle.resolve()
@@ -90,6 +114,10 @@ def main():
         "incomplete training",
     )
     out = Path("/workspace/transfer/mini-conditioned")
+    start = last["path"]
+    if a.arm:
+        start = fork_input(folder, a.arm, mid, last)
+        out = out.with_name("mini-" + a.arm)
     replay = folder / "replay-mini.jsonl.gz"
     with (
         gzip.open("configs/loft/mixed/train-replay.jsonl.gz", "rt") as src,
@@ -106,7 +134,9 @@ def main():
             dst.write(json.dumps(row) + "\n")
     path = folder / "mini.jsonc"
     path.write_text(
-        json.dumps(spec("trial/panel.jsonc", mid["path"], last["path"], replay, out))
+        json.dumps(
+            spec("trial/panel.jsonc", mid["path"], start, replay, out, arm=a.arm)
+        )
     )
     cfg = config.load_config(path)
     adapter = Pilot(cfg)
@@ -142,9 +172,20 @@ def main():
         flush=True,
     )
     if a.execute:
+        if a.arm:
+            hold = read(folder / ("online-" + a.arm + "-hold.json"))
+            require(
+                hold["arm"] == a.arm
+                and hold["path"] == start
+                and hold["usd"] >= 11.75
+                and hold["prior"] >= 0
+                and hold["prior"] + hold["usd"] <= 2700,
+                "missing arm-specific reservation",
+            )
+        else:
+            hold = read(folder / "online-hold.json")
         require(
-            not out.exists()
-            and read(folder / "online-hold.json")["usd"] >= cfg.budget_usd + 1.25,
+            not out.exists() and hold["usd"] >= cfg.budget_usd + 1.25,
             "missing reserve or previous launch",
         )
         out.mkdir(parents=True)
