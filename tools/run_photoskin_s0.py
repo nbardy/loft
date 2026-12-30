@@ -29,7 +29,7 @@ import math
 import struct
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -56,20 +56,25 @@ from photoskin_capture import (  # noqa: E402
 )
 from photoskin_clay_fit import (  # noqa: E402
     DEFAULT_EYE_CLEARANCE_MM,
+    DEFAULT_HEIGHT_STEP_MM,
     MAX_SPARSE_LOCAL_COUNT,
     PSKN_HEADER_STRUCT,
     AnatomicalBarriers,
     ClayFitConfig,
+    ClayFitResult,
     ClayLightParams,
     ClayViewObservation,
     EyeGlobeSpec,
     SolverWeights,
     SubdivisionMesh,
     compute_eye_clearances,
+    compute_nostril_openings,
     compute_vertex_normals,
     count_flipped_triangles,
     decode_photoskin_geometry,
+    encode_photoskin_geometry,
     fit_shape_from_clay,
+    quantize_refined_heights,
     rasterize_clay_view,
 )
 from photoskin_delight import (  # noqa: E402
@@ -135,6 +140,397 @@ def _srgb_to_linear(rgb01: np.ndarray) -> np.ndarray:
 
 def _load_rgb_srgb01(path: Path) -> np.ndarray:
     return np.asarray(Image.open(path).convert("RGB"), dtype=np.float64) / 255.0
+
+
+def _linear_to_srgb01(lum: np.ndarray, mask: np.ndarray, bg: float = 0.44) -> np.ndarray:
+    """Match `render_9view_anchor_grid._linear_to_srgb_u8` tone curve in `[0, 1]` float64."""
+    lin = np.where(mask, np.clip(lum, 0.0, 1.0), bg)
+    srgb = np.where(
+        lin <= 0.0031308,
+        lin * 12.92,
+        1.055 * np.power(np.clip(lin, 1e-8, 1.0), 1.0 / 2.4) - 0.055,
+    )
+    return np.repeat(np.clip(srgb, 0.0, 1.0)[..., None], 3, axis=-1)
+
+
+def _resize_img(img: np.ndarray, size: int) -> np.ndarray:
+    """Resize `(H, W, C)` float/uint8 image cleanly to `(size, size, C)` float64."""
+    if img.shape[0] == size and img.shape[1] == size:
+        return img
+    if img.dtype == np.uint8:
+        pil = Image.fromarray(img)
+        return np.asarray(pil.resize((size, size), Image.Resampling.BILINEAR), dtype=np.float64) / 255.0
+    if img.shape[0] == img.shape[1]:
+        step = img.shape[0] / float(size)
+        if step.is_integer() and step >= 1:
+            s = int(step)
+            return img.reshape(size, s, size, s, *img.shape[2:]).mean(axis=(1, 3))
+    out_ch = []
+    for c in range(img.shape[2]):
+        arr_c = Image.fromarray(img[..., c].astype(np.float32), mode="F").resize((size, size), Image.Resampling.BILINEAR)
+        out_ch.append(np.asarray(arr_c, dtype=np.float64))
+    return np.stack(out_ch, axis=-1)
+
+
+def _resize_mask(m: np.ndarray, size: int) -> np.ndarray:
+    """Resize boolean mask to `(size, size)` using nearest-neighbor sampling."""
+    if m.shape[0] == size and m.shape[1] == size:
+        return np.asarray(m, dtype=bool)
+    return np.asarray(Image.fromarray(m.astype(np.uint8) * 255).resize((size, size), Image.Resampling.NEAREST)) >= 128
+
+
+def _get_nine_grid_views() -> Tuple[Tuple[str, float, float, bool], ...]:
+    """Lazily load canonical `NINE_GRID_VIEWS` (avoids circular import with render_9view_anchor_grid)."""
+    from render_9view_anchor_grid import NINE_GRID_VIEWS  # noqa: PLC0415
+
+    if len(NINE_GRID_VIEWS) != 9:
+        raise ValueError(f"Expected 9 canonical views in NINE_GRID_VIEWS, got {len(NINE_GRID_VIEWS)}")
+    return NINE_GRID_VIEWS
+
+
+def slice_3x3_grid(
+    grid_rgb: np.ndarray,
+    views: Optional[Sequence[Tuple[str, float, float, bool]]] = None,
+) -> List[Dict[str, Any]]:
+    """Slice a row-major 3x3 turnaround grid into 9 canonical view tiles.
+
+    Uses `render_9view_anchor_grid.NINE_GRID_VIEWS` ordering by default:
+      Row 0: (-90,0) | (-45,0) | (0,0)
+      Row 1: (+45,0) | (+90,0) | (0,+25)
+      Row 2: (0,-25) | (-30,0) held-out | (+30,0) held-out
+    """
+    arr = np.asarray(grid_rgb, dtype=np.float64)
+    if arr.ndim != 3 or arr.shape[2] != 3:
+        raise ValueError(f"Expected (H, W, 3) 3x3 grid image, got shape {arr.shape}")
+    h, w, _ = arr.shape
+    if h < 3 or w < 3:
+        raise ValueError(f"3x3 grid image too small: {arr.shape}")
+    spec = tuple(_get_nine_grid_views() if views is None else views)
+    if len(spec) != 9:
+        raise ValueError(f"Expected 9 view specs for 3x3 grid, got {len(spec)}")
+
+    tiles: List[Dict[str, Any]] = []
+    for idx, (vname, yaw_deg, el_deg, held_out) in enumerate(spec):
+        r, c = divmod(idx, 3)
+        y0 = (r * h) // 3
+        y1 = ((r + 1) * h) // 3
+        x0 = (c * w) // 3
+        x1 = ((c + 1) * w) // 3
+        tiles.append(
+            {
+                "index": idx,
+                "row": r,
+                "col": c,
+                "name": str(vname),
+                "yaw_deg": float(yaw_deg),
+                "elevation_deg": float(el_deg),
+                "held_out": bool(held_out),
+                "image": arr[y0:y1, x0:x1].copy(),
+            }
+        )
+    return tiles
+
+
+def split_train_held_out(
+    tiles: Sequence[Mapping[str, Any]],
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Strictly split sliced tiles into `(train_tiles, held_out_tiles)` with zero leakage."""
+    train: List[Dict[str, Any]] = []
+    held: List[Dict[str, Any]] = []
+    seen_names: set = set()
+    seen_indices: set = set()
+    for t in tiles:
+        name = str(t["name"])
+        idx = int(t["index"])
+        if name in seen_names or idx in seen_indices:
+            raise ValueError(f"Duplicate tile detected in train/held-out split: index={idx}, name={name!r}")
+        seen_names.add(name)
+        seen_indices.add(idx)
+        entry = dict(t)
+        if bool(entry["held_out"]):
+            held.append(entry)
+        else:
+            train.append(entry)
+    train_names = {t["name"] for t in train}
+    held_names = {t["name"] for t in held}
+    if not train_names.isdisjoint(held_names):
+        raise ValueError(f"Train/held-out view overlap detected: {train_names & held_names}")
+    return train, held
+
+
+def smooth_refined_heights_laplacian(
+    h_mm: np.ndarray,
+    laplacian_ref: sparse.csr_matrix,
+    *,
+    iterations: int = 2,
+    lam: float = 0.35,
+) -> np.ndarray:
+    """Apply explicit 1-ring normalized graph Laplacian smoothing to `h_mm` before quantization.
+
+    Recall `laplacian_ref` satisfies `(L h)_i = h_i - mean_{j in N(i)} h_j`, so each step
+    `h <- h - lam * (L @ h)` is a convex combination `(1 - lam) h_i + lam * mean_N(h)`.
+    Constant fields are exact fixed points and the discrete maximum principle prevents spikes.
+    """
+    h = np.asarray(h_mm, dtype=np.float64).ravel().copy()
+    if not np.all(np.isfinite(h)):
+        raise ValueError("Refined heights h_mm contain non-finite values")
+    if laplacian_ref.shape != (len(h), len(h)):
+        raise ValueError(f"Laplacian shape {laplacian_ref.shape} does not match h_mm length {len(h)}")
+    if iterations < 0:
+        raise ValueError(f"iterations must be >= 0, got {iterations}")
+    if not (0.0 <= lam <= 1.0):
+        raise ValueError(f"lam must be in [0.0, 1.0], got {lam}")
+    if iterations == 0 or lam == 0.0:
+        return h
+    for _ in range(iterations):
+        h = h - lam * (laplacian_ref @ h)
+    return h
+
+
+def _apply_h_mm_smoothing_and_repack(
+    bundle: SubjectMeshBundle,
+    clay_res: ClayFitResult,
+    barriers: AnatomicalBarriers,
+    *,
+    iterations: int = 2,
+    lam: float = 0.35,
+    subject_index: int = 0,
+) -> Tuple[ClayFitResult, Dict[str, Any]]:
+    """Smooth `clay_res.h_mm` with 1-ring Laplacian BEFORE quantization and repack PSKN1."""
+    raw_h = np.asarray(clay_res.h_mm, dtype=np.float64).ravel().copy()
+    L = bundle.mesh.laplacian_ref
+    rough_before = float(np.sqrt(np.mean((L @ raw_h) ** 2))) if len(raw_h) > 0 else 0.0
+    max_abs_before = float(np.max(np.abs(raw_h))) if len(raw_h) > 0 else 0.0
+    min_eye_floor = min(DEFAULT_EYE_CLEARANCE_MM, float(clay_res.min_eye_clearance_mm) - 1e-6)
+    min_eye_floor = max(min_eye_floor, 0.0) if not np.isfinite(min_eye_floor) else min_eye_floor
+
+    eff_lam = float(lam)
+    accepted_pack: Optional[Tuple[ClayFitResult, float, float, float]] = None
+    if iterations > 0 and eff_lam > 0.0:
+        for _attempt in range(5):
+            h_sm = smooth_refined_heights_laplacian(raw_h, L, iterations=iterations, lam=eff_lam)
+            _, h_q, eff_h_step = quantize_refined_heights(
+                h_sm, step_mm=DEFAULT_HEIGHT_STEP_MM, allow_adaptive_step=True
+            )
+            blob, sec_stats = encode_photoskin_geometry(
+                clay_res.d_cage_mm,
+                h_q,
+                clay_res.sparse_vertex_ids,
+                clay_res.sparse_deltas_mm,
+                subject_id=subject_index,
+                height_step_mm=eff_h_step,
+                allow_adaptive_height_step=True,
+                template_sha256=bundle.mesh.template_sha256(),
+                topology_sha256=bundle.mesh.topology_sha256(),
+            )
+            decoded = decode_photoskin_geometry(
+                blob,
+                expected_template_sha256=bundle.mesh.template_sha256(),
+                expected_topology_sha256=bundle.mesh.topology_sha256(),
+            )
+            X_dec, N_dec, _, _ = bundle.mesh.evaluate(
+                decoded.d_cage_mm, decoded.h_mm, decoded.d_local_full_mm
+            )
+            n_flip, min_ratio = count_flipped_triangles(X_dec, bundle.mesh, min_area_ratio=barriers.min_area_ratio)
+            min_eye, _ = compute_eye_clearances(X_dec, barriers.eye_globes)
+            eye_ok = (len(barriers.eye_globes) == 0) or (min_eye >= DEFAULT_EYE_CLEARANCE_MM) or (min_eye >= min_eye_floor)
+            if n_flip == 0 and eye_ok:
+                min_nos, _, _, _ = compute_nostril_openings(X_dec, bundle.mesh.refined_rest, barriers)
+                updated = replace(
+                    clay_res,
+                    h_mm=decoded.h_mm,
+                    decoded_vertices_mm=X_dec,
+                    decoded_normals=N_dec,
+                    container_bytes=blob,
+                    section_stats=sec_stats,
+                    flipped_triangles=int(n_flip),
+                    min_area_ratio=float(min_ratio),
+                    min_eye_clearance_mm=float(min_eye),
+                    min_nostril_opening_mm=float(min_nos),
+                )
+                rough_after = float(np.sqrt(np.mean((L @ decoded.h_mm) ** 2))) if len(decoded.h_mm) > 0 else 0.0
+                max_abs_after = float(np.max(np.abs(decoded.h_mm))) if len(decoded.h_mm) > 0 else 0.0
+                accepted_pack = (updated, eff_lam, rough_after, max_abs_after)
+                break
+            eff_lam *= 0.5
+
+    if accepted_pack is None:
+        stats = {
+            "applied": False,
+            "requested_iterations": int(iterations),
+            "requested_lam": float(lam),
+            "effective_lam": 0.0,
+            "roughness_rms_before_mm": rough_before,
+            "roughness_rms_after_mm": rough_before,
+            "max_abs_before_mm": max_abs_before,
+            "max_abs_after_mm": max_abs_before,
+        }
+        return clay_res, stats
+
+    updated, used_lam, rough_after, max_abs_after = accepted_pack
+    stats = {
+        "applied": True,
+        "requested_iterations": int(iterations),
+        "requested_lam": float(lam),
+        "effective_lam": float(used_lam),
+        "roughness_rms_before_mm": rough_before,
+        "roughness_rms_after_mm": rough_after,
+        "max_abs_before_mm": max_abs_before,
+        "max_abs_after_mm": max_abs_after,
+    }
+    return updated, stats
+
+
+def _render_anchor_tile(
+    bundle: SubjectMeshBundle,
+    rig_clay: StudioRig,
+    lp_matte: ClayLightParams,
+    name: str,
+    idx: int,
+    yaw_deg: float,
+    el_deg: float,
+    tile_size: int,
+    *,
+    held_out: bool = False,
+) -> Tuple[PortraitCamera, np.ndarray, np.ndarray]:
+    """Render exact Loft anchor tile matching `render_9view_anchor_grid` projection & rig math."""
+    cam = build_portrait_camera(
+        name, idx, yaw_deg, el_deg,
+        target_mm=DEFAULT_PIVOT_MM, dist_mm=1500.0, width=tile_size, height=tile_size,
+        held_out=held_out,
+    )
+    rv = rasterize_clay_view(bundle.mesh.refined_rest, bundle.mesh.refined_triangles, cam, rig_clay, light_params=lp_matte)
+    anchor_rgb = _linear_to_srgb01(rv.image, rv.mask, bg=0.44)
+    return cam, anchor_rgb, rv.mask
+
+
+def _align_tile_to_anchor(
+    target_rgb01: np.ndarray,
+    loft_mask_exact: np.ndarray,
+    name: str,
+    *,
+    mask_threshold: float = 0.055,
+    max_scale_dev: float = 0.16,
+    max_roll_deg: float = 6.0,
+    max_shift_frac: float = 0.12,
+    min_iou_reject: float = 0.65,
+    min_iou_full: float = 0.85,
+    max_p95_reject_frac: float = 0.06,
+    max_p95_full_frac: float = 0.025,
+) -> Tuple[np.ndarray, np.ndarray, Dict[str, Any]]:
+    """Run rigid 4-DOF 2D similarity alignment of one tile against exact Loft anchor mask.
+
+    Returns `(aligned_rgb, aligned_mask, report)` with honest `accepted_strict_2px`,
+    `rejected`, `downweighted`, and `alignment_weight` in `[0.0, 1.0]`.
+    """
+    h, w = loft_mask_exact.shape
+    tile_dim = float(max(h, w))
+    if target_rgb01.shape[:2] != (h, w):
+        target_rgb01 = _resize_img(target_rgb01, w) if h == w else target_rgb01[:h, :w]
+
+    tgt_mask = _extract_foreground_mask(target_rgb01, threshold=mask_threshold)
+    iou_before = float(np.sum(loft_mask_exact & tgt_mask)) / max(float(np.sum(loft_mask_exact | tgt_mask)), 1.0)
+
+    try:
+        ref_a = _extract_silhouette_anchors(loft_mask_exact)
+        tgt_a = _extract_silhouette_anchors(tgt_mask)
+    except ValueError as exc:
+        report = {
+            "pair": name,
+            "accepted_strict_2px": False,
+            "applied_similarity": None,
+            "median_anchor_px": float("inf"),
+            "p95_anchor_px": float("inf"),
+            "max_anchor_px": float("inf"),
+            "chirality_flip": False,
+            "rejection_reasons": [str(exc)],
+            "iou_before": iou_before,
+            "iou_after": iou_before,
+            "rejected": True,
+            "downweighted": False,
+            "alignment_weight": 0.0,
+        }
+        return target_rgb01, tgt_mask, report
+
+    rep = fit_similarity_2d(
+        tgt_a,
+        ref_a,
+        image_size=(w, h),
+        config=AlignmentConfig(
+            max_median_px=1.0,
+            max_p95_px=2.0,
+            max_scale_dev=max_scale_dev,
+            max_roll_deg=max_roll_deg,
+        ),
+    )
+
+    applied_tf: Optional[Similarity2D] = None
+    aligned_rgb = target_rgb01
+    aligned_mask = tgt_mask
+    iou_after = iou_before
+    if rep.transform is not None and not rep.chirality_flip_detected:
+        center = np.array([[0.5 * w, 0.5 * h]], dtype=np.float64)
+        shift_px = float(np.linalg.norm(rep.transform.apply(center)[0] - center[0]))
+        max_shift_px = max(40.0, max_shift_frac * tile_dim)
+        rigid_sane = (
+            abs(rep.transform.scale - 1.0) <= max_scale_dev
+            and abs(rep.transform.roll_deg) <= max_roll_deg
+            and shift_px <= max_shift_px
+        )
+        if rigid_sane:
+            cand_mask = rep.transform.warp_image(tgt_mask.astype(np.float32), order=0, cval=0.0) >= 0.5
+            cand_iou = float(np.sum(loft_mask_exact & cand_mask)) / max(float(np.sum(loft_mask_exact | cand_mask)), 1.0)
+            if rep.accepted or cand_iou > iou_before + 0.002:
+                aligned_rgb = np.clip(
+                    rep.transform.warp_image(target_rgb01.astype(np.float32), order=1, cval=0.0),
+                    0.0,
+                    1.0,
+                ).astype(np.float64)
+                aligned_mask = cand_mask
+                applied_tf = rep.transform
+                iou_after = cand_iou
+
+    p95_px = float(rep.p95_residual_px)
+    p95_full_px = max(8.0, max_p95_full_frac * tile_dim)
+    p95_rej_px = max(24.0, max_p95_reject_frac * tile_dim)
+    reasons = list(rep.rejection_reasons)
+    if rep.chirality_flip_detected or iou_after < min_iou_reject or p95_px > p95_rej_px:
+        rejected = True
+        alignment_weight = 0.0
+        downweighted = False
+        if iou_after < min_iou_reject:
+            reasons.append(f"iou_after {iou_after:.3f} < {min_iou_reject:.3f}")
+        if p95_px > p95_rej_px:
+            reasons.append(f"p95_anchor_px {p95_px:.2f} > {p95_rej_px:.2f}")
+    else:
+        rejected = False
+        if iou_after >= min_iou_full:
+            w_iou = 1.0
+        else:
+            w_iou = float(np.clip((iou_after - min_iou_reject) / max(min_iou_full - min_iou_reject, 1e-6), 0.35, 1.0))
+        if p95_px <= p95_full_px:
+            w_p95 = 1.0
+        else:
+            w_p95 = float(np.clip(1.0 - 0.65 * (p95_px - p95_full_px) / max(p95_rej_px - p95_full_px, 1e-6), 0.35, 1.0))
+        alignment_weight = float(min(w_iou, w_p95))
+        downweighted = alignment_weight < 0.999
+
+    report = {
+        "pair": name,
+        "accepted_strict_2px": bool(rep.accepted),
+        "applied_similarity": None if applied_tf is None else applied_tf.to_dict(),
+        "median_anchor_px": float(rep.median_residual_px),
+        "p95_anchor_px": p95_px,
+        "max_anchor_px": float(rep.max_residual_px),
+        "chirality_flip": bool(rep.chirality_flip_detected),
+        "rejection_reasons": reasons,
+        "iou_before": iou_before,
+        "iou_after": iou_after,
+        "rejected": rejected,
+        "downweighted": downweighted,
+        "alignment_weight": alignment_weight,
+    }
+    return aligned_rgb, aligned_mask, report
 
 
 def _classify_s0_regions(pos: np.ndarray, masks: np.ndarray) -> np.ndarray:
@@ -901,6 +1297,679 @@ def _calibrate_34_photo_camera(
     return cam_full, best_iou
 
 
+def run_distill_3x3(
+    *,
+    asset_root: Path,
+    targets_dir: Path,
+    out_dir: Path,
+    subject_index: int = 0,
+    hero_id: str = "s0",
+    fit_size: int = 256,
+    delight_size: int = 512,
+    atlas_dim: int = 1024,
+    max_iters: int = 8,
+    h_smooth_iters: int = 2,
+    h_smooth_lam: float = 0.35,
+    shuffle_seed: int = 20261230,
+) -> Dict[str, Any]:
+    """Multi-view 9-view 3x3 PhotoSkin++ distiller (7 train / 2 sealed held-out ±30 deg).
+
+    Uses canonical `render_9view_anchor_grid.NINE_GRID_VIEWS` layout:
+      - Train (7): (-90,0), (-45,0), (0,0), (+45,0), (+90,0), (0,+25), (0,-25)
+      - Sealed Held-Out (2): (-30,0), (+30,0) — NEVER used in fitting or mark extraction;
+        evaluated ONLY for objective held-out clay RMS and delighted photo RMS.
+    """
+    t0 = time.time()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    clay_3x3_path = targets_dir / f"{hero_id}_clay_3x3.png"
+    photo_3x3_path = targets_dir / f"{hero_id}_photo_3x3.png"
+
+    print(f"[{hero_id}-distill-3x3] Loading real {hero_id} mesh (subject={subject_index}) from {asset_root}/out/expedition_8h_heads/tables ...")
+    bundle = load_s0_mesh_bundle(asset_root, subject_index=subject_index)
+    print(
+        f"[{hero_id}-distill-3x3] Loaded {hero_id}: cage={bundle.mesh.n_cage}, ref={bundle.mesh.n_ref}, "
+        f"tris={len(bundle.mesh.refined_triangles)}, S_err_p95={bundle.subdivision_fit_err_mm['p95_mm']:.4f} mm"
+    )
+
+    clay_grid = _load_rgb_srgb01(clay_3x3_path)
+    photo_grid = _load_rgb_srgb01(photo_3x3_path)
+    clay_tiles_all = slice_3x3_grid(clay_grid)
+    photo_tiles_all = slice_3x3_grid(photo_grid)
+
+    clay_train_raw, clay_held_raw = split_train_held_out(clay_tiles_all)
+    photo_train_raw, photo_held_raw = split_train_held_out(photo_tiles_all)
+    if len(clay_train_raw) != 7 or len(clay_held_raw) != 2:
+        raise ValueError(f"Expected 7 train / 2 held-out clay tiles, got {len(clay_train_raw)} / {len(clay_held_raw)}")
+    if len(photo_train_raw) != 7 or len(photo_held_raw) != 2:
+        raise ValueError(f"Expected 7 train / 2 held-out photo tiles, got {len(photo_train_raw)} / {len(photo_held_raw)}")
+
+    luma_w = np.array([0.2126, 0.7152, 0.0722], dtype=np.float64)
+    rig_clay = make_studio_rig(head_center_mm=DEFAULT_LIGHT_ANCHOR_MM, rig_id=1)
+    rig_photo = make_studio_rig(head_center_mm=DEFAULT_LIGHT_ANCHOR_MM, rig_id=0)
+    lp_matte = ClayLightParams(key_only=True, use_area_key=True, albedo=0.50)
+
+    # (a) Per-tile 4-DOF 2D similarity alignment against exact rendered Loft anchor tile.
+    print(f"[{hero_id}-distill-3x3] (a) Aligning 9 clay + 9 photo tiles against exact Loft anchor grid ...")
+    clay_aligned_map: Dict[str, Dict[str, Any]] = {}
+    photo_aligned_map: Dict[str, Dict[str, Any]] = {}
+    clay_align_reports: List[Dict[str, Any]] = []
+    photo_align_reports: List[Dict[str, Any]] = []
+
+    for c_tile in clay_tiles_all:
+        th, tw = c_tile["image"].shape[:2]
+        t_sz = min(th, tw)
+        c_img = c_tile["image"] if th == tw else _resize_img(c_tile["image"], t_sz)
+        cam, _anchor_rgb, anchor_mask = _render_anchor_tile(
+            bundle, rig_clay, lp_matte, c_tile["name"], c_tile["index"],
+            c_tile["yaw_deg"], c_tile["elevation_deg"], t_sz, held_out=bool(c_tile["held_out"]),
+        )
+        al_rgb, al_mask, rep = _align_tile_to_anchor(
+            c_img, anchor_mask, f"clay_{c_tile['name']}", mask_threshold=0.025,
+        )
+        rep["held_out"] = bool(c_tile["held_out"])
+        rep["yaw_deg"] = float(c_tile["yaw_deg"])
+        rep["elevation_deg"] = float(c_tile["elevation_deg"])
+        clay_align_reports.append(rep)
+        clay_aligned_map[c_tile["name"]] = {
+            **c_tile,
+            "camera": cam,
+            "anchor_mask": anchor_mask,
+            "aligned_rgb": al_rgb,
+            "aligned_lin": _srgb_to_linear(al_rgb) @ luma_w,
+            "aligned_mask": al_mask,
+            "report": rep,
+        }
+        status = "REJECT" if rep["rejected"] else (f"DOWNW({rep['alignment_weight']:.2f})" if rep["downweighted"] else "OK")
+        print(
+            f"  clay  [{c_tile['index']}] {c_tile['name']:10s} (held={str(c_tile['held_out']):5s}): "
+            f"IoU {rep['iou_before']:.3f}->{rep['iou_after']:.3f}, med={rep['median_anchor_px']:.2f}px "
+            f"p95={rep['p95_anchor_px']:.2f}px {status}"
+        )
+
+    for p_tile in photo_tiles_all:
+        th, tw = p_tile["image"].shape[:2]
+        t_sz = min(th, tw)
+        p_img = p_tile["image"] if th == tw else _resize_img(p_tile["image"], t_sz)
+        cam, _anchor_rgb, anchor_mask = _render_anchor_tile(
+            bundle, rig_clay, lp_matte, p_tile["name"], p_tile["index"],
+            p_tile["yaw_deg"], p_tile["elevation_deg"], t_sz, held_out=bool(p_tile["held_out"]),
+        )
+        al_rgb, al_mask, rep = _align_tile_to_anchor(
+            p_img, anchor_mask, f"photo_{p_tile['name']}", mask_threshold=0.06,
+        )
+        rep["held_out"] = bool(p_tile["held_out"])
+        rep["yaw_deg"] = float(p_tile["yaw_deg"])
+        rep["elevation_deg"] = float(p_tile["elevation_deg"])
+        photo_align_reports.append(rep)
+        photo_aligned_map[p_tile["name"]] = {
+            **p_tile,
+            "camera": cam,
+            "anchor_mask": anchor_mask,
+            "aligned_rgb": al_rgb,
+            "aligned_lin": _srgb_to_linear(al_rgb),
+            "aligned_mask": al_mask,
+            "report": rep,
+        }
+        status = "REJECT" if rep["rejected"] else (f"DOWNW({rep['alignment_weight']:.2f})" if rep["downweighted"] else "OK")
+        print(
+            f"  photo [{p_tile['index']}] {p_tile['name']:10s} (held={str(p_tile['held_out']):5s}): "
+            f"IoU {rep['iou_before']:.3f}->{rep['iou_after']:.3f}, med={rep['median_anchor_px']:.2f}px "
+            f"p95={rep['p95_anchor_px']:.2f}px {status}"
+        )
+
+    # Filter ONLY training views by alignment gate; sealed held-out views stay strictly separate!
+    accepted_clay_train = [
+        clay_aligned_map[t["name"]]
+        for t in clay_train_raw
+        if not clay_aligned_map[t["name"]]["report"]["rejected"]
+    ]
+    accepted_photo_train = [
+        photo_aligned_map[t["name"]]
+        for t in photo_train_raw
+        if not photo_aligned_map[t["name"]]["report"]["rejected"]
+    ]
+    clay_held_items = [clay_aligned_map[t["name"]] for t in clay_held_raw]
+    photo_held_items = [photo_aligned_map[t["name"]] for t in photo_held_raw]
+    if not accepted_clay_train:
+        raise ValueError("All 7 clay training tiles failed 4-DOF alignment gate")
+    if not accepted_photo_train:
+        raise ValueError("All 7 photo training tiles failed 4-DOF alignment gate")
+
+    # (b) Multi-view Shape-from-Clay fit (7 training views max, max_sparse_local=0, ZERO held-out views!).
+    def _build_exclude(img_lin: np.ndarray, loft_m: np.ndarray, tgt_m: np.ndarray) -> np.ndarray:
+        excl = (~loft_m) | (~tgt_m) | (img_lin < 0.015)
+        excl[int(0.88 * img_lin.shape[0]) :, :] = True
+        return excl
+
+    print(
+        f"[{hero_id}-distill-3x3] (b) Fitting Shape-from-Clay on {len(accepted_clay_train)}/7 train tiles "
+        f"(2 held-out sealed) at pyramid ({min(128, fit_size)}, {fit_size}, {fit_size}) ..."
+    )
+    tone_matches: Dict[str, Dict[str, float]] = {}
+    gains_train: List[float] = []
+    biases_train: List[float] = []
+    clay_train_obs: List[ClayViewObservation] = []
+    for item in accepted_clay_train:
+        e_v, b_v = _estimate_initial_clay_tone(
+            item["aligned_lin"], item["anchor_mask"], item["aligned_mask"],
+            bundle.mesh, item["camera"], rig_clay, lp_matte,
+        )
+        tone_matches[item["name"]] = {"gain": e_v, "ambient_lift": b_v}
+        gains_train.append(e_v)
+        biases_train.append(b_v)
+        norm_v = np.clip((item["aligned_lin"] - b_v) / e_v, 0.0, 1.0)
+        item["clay_norm"] = norm_v
+        obs = ClayViewObservation(
+            camera=item["camera"],
+            target_clay=norm_v,
+            target_mask=item["anchor_mask"] & item["aligned_mask"],
+            exclude_mask=_build_exclude(norm_v, item["anchor_mask"], item["aligned_mask"]),
+            weight=float(item["report"]["alignment_weight"]),
+        ).resized(fit_size)
+        clay_train_obs.append(obs)
+
+    # Normalize sealed held-out clay tiles using ONLY median training tone scalars (zero leakage!).
+    med_gain = float(np.median(gains_train))
+    med_bias = float(np.median(biases_train))
+    clay_held_obs: List[ClayViewObservation] = []
+    for item in clay_held_items:
+        norm_h = np.clip((item["aligned_lin"] - med_bias) / med_gain, 0.0, 1.0)
+        item["clay_norm"] = norm_h
+        clay_held_obs.append(
+            ClayViewObservation(
+                camera=item["camera"],
+                target_clay=norm_h,
+                target_mask=item["anchor_mask"] & item["aligned_mask"],
+                exclude_mask=_build_exclude(norm_h, item["anchor_mask"], item["aligned_mask"]),
+                weight=1.0,
+            ).resized(fit_size)
+        )
+
+    def _eval_clay_rms_map(
+        verts: np.ndarray,
+        obs_list: Sequence[ClayViewObservation],
+        lp_per_view: Optional[Sequence[ClayLightParams]] = None,
+    ) -> Dict[str, Optional[float]]:
+        out: Dict[str, Optional[float]] = {}
+        for idx_o, obs in enumerate(obs_list):
+            lp_o = lp_per_view[idx_o] if (lp_per_view is not None and idx_o < len(lp_per_view)) else lp_matte
+            rv_o = rasterize_clay_view(verts, bundle.mesh.refined_triangles, obs.camera, rig_clay, light_params=lp_o)
+            v_o = binary_erosion(rv_o.mask & obs.target_mask, iterations=2)
+            if obs.exclude_mask is not None:
+                v_o &= ~obs.exclude_mask
+            out[obs.camera.name] = float(np.sqrt(np.mean((rv_o.image[v_o] - obs.target_clay[v_o]) ** 2))) if np.any(v_o) else None
+        return out
+
+    init_clay_rms = _eval_clay_rms_map(bundle.mesh.refined_rest, clay_train_obs)
+    held_clay_rms_before = _eval_clay_rms_map(bundle.mesh.refined_rest, clay_held_obs)
+
+    barriers = AnatomicalBarriers(
+        eye_globes=bundle.eye_globes,
+        nostril_pairs=bundle.nostril_pairs if len(bundle.nostril_pairs) > 0 else None,
+    )
+    clay_cfg = ClayFitConfig(
+        pyramid_sizes=(min(128, fit_size), fit_size, fit_size),
+        max_outer_iters_per_stage=max_iters,
+        cg_max_iters=45,
+        cg_tol=2.0e-3,
+        fit_nuisance_lighting=True,
+        use_mvs_term=True,
+        max_sparse_local=0,
+        allow_adaptive_height_step=True,
+        weights_stage0=SolverWeights(
+            w_clay=3.2, w_grad=2.0, w_silhouette=0.55, w_landmark=1.0,
+            w_laplacian=0.14, w_rigidity=0.07, w_tangent=2.0, w_damping=0.010,
+        ),
+        weights_stage1=SolverWeights(
+            w_clay=3.8, w_grad=2.4, w_silhouette=0.45, w_landmark=0.9,
+            w_laplacian=0.06, w_rigidity=0.04, w_tangent=1.6, w_damping=0.006,
+        ),
+        weights_stage2_height=SolverWeights(
+            w_clay=3.2, w_grad=2.2, w_silhouette=0.25, w_landmark=0.8,
+            w_laplacian=0.045, w_rigidity=0.025, w_tangent=0.0, w_damping=0.006,
+        ),
+    )
+    # Pass ONLY training observations (`held_out=False`) to the solver!
+    clay_res_raw = fit_shape_from_clay(
+        bundle.mesh,
+        clay_train_obs,
+        rig_clay,
+        barriers=barriers,
+        config=clay_cfg,
+        subject_id=subject_index,
+        initial_light_params=lp_matte,
+    )
+    # Mandatory 1-ring Laplacian smoothing on `h_mm` BEFORE quantization to kill vertical crease ripples.
+    clay_res, h_smooth_stats = _apply_h_mm_smoothing_and_repack(
+        bundle, clay_res_raw, barriers,
+        iterations=h_smooth_iters, lam=h_smooth_lam, subject_index=subject_index,
+    )
+    clay_res.section_stats.assert_within_budget()
+
+    final_clay_rms = _eval_clay_rms_map(clay_res.decoded_vertices_mm, clay_train_obs, clay_res.light_params)
+    # Held-out clay RMS uses ONLY base `lp_matte` (zero held-out nuisance lighting fit!).
+    held_clay_rms_after = _eval_clay_rms_map(clay_res.decoded_vertices_mm, clay_held_obs)
+    reg_disp = _region_displacement_stats(bundle, clay_res.decoded_vertices_mm)
+    print(
+        f"  Clay h_mm 1-ring smooth: applied={h_smooth_stats['applied']}, "
+        f"roughness {h_smooth_stats['roughness_rms_before_mm']:.4f}->{h_smooth_stats['roughness_rms_after_mm']:.4f} mm"
+    )
+    print(
+        f"  Held-out clay RMS before={held_clay_rms_before} -> after={held_clay_rms_after}, "
+        f"flipped={clay_res.flipped_triangles}, min_eye_clr={clay_res.min_eye_clearance_mm:.3f} mm, "
+        f"sparse_xyz={clay_res.section_stats.n_sparse}"
+    )
+
+    # (c) Multi-view inverse-lighting delighting on accepted training photo tiles ONLY.
+    print(
+        f"[{hero_id}-distill-3x3] (c) Running masked multi-view delighting on {len(accepted_photo_train)}/7 train tiles "
+        f"at {delight_size}x{delight_size} ..."
+    )
+    key_dir_photo = rig_photo.lights[0].direction
+    mask_beard = subject_index in (0, 1, 3)
+
+    imgs_list: List[np.ndarray] = []
+    uv_list: List[np.ndarray] = []
+    nrm_list: List[np.ndarray] = []
+    vd_list: List[np.ndarray] = []
+    fg_list: List[np.ndarray] = []
+    vis_key_list: List[np.ndarray] = []
+    clean_list: List[np.ndarray] = []
+    w_list: List[np.ndarray] = []
+    clean_counts: Dict[str, int] = {}
+
+    for item in accepted_photo_train:
+        cam_p = item["camera"].resized(delight_size)
+        img_s = _resize_img(item["aligned_lin"], delight_size)
+        fg_s = _resize_mask(item["aligned_mask"], delight_size)
+        gb_p = _rasterize_gbuffer_attrs(
+            clay_res.decoded_vertices_mm, clay_res.decoded_normals, bundle.mesh.refined_triangles,
+            bundle.tri_tissues, bundle.tri_corner_uvs, cam_p, rig_photo,
+        )
+        clean_p, ndotl_p, _med_l = _build_clean_skin_and_relief_masks(
+            gb_p["pos_map"], gb_p["normal_map"], gb_p["vis_key"], gb_p["skin_mask"],
+            fg_s, img_s @ luma_w, key_dir_photo, bundle.eye_globes, mask_beard=mask_beard,
+        )
+        align_w = float(item["report"]["alignment_weight"])
+        w_p = np.where(clean_p, align_w * np.clip(gb_p["vis_key"] * np.clip(ndotl_p, 0.0, 1.0), 0.10, 1.0), 0.0)
+        imgs_list.append(img_s)
+        uv_list.append(gb_p["uv_map"])
+        nrm_list.append(gb_p["normal_map"])
+        vd_list.append(gb_p["view_dir_map"])
+        fg_list.append(fg_s)
+        vis_key_list.append(gb_p["vis_key"])
+        clean_list.append(clean_p)
+        w_list.append(w_p)
+        clean_counts[item["name"]] = int(np.sum(clean_p))
+
+    imgs_lin = np.stack(imgs_list, axis=0)
+    uv_maps = np.stack(uv_list, axis=0)
+    normals_g = np.stack(nrm_list, axis=0)
+    vdirs_g = np.stack(vd_list, axis=0)
+    vis_key = np.stack(vis_key_list, axis=0)
+    skin_ok = np.stack(clean_list, axis=0)
+    weights = np.stack(w_list, axis=0)
+    vis_all = np.stack(
+        [
+            vis_key,
+            np.where(skin_ok, 0.85, 0.0),
+            np.where(skin_ok, 0.65, 0.0),
+            np.where(skin_ok, 1.0, 0.0),
+        ],
+        axis=0,
+    )
+    delight_lights = _build_studio_lights_for_delight(rig_photo)
+
+    delight_prior = np.array([-2.3, -2.5, 0.72, 0.14, 0.48, 0.36], dtype=np.float64)
+    if subject_index == 1:
+        delight_prior = np.array([-1.15, -2.2, 0.70, 0.08, 0.48, 0.38], dtype=np.float64)
+    delight_res = fit_skin_material_field(
+        imgs_lin,
+        uv_maps,
+        normals_g,
+        vdirs_g,
+        delight_lights,
+        weights=weights,
+        visibility=vis_all,
+        field_dim=DEFAULT_FIELD_DIM,
+        field_box=DEFAULT_FIELD_BOX,
+        prior_mean=delight_prior,
+        prior_weights=np.array([1.5e-3, 1.5e-3, 8e-2, 4e-2, 2e-2, 3e-2], dtype=np.float64),
+        smooth_weights=np.array([1.4e-2, 1.4e-2, 2.5e-1, 1.2e-1, 6e-2, 8e-2], dtype=np.float64),
+        lo=np.array([-5.5, -5.0, 0.25, 0.00, 0.12, 0.16], dtype=np.float64),
+        hi=np.array([-0.2, -0.3, 0.98, 1.10, 0.88, 0.72], dtype=np.float64),
+        max_iters=8,
+    )
+    print(
+        f"  Delight loss {delight_res.initial_loss:.4f} -> {delight_res.final_loss:.4f} "
+        f"({delight_res.iterations} iters, clean_px={clean_counts})"
+    )
+
+    # Convert channels 0..3 to Nobody-style bounded relative delta field (`field_is_delta=True`).
+    conf = delight_res.confidence.astype(np.float64)
+    conf_pos = conf > max(float(np.percentile(conf[conf > 0], 35.0)) if np.any(conf > 0) else 0.0, 1e-6)
+    f_raw = delight_res.field.astype(np.float64)
+    delta_field = np.zeros_like(f_raw, dtype=np.float64)
+    delta_lo = np.array([-0.55, -0.55, -0.18, -0.12, 0.12, 0.16], dtype=np.float64)
+    delta_hi = np.array([+0.55, +0.55, +0.18, +0.20, 0.88, 0.72], dtype=np.float64)
+    km_scale = np.array([0.58, 0.55, 0.60, 0.50], dtype=np.float64)
+    ref_medians = []
+    for c in range(4):
+        med_c = float(np.median(f_raw[..., c][conf_pos])) if np.any(conf_pos) else float(delight_prior[c])
+        ref_medians.append(med_c)
+        conf_w = np.clip(
+            conf / max(float(np.percentile(conf[conf > 0], 25.0)) if np.any(conf > 0) else 1.0, 1e-6),
+            0.0,
+            1.0,
+        )
+        d_c = (f_raw[..., c] - med_c) * km_scale[c] * conf_w
+        d_c = gaussian_filter(d_c, sigma=1.1)
+        delta_field[..., c] = np.clip(d_c, delta_lo[c], delta_hi[c])
+    delta_field[..., 4] = np.clip(gaussian_filter(f_raw[..., 4], sigma=0.8), delta_lo[4], delta_hi[4])
+    delta_field[..., 5] = np.clip(gaussian_filter(f_raw[..., 5], sigma=0.8), delta_lo[5], delta_hi[5])
+    delta_field_f32 = delta_field.astype(np.float32)
+
+    # Sealed held-out delighted photo RMS using ONLY median training exposure/white-balance (zero leakage!).
+    x0, y0, bw, bh = DEFAULT_FIELD_BOX
+    obs_train_mask = np.array([clean_counts[item["name"]] > 0 for item in accepted_photo_train], dtype=bool)
+    if np.any(obs_train_mask):
+        med_exp = float(np.median(delight_res.exposures.astype(np.float64)[obs_train_mask]))
+        med_wb = np.median(delight_res.white_balance.astype(np.float64)[obs_train_mask], axis=0)
+    else:
+        med_exp = float(np.median(delight_res.exposures.astype(np.float64)))
+        med_wb = np.median(delight_res.white_balance.astype(np.float64), axis=0)
+    scale_held = med_exp * med_wb
+
+    def _sample_field_bilinear(field_arr: np.ndarray, uv_s: np.ndarray) -> np.ndarray:
+        px = np.clip(((uv_s[:, 0] - x0) / bw) * (DEFAULT_FIELD_DIM - 1), 0.0, DEFAULT_FIELD_DIM - 1.0)
+        py = np.clip(((uv_s[:, 1] - y0) / bh) * (DEFAULT_FIELD_DIM - 1), 0.0, DEFAULT_FIELD_DIM - 1.0)
+        ix0 = np.floor(px).astype(np.int32)
+        iy0 = np.floor(py).astype(np.int32)
+        ix1 = np.minimum(ix0 + 1, DEFAULT_FIELD_DIM - 1)
+        iy1 = np.minimum(iy0 + 1, DEFAULT_FIELD_DIM - 1)
+        fx = (px - ix0)[:, None]
+        fy = (py - iy0)[:, None]
+        return (
+            (1.0 - fy) * ((1.0 - fx) * field_arr[iy0, ix0] + fx * field_arr[iy0, ix1])
+            + fy * ((1.0 - fx) * field_arr[iy1, ix0] + fx * field_arr[iy1, ix1])
+        )
+
+    held_photo_rms_prior: Dict[str, Optional[float]] = {}
+    held_photo_rms_fitted: Dict[str, Optional[float]] = {}
+    held_photo_clean_px: Dict[str, int] = {}
+    for item in photo_held_items:
+        cam_h = item["camera"].resized(delight_size)
+        img_h = _resize_img(item["aligned_lin"], delight_size)
+        fg_h = _resize_mask(item["aligned_mask"], delight_size)
+        gb_h = _rasterize_gbuffer_attrs(
+            clay_res.decoded_vertices_mm, clay_res.decoded_normals, bundle.mesh.refined_triangles,
+            bundle.tri_tissues, bundle.tri_corner_uvs, cam_h, rig_photo,
+        )
+        clean_h, _nd_h, _ml_h = _build_clean_skin_and_relief_masks(
+            gb_h["pos_map"], gb_h["normal_map"], gb_h["vis_key"], gb_h["skin_mask"],
+            fg_h, img_h @ luma_w, key_dir_photo, bundle.eye_globes, mask_beard=mask_beard,
+        )
+        ys, xs = np.nonzero(clean_h)
+        held_photo_clean_px[item["name"]] = int(len(xs))
+        if len(xs) == 0:
+            held_photo_rms_prior[item["name"]] = None
+            held_photo_rms_fitted[item["name"]] = None
+            continue
+        uv_h = gb_h["uv_map"][ys, xs]
+        nrm_h = gb_h["normal_map"][ys, xs]
+        vd_h = gb_h["view_dir_map"][ys, xs]
+        vis_h = np.stack(
+            [
+                gb_h["vis_key"][ys, xs],
+                np.full(len(xs), 0.85, dtype=np.float64),
+                np.full(len(xs), 0.65, dtype=np.float64),
+                np.ones(len(xs), dtype=np.float64),
+            ],
+            axis=0,
+        )
+        obs_h = img_h[ys, xs]
+        mat_fit = _sample_field_bilinear(f_raw, uv_h)
+        mat_pri = np.broadcast_to(delight_prior[None, :], (len(xs), 6)).copy()
+        pred_fit, _ = predict_skin_radiance(mat_fit, nrm_h, vd_h, delight_lights, visibility=vis_h)
+        pred_pri, _ = predict_skin_radiance(mat_pri, nrm_h, vd_h, delight_lights, visibility=vis_h)
+        pred_fit *= scale_held[None, :]
+        pred_pri *= scale_held[None, :]
+        held_photo_rms_fitted[item["name"]] = float(np.sqrt(np.mean((pred_fit - obs_h) ** 2)))
+        held_photo_rms_prior[item["name"]] = float(np.sqrt(np.mean((pred_pri - obs_h) ** 2)))
+
+    def _mean_opt(d: Mapping[str, Optional[float]]) -> Optional[float]:
+        vals = [v for v in d.values() if v is not None]
+        return float(np.mean(vals)) if vals else None
+
+    print(
+        f"  Held-out delighted photo RMS prior={held_photo_rms_prior} -> fitted={held_photo_rms_fitted} "
+        f"(clean_px={held_photo_clean_px})"
+    )
+
+    # (d) 1024x1024 relief & pigment mark extraction (accepted training views ONLY!).
+    print(f"[{hero_id}-distill-3x3] (d) Extracting relief creases & pigment marks on {atlas_dim}x{atlas_dim} UV atlas ...")
+    h_uv_hp, h_valid, reg_grid = _project_vertex_heights_to_uv(bundle, clay_res.h_mm, atlas_dim=atlas_dim)
+
+    clay_hp_num = np.zeros((atlas_dim, atlas_dim), dtype=np.float64)
+    clay_w_tot = np.zeros((atlas_dim, atlas_dim), dtype=np.float64)
+    for item in accepted_clay_train:
+        gb_c = _rasterize_gbuffer_attrs(
+            clay_res.decoded_vertices_mm, clay_res.decoded_normals, bundle.mesh.refined_triangles,
+            bundle.tri_tissues, bundle.tri_corner_uvs, item["camera"].resized(delight_size), rig_clay,
+        )
+        c_small = _resize_img(item["clay_norm"][..., None], delight_size)[..., 0]
+        rel_ok = _build_clay_relief_mask(gb_c["pos_map"], gb_c["skin_mask"], bundle.eye_globes)
+        m_small = _resize_mask(item["anchor_mask"] & item["aligned_mask"], delight_size) & rel_ok & (c_small > 0.02)
+        c_fill = _inpaint_grid_masked(c_small, m_small, sigma=2.0)
+        c_hp = np.where(m_small, (c_fill - gaussian_filter(c_fill, sigma=3.5)) * 1.45, 0.0)
+        ys, xs = np.nonzero(m_small)
+        if len(xs) == 0:
+            continue
+        align_w = float(item["report"]["alignment_weight"])
+        uv_s = gb_c["uv_map"][ys, xs]
+        val_s = c_hp[ys, xs]
+        w_s = align_w * np.clip(
+            gb_c["vis_key"][ys, xs] * np.sum(gb_c["normal_map"][ys, xs] * gb_c["view_dir_map"][ys, xs], axis=-1),
+            0.05,
+            1.0,
+        )
+        g_val, g_w = _splat_to_uv_grid(uv_s, val_s, w_s, atlas_dim)
+        clay_hp_num += g_val * g_w
+        clay_w_tot += g_w
+
+    clay_uv_hp = np.where(clay_w_tot > 1e-9, clay_hp_num / np.maximum(clay_w_tot, 1e-9), 0.0)
+    relief_valid = (clay_w_tot > 0.0) | h_valid
+    relief_res_mm = np.where(relief_valid, 0.50 * h_uv_hp + clay_uv_hp, 0.0)
+
+    pig_m_num = np.zeros((atlas_dim, atlas_dim), dtype=np.float64)
+    pig_b_num = np.zeros((atlas_dim, atlas_dim), dtype=np.float64)
+    pig_w_tot = np.zeros((atlas_dim, atlas_dim), dtype=np.float64)
+    for v_idx in range(len(accepted_photo_train)):
+        ok = skin_ok[v_idx]
+        ys, xs = np.nonzero(ok)
+        if len(xs) == 0:
+            continue
+        uv_s = uv_maps[v_idx, ys, xs]
+        mat_s = _sample_field_bilinear(f_raw, uv_s)
+        vis_s = vis_all[:, v_idx, ys, xs]
+        pred_s, jac_s = predict_skin_radiance(
+            mat_s, normals_g[v_idx, ys, xs], vdirs_g[v_idx, ys, xs], delight_lights, visibility=vis_s
+        )
+        scale_v = float(delight_res.exposures[v_idx]) * delight_res.white_balance[v_idx].astype(np.float64)
+        pred_s *= scale_v[None, :]
+        diff_rgb = imgs_lin[v_idx, ys, xs] - pred_s
+        J2 = jac_s[..., :2] * scale_v[None, :, None]
+        a00 = np.sum(J2[:, :, 0] ** 2, axis=1) + 0.06
+        a01 = np.sum(J2[:, :, 0] * J2[:, :, 1], axis=1)
+        a11 = np.sum(J2[:, :, 1] ** 2, axis=1) + 0.06
+        r0 = np.sum(J2[:, :, 0] * diff_rgb, axis=1)
+        r1 = np.sum(J2[:, :, 1] * diff_rgb, axis=1)
+        det = np.maximum(a00 * a11 - a01 * a01, 1e-8)
+        d_mel = np.clip(0.55 * (a11 * r0 - a01 * r1) / det, -0.55, 0.55)
+        d_bld = np.clip(0.55 * (-a01 * r0 + a00 * r1) / det, -0.55, 0.55)
+        w_s = weights[v_idx, ys, xs]
+        gm, gw = _splat_to_uv_grid(uv_s, d_mel, w_s, atlas_dim)
+        gb, _ = _splat_to_uv_grid(uv_s, d_bld, w_s, atlas_dim)
+        pig_m_num += gm * gw
+        pig_b_num += gb * gw
+        pig_w_tot += gw
+
+    pig_valid = pig_w_tot > 0.0
+    pig_mel = np.where(pig_valid, pig_m_num / np.maximum(pig_w_tot, 1e-9), 0.0)
+    pig_bld = np.where(pig_valid, pig_b_num / np.maximum(pig_w_tot, 1e-9), 0.0)
+    pig_mel_hp = np.where(pig_valid, pig_mel - gaussian_filter(_inpaint_grid_masked(pig_mel, pig_valid, 2.0), sigma=4.0), 0.0)
+    pig_bld_hp = np.where(pig_valid, pig_bld - gaussian_filter(_inpaint_grid_masked(pig_bld, pig_valid, 2.0), sigma=4.0), 0.0)
+
+    relief_marks = extract_relief_marks(
+        relief_res_mm,
+        valid_mask=relief_valid,
+        region_map=reg_grid,
+        chart_mm=DEFAULT_CHART_MM,
+        max_marks=MAX_RELIEF_MARKS,
+        view_support_weight=np.maximum(clay_w_tot, 0.1 * relief_valid.astype(np.float64)),
+        min_gain_per_byte=1e-7,
+        nms_radius_px=2,
+    )
+    pigment_marks = extract_pigment_marks(
+        pig_mel_hp,
+        pig_bld_hp,
+        valid_mask=pig_valid,
+        region_map=reg_grid,
+        chart_mm=DEFAULT_CHART_MM,
+        max_marks=MAX_PIGMENT_MARKS,
+        view_support_weight=pig_w_tot,
+        min_gain_per_byte=1e-7,
+        nms_radius_px=2,
+    )
+    print(
+        f"  Extracted marks: relief={relief_marks.count}/{MAX_RELIEF_MARKS}, "
+        f"pigment={pigment_marks.count}/{MAX_PIGMENT_MARKS}"
+    )
+
+    # (e) Pack verified LPSKPP01 container (<= 506,000 B, delta mode) + region-shuffled control.
+    print(f"[{hero_id}-distill-3x3] (e) Packing verified LPSKPP01 archive (delta mode) & region-shuffled control ...")
+    real_blob, real_dec = _build_lpskpp_from_fit(
+        bundle, clay_res, delta_field_f32, delta_lo, delta_hi,
+        relief_marks, pigment_marks, seed=0,
+    )
+    real_path = out_dir / f"{hero_id}_photoskin.bin"
+    real_path.write_bytes(real_blob)
+
+    shuf_relief = region_shuffle_marks(relief_marks, seed=shuffle_seed, patch_size_mm=20.0, chart_mm=DEFAULT_CHART_MM)
+    shuf_pigment = region_shuffle_marks(pigment_marks, seed=shuffle_seed + 1, patch_size_mm=20.0, chart_mm=DEFAULT_CHART_MM)
+    shuf_field = region_shuffle_field(delta_field_f32, seed=shuffle_seed + 2, patch_cells=8)
+    shuf_blob, shuf_dec = _build_lpskpp_from_fit(
+        bundle, clay_res, shuf_field, delta_lo, delta_hi,
+        shuf_relief, shuf_pigment, seed=shuffle_seed,
+    )
+    shuf_path = out_dir / f"{hero_id}_photoskin_shuffled.bin"
+    shuf_path.write_bytes(shuf_blob)
+
+    r_real = unpack_marks(real_dec.relief_marks, real_dec.relief_count)
+    r_shuf = unpack_marks(shuf_dec.relief_marks, shuf_dec.relief_count)
+    p_real = unpack_marks(real_dec.pigment_marks, real_dec.pigment_count)
+    p_shuf = unpack_marks(shuf_dec.pigment_marks, shuf_dec.pigment_count)
+    assert real_dec.relief_count == shuf_dec.relief_count
+    assert real_dec.pigment_count == shuf_dec.pigment_count
+    assert np.array_equal(r_real["g0_6"], r_shuf["g0_6"]) and np.array_equal(r_real["size4"], r_shuf["size4"])
+    assert np.array_equal(p_real["g0_6"], p_shuf["g0_6"]) and np.array_equal(p_real["size4"], p_shuf["size4"])
+
+    wall_s = time.time() - t0
+    stats: Dict[str, Any] = {
+        "hero_id": hero_id,
+        "subject_index": int(subject_index),
+        "mode": "3x3_9view",
+        "elapsed_s": round(wall_s, 2),
+        "asset_root": str(asset_root),
+        "inputs_3x3": {
+            "clay_3x3": str(clay_3x3_path),
+            "photo_3x3": str(photo_3x3_path),
+            "grid_views": [t["name"] for t in clay_tiles_all],
+            "train_views": [t["name"] for t in clay_train_raw],
+            "held_out_views": [t["name"] for t in clay_held_raw],
+            "used_clay_train_views": [t["name"] for t in accepted_clay_train],
+            "used_photo_train_views": [t["name"] for t in accepted_photo_train],
+            "rejected_clay_views": [r["pair"] for r in clay_align_reports if r["rejected"] and not r["held_out"]],
+            "rejected_photo_views": [r["pair"] for r in photo_align_reports if r["rejected"] and not r["held_out"]],
+            "downweighted_clay_views": [r["pair"] for r in clay_align_reports if r["downweighted"] and not r["held_out"]],
+            "downweighted_photo_views": [r["pair"] for r in photo_align_reports if r["downweighted"] and not r["held_out"]],
+        },
+        "outputs": {
+            f"{hero_id}_photoskin_bin": str(real_path),
+            f"{hero_id}_photoskin_bytes": len(real_blob),
+            f"{hero_id}_photoskin_sha256": hashlib.sha256(real_blob).hexdigest(),
+            f"{hero_id}_photoskin_shuffled_bin": str(shuf_path),
+            f"{hero_id}_photoskin_shuffled_bytes": len(shuf_blob),
+            f"{hero_id}_photoskin_shuffled_sha256": hashlib.sha256(shuf_blob).hexdigest(),
+            "within_506000_cap": len(real_blob) <= MAX_CONTAINER_BYTES and len(shuf_blob) <= MAX_CONTAINER_BYTES,
+        },
+        "mesh": {
+            "n_cage": bundle.mesh.n_cage,
+            "n_ref": bundle.mesh.n_ref,
+            "n_tris": int(len(bundle.mesh.refined_triangles)),
+            "subdivision_fit_err_mm": bundle.subdivision_fit_err_mm,
+        },
+        "alignment": clay_align_reports + photo_align_reports,
+        "held_out_validation": {
+            "views": [t["name"] for t in clay_held_raw],
+            "sealed_during_fit": True,
+            "clay_tone_source": "median_train_gain_and_bias",
+            "photo_exposure_source": "median_train_exposure_and_wb",
+            "clay_rms_before": {**held_clay_rms_before, "mean": _mean_opt(held_clay_rms_before)},
+            "clay_rms_after": {**held_clay_rms_after, "mean": _mean_opt(held_clay_rms_after)},
+            "delighted_photo_rms_prior": {**held_photo_rms_prior, "mean": _mean_opt(held_photo_rms_prior)},
+            "delighted_photo_rms_fitted": {**held_photo_rms_fitted, "mean": _mean_opt(held_photo_rms_fitted)},
+            "delighted_photo_clean_pixels": held_photo_clean_px,
+        },
+        "shape_from_clay": {
+            "light_anchor_mm": list(DEFAULT_LIGHT_ANCHOR_MM),
+            "clay_rig_id": 1,
+            "clay_model": "hh2_matte_key_only_two_zone_softbox_raking",
+            "max_sparse_local": 0,
+            "h_mm_laplacian_smoothing": h_smooth_stats,
+            "initial_tone_match": tone_matches,
+            "clay_rms_before": init_clay_rms,
+            "clay_rms_after": final_clay_rms,
+            "flipped_triangles": int(clay_res.flipped_triangles),
+            "min_area_ratio": float(clay_res.min_area_ratio),
+            "min_eye_clearance_mm": float(clay_res.min_eye_clearance_mm),
+            "min_nostril_opening_mm": float(clay_res.min_nostril_opening_mm),
+            "section_stats": clay_res.section_stats.to_dict(),
+            "region_displacement_mm": reg_disp,
+        },
+        "delight": {
+            "field_mode": "delta",
+            "field_is_delta": True,
+            "field_shape": list(delta_field_f32.shape),
+            "field_box": list(DEFAULT_FIELD_BOX),
+            "field_lo": [float(v) for v in delta_lo],
+            "field_hi": [float(v) for v in delta_hi],
+            "exposed_medians_bl": [float(v) for v in ref_medians],
+            "clean_skin_pixels": clean_counts,
+            "initial_loss": float(delight_res.initial_loss),
+            "final_loss": float(delight_res.final_loss),
+            "iterations": int(delight_res.iterations),
+            "exposures": [float(v) for v in delight_res.exposures],
+        },
+        "marks": {
+            "atlas_dim": int(atlas_dim),
+            "relief_count": int(relief_marks.count),
+            "relief_max": MAX_RELIEF_MARKS,
+            "relief_bytes": len(real_dec.relief_marks),
+            "pigment_count": int(pigment_marks.count),
+            "pigment_max": MAX_PIGMENT_MARKS,
+            "pigment_bytes": len(real_dec.pigment_marks),
+            "shuffle_seed": int(shuffle_seed),
+            "shuffle_preserves_counts_widths_gains": True,
+        },
+    }
+    stats_path = out_dir / f"{hero_id}_distill_stats.json"
+    stats_path.write_text(json.dumps(stats, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    print(f"\n[{hero_id}-distill-3x3] DONE in {wall_s:.1f}s -> {real_path} ({len(real_blob)} B), {shuf_path} ({len(shuf_blob)} B)")
+    print(json.dumps(stats, indent=2))
+    return stats
+
+
 def run_distill(
     *,
     asset_root: Path,
@@ -914,7 +1983,32 @@ def run_distill(
     atlas_dim: int = 512,
     max_iters: int = 8,
     shuffle_seed: int = 20261230,
+    use_3x3: bool = False,
+    h_smooth_iters: int = 2,
+    h_smooth_lam: float = 0.35,
 ) -> Dict[str, Any]:
+    if use_3x3:
+        clay_3x3_path = targets_dir / f"{hero_id}_clay_3x3.png"
+        photo_3x3_path = targets_dir / f"{hero_id}_photo_3x3.png"
+        if clay_3x3_path.is_file() and photo_3x3_path.is_file():
+            return run_distill_3x3(
+                asset_root=asset_root,
+                targets_dir=targets_dir,
+                out_dir=out_dir,
+                subject_index=subject_index,
+                hero_id=hero_id,
+                fit_size=fit_size,
+                delight_size=delight_size,
+                atlas_dim=atlas_dim,
+                max_iters=max_iters,
+                h_smooth_iters=h_smooth_iters,
+                h_smooth_lam=h_smooth_lam,
+                shuffle_seed=shuffle_seed,
+            )
+        print(
+            f"[{hero_id}-distill] WARNING: --use-3x3 requested but missing "
+            f"{clay_3x3_path.name} and/or {photo_3x3_path.name} in {targets_dir}; falling back to 2-view mode."
+        )
     t0 = time.time()
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1452,6 +2546,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--atlas-dim", type=int, default=1024)
     parser.add_argument("--max-iters", type=int, default=8)
     parser.add_argument("--shuffle-seed", type=int, default=20261230)
+    parser.add_argument(
+        "--use-3x3",
+        action="store_true",
+        help="Auto-enable 9-view 3x3 mode when {hero_id}_clay_3x3.png and {hero_id}_photo_3x3.png exist.",
+    )
+    parser.add_argument("--h-smooth-iters", type=int, default=2, help="1-ring Laplacian smoothing steps on h_mm before quantization (3x3 mode).")
+    parser.add_argument("--h-smooth-lam", type=float, default=0.35, help="1-ring Laplacian smoothing weight in [0, 1] (3x3 mode).")
     args = parser.parse_args(argv)
 
     asset_root = args.asset_root
@@ -1472,6 +2573,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         atlas_dim=args.atlas_dim,
         max_iters=args.max_iters,
         shuffle_seed=args.shuffle_seed,
+        use_3x3=args.use_3x3,
+        h_smooth_iters=args.h_smooth_iters,
+        h_smooth_lam=args.h_smooth_lam,
     )
     return 0
 

@@ -44,7 +44,7 @@ schedule Main {
   table(HeadRing, row: Word, from: "../../out/lurtz_hero/tables/HeadRing.bin")
   table(LidCurves, row: Quad, from: "../../out/lurtz_hero/tables/LidCurves.bin")
   table(ExprDeltas, row: Word, from: "../../out/lurtz_hero/tables/ExprDeltas.bin")
-  table(LurtzSkin104, row: Quad, from: "../../out/lurtz_hero/tables/LurtzSkin104.bin")
+  table(LurtzSkin256, row: Word, from: "../../out/lurtz_hero/tables/LurtzSkin256.bin")
   table(Sculpt, row: Quad, capacity: 18203 * 3)
   # Pose, normal, rest, masks and four packed surface gradients per vertex.
   table(HeadPosed, row: Quad, capacity: 18203 * 7)
@@ -71,7 +71,7 @@ schedule Main {
   pass rim on dirty(snarl, expr_mode, expr_weight, clay, light_mode, pitch) reads [HeadPosed, HeadTopo, DreadMesh] writes [RimZ] {
     draw(head::ur_rim_vs, head::ur_depth_fs, vertices: if clay < 0.5 { 764832 } else { 460704 }, cull: none)
   }
-  pass portrait reads [FrameUniform, HeadPosed, HeadTopo, SkmLut, LidCurves, DreadMesh, LurtzSkin104 as LurtzSkinField, DfgLut, KeyZ, RimZ]
+  pass portrait reads [FrameUniform, HeadPosed, HeadTopo, SkmLut, LidCurves, DreadMesh, LurtzSkin256 as LurtzSkinField, DfgLut, KeyZ, RimZ]
     writes [Direct, Substrate, Guide, Z] {
     draw(head::ur_head_vs, head::ur_head_fs, vertices: if clay < 0.5 { 764832 } else { 460704 }, cull: none)
   }

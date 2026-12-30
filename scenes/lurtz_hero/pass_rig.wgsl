@@ -75,6 +75,7 @@ fn ur_rig_cs(@builtin(global_invocation_id) id: vec3u) {
     let legacy_gape = uruk_gape_mm(snarl,UR_SHAPE);
     let gape = mix(legacy_gape, expr_gape, ew);
     var q: vec3f;
+    var wrinkle = 0.0;
     switch tissue {
         case 0u: {
             let jaw = f32(row.w)/65535.;
@@ -88,16 +89,29 @@ fn ur_rig_cs(@builtin(global_invocation_id) id: vec3u) {
                 let d1 = ur_expr_sample(s1, i, h1.z);
                 let d_expr = mix(d0, d1, tf);
                 q += ew * d_expr.xyz;
+                wrinkle = clamp(ew * d_expr.w, 0.0, 0.99);
+            }
+            if exterior && abs(abs(p.x)-31.)<19. && abs(p.y-302.)<18. && p.z>88. {
+                q = shpm_globe_guard_mm(q,uruk_eye_center(p.x>0.,UR_SHAPE),14.60,8.98,7.242,.15);
             }
             if ring>0. && ring<6. {
                 q = ural_contact(q+ural_roll(p,jaw,ring,snarl_eff),ring);
+                // Gently seal resting Neutral lips (expr_gape < 2 mm) so upper incisors stay hidden.
+                let neutral_seal = ew * (1.0 - smoothstep(0.5, 2.5, expr_gape)) * smoothstep(5.5, 1.0, ring);
+                if neutral_seal > 0.001 && abs(p.x) < 34.0 && p.z > 98.0 {
+                    let mid_w = 1.0 - smoothstep(8.0, 32.0, abs(p.x));
+                    let dir = select(-1.0, 1.0, jaw > 0.45);
+                    q.y += dir * 2.1 * neutral_seal * mid_w;
+                }
             }
         }
         case 1u,2u: { q = p-vec3f(0,0,UR_SHAPE.socket_mm); }
         case 3u,4u: { q = ur_dentition(p,tissue==3u,tooth,row.w,gape); }
         default: { q = p-vec3f(0,.74*gape*smoothstep(48.,107.,p.z),3.); }
     }
-    SculptOut[3u*i] = vec4f(q,f32(tissue));
+    // Pack dynamic per-vertex wrinkle tension [0..0.99] into the fractional lane of .w
+    // for skin (tissue==0u); pass_bake copies .w verbatim and u32(.w) stays 0u.
+    SculptOut[3u*i] = vec4f(q,f32(tissue)+select(0.0,wrinkle,tissue==0u));
     SculptOut[3u*i+1u] = vec4f(p,bitcast<f32>(row.z));
     let height = f32((row.w>>16u)&255u)/255.;
     SculptOut[3u*i+2u] = vec4f(f32((flags>>3u)&1u),f32((flags>>4u)&1u),

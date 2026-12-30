@@ -332,8 +332,8 @@ def synthesize_from_basis(
     for h in heroes[1:]:
         if len(h.d_cage_mm) != n_cage or len(h.h_ref_mm) != n_ref:
             raise ValueError(f"Hero {h.hero_id} topology mismatch ({len(h.d_cage_mm)}/{len(h.h_ref_mm)} vs {n_cage}/{n_ref})")
-        if h.container.template_hash != ref_h.container.template_hash:
-            raise ValueError(f"Hero {h.hero_id} template_hash differs from canonical basis template")
+        if h.container.uv_hash != ref_h.container.uv_hash:
+            raise ValueError(f"Hero {h.hero_id} uv_hash differs from canonical basis UV chart")
         if h.container.field_dim != ref_h.container.field_dim or h.container.field_box != ref_h.container.field_box:
             raise ValueError(f"Hero {h.hero_id} material field chart differs from canonical basis")
 

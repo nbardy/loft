@@ -757,9 +757,100 @@ fn hh2_pigment(v: HH2_Surface, r: HH2_Recipe, pigment: vec4f, variation: vec2f,
     return vec4f(sm_wet_albedo(rho,lips.wet),blood);
 }
 
+// Anatomical eyebrow & hairline root-shadow anchoring for s0/s1.
+// Strictly disabled in bald mode (style == 3) and never called in clay mode.
+// Returns (brow_mask, hairline_mask, gloss_cut).
+fn hh2_brow_hairline_masks(rest: vec3f, ear: f32, s: u32) -> vec3f {
+    if hh2_bald() || s > 1u { return vec3f(0); }
+    let ax = abs(rest.x);
+    let q = (rest - vec3f(0., 300., 32.)) / vec3f(80., 110., 96.);
+    let face = smoothstep(.28, .61, q.z);
+
+    // Lower, straighter masculine brow ridge centerline matching s0/s1 targets.
+    var brow_mask = 0.;
+    if face > 0.001 && ax > 9.5 && ax < 54.0 && rest.y > 313.0 && rest.y < 329.0 {
+        let t_span = saturate((ax - 13.0) / 36.0);
+        let arch_rise = select(.55, .45, s == 1u) * sin(3.14159265 * saturate((ax - 13.0) / 26.0));
+        let tail_drop = select(2.35, 2.25, s == 1u) * smoothstep(.56, 1.0, t_span);
+        let cy = select(320.65, 320.95, s == 1u) + arch_rise - tail_drop;
+        let half_h = mix(select(3.65, 3.70, s == 1u), select(1.85, 1.90, s == 1u), smoothstep(.46, 1.0, t_span));
+        let dy = rest.y - cy;
+        let edge_break = .70 * bcc_noise(rest / 1.55, 7907u + 37u * s).x;
+        let env_y = 1. - smoothstep(half_h * .42, half_h + .55, abs(dy) + .35 * edge_break);
+        let env_x = smoothstep(11.0, 15.8, ax + .65 * edge_break)
+                  * (1. - smoothstep(45.2, 51.8, ax - .65 * edge_break));
+        // Keep shadow strictly on the brow bone and clear of the recessed eye socket.
+        let ridge_z = smoothstep(109.5, 115.5, rest.z);
+        let env = env_x * env_y * ridge_z * face;
+        if env > 0.001 {
+            // Anisotropic hair-strand grain aligned with medial upright -> lateral sweep.
+            let ang = mix(.26, 1.32, smoothstep(13.5, 42.0, ax));
+            let ca = cos(ang);
+            let sa = sin(ang);
+            let u_along = (ax - 12.0) * ca + dy * sa;
+            let v_across = -(ax - 12.0) * sa + dy * ca;
+            let fine = bcc_noise(vec3f(u_along * .18, v_across * 1.45, rest.z * .25), 8111u + 41u * s).x;
+            let clump = bcc_noise(vec3f(u_along * .10, v_across * .55, rest.z * .18), 8147u + 43u * s).x;
+            let grain = saturate(.52 + .34 * fine + .28 * clump);
+            let edge_soft = smoothstep(.08, .72, env);
+            brow_mask = env * mix(.46 + .52 * grain, 1.0, .28 * edge_soft);
+        }
+    }
+
+    // Textured hairline root-shadow transition (s0 broken fringe, s1 barbered fade).
+    var hairline_mask = 0.;
+    let scalp = hm_unit((rest - vec3f(0., 300., 32.) - DG_SKULL_OFFSET) / DG_SKULL_AXES, vec3f(0, 1, 0));
+    let az = atan2(scalp.x, scalp.z);
+    let r = DG_RECIPES[s];
+    let border = hm_hairline(az, s);
+    let hair_mm = DG_SKULL_AXES.y * (scalp.y - border) + dg_scallop(80. * az, r.border.yzw);
+    let not_ear = 1. - smoothstep(.15, .55, ear);
+    if not_ear > 0.001 && hair_mm > -10.5 && hair_mm < 56.0 {
+        if s == 0u {
+            // Natural broken-lock fringe shadow dipping slightly onto upper forehead,
+            // counteracting dg_skin_undercoat's anterior hairline reduction.
+            let front = smoothstep(.05, .48, q.z);
+            let lock_w = .55 * sin(24. * az + .4) + .35 * cos(43. * az - 1.2)
+                       + .45 * bcc_noise(vec3f(az * 14.0, hair_mm * .08, 1.3), 8209u).x;
+            let dip = 4.2 * front * smoothstep(-.25, .65, lock_w);
+            let edge_in = smoothstep(-3.8 - dip, 5.5 - .4 * dip, hair_mm);
+            let band_out = 1. - smoothstep(26.0, 50.0, hair_mm);
+            let streak = saturate(.56 + .32 * bcc_noise(vec3f(az * 34.0, hair_mm * .14, rest.z * .05), 8231u).x
+                                     + .22 * lock_w);
+            hairline_mask = not_ear * front * edge_in * band_out * (.42 + .58 * streak) * .88;
+        } else {
+            // Fine barbered stipple-dot fade bridging temples into the dense 4C crown.
+            let side_env = smoothstep(-.16, .25, q.z) * (1. - smoothstep(.78, 1.0, abs(q.x)) * (1. - smoothstep(.05, .40, q.z)));
+            let ramp = smoothstep(-5.5, 4.5, hair_mm) * (.26 + .74 * smoothstep(2.0, 38.0, hair_mm));
+            let top_blend = 1. - smoothstep(42.0, 56.0, hair_mm);
+            let dot_hi = bcc_noise(rest / .92, 8291u).x;
+            let dot_lo = bcc_noise(rest / 1.85, 8317u).x;
+            let stipple = saturate(.48 + .38 * smoothstep(-.25, .45, dot_hi) + .26 * dot_lo);
+            hairline_mask = not_ear * side_env * ramp * top_blend * mix(stipple, 1.0, smoothstep(26.0, 44.0, hair_mm)) * .86;
+        }
+    }
+
+    let gloss_cut = saturate(.76 * brow_mask + .58 * hairline_mask);
+    return vec3f(brow_mask, hairline_mask, gloss_cut);
+}
+
+fn hh2_anchor_undercoat(color: vec3f, anchor: vec3f, s: u32) -> vec3f {
+    if hh2_bald() || s > 1u { return color; }
+    let brow_tint = select(vec3f(.19, .14, .11), vec3f(.13, .105, .085), s == 1u);
+    let hair_tint = select(vec3f(.21, .165, .135), vec3f(.15, .135, .125), s == 1u);
+    var res = color * mix(vec3f(1), brow_tint, .86 * anchor.x);
+    res *= mix(vec3f(1), hair_tint, .68 * anchor.y);
+    return res;
+}
+
 fn hh2_roots(v: HH2_Surface, n: vec3f, key_dir: vec3f, groom: DG_Cfg) -> DG_RootSkinMod {
     if hh2_bald() { return DG_RootSkinMod(1.,1.,vec3f(1),0.,0.,vec2f(1)); }
-    return dg_anatomical_roots(v.uv,v.rest_skin.xyz,v.weights.xyz,dot(n,key_dir),groom);
+    var roots = dg_anatomical_roots(v.uv,v.rest_skin.xyz,v.weights.xyz,dot(n,key_dir),groom);
+    let anchor = hh2_brow_hairline_masks(v.rest_skin.xyz,v.weights.z,hh2_subject());
+    let occ = saturate(anchor.x + .65 * anchor.y);
+    roots.direct_vis *= 1. - .18 * occ;
+    roots.ambient_vis *= 1. - .22 * occ;
+    return roots;
 }
 
 struct HH2_Irradiance {
@@ -832,6 +923,7 @@ fn hh2_skin(v: HH2_Surface, geom: vec3f, n: vec3f, view: vec3f, dp: mat2x3f, fp_
     let k = normalize(key.rect.center);
     let groom = hh2_groom();
     let roots = hh2_roots(v,n,k,groom);
+    let anchor = hh2_brow_hairline_masks(rest,v.weights.z,s);
     let rim = hh2_emitter(rig.rim,v.p_ao.xyz);
     let rim_vis = hh2_visibility(RimZ,v.p_ao.xyz,n,2u);
     let shadow = vec2f(vis,rim_vis)*roots.light*roots.direct_vis;
@@ -849,7 +941,10 @@ fn hh2_skin(v: HH2_Surface, geom: vec3f, n: vec3f, view: vec3f, dp: mat2x3f, fp_
         cel = styl_eval_facial_planes(paint,plane,view,k,normalize(rim.rect.center),
                                      shadow,lips.lip_spec,styl_preset(1u));
         cel *= mix(.65,1.,v.p_ao.w)*(1.-.32*fold_crease);
-        if !hh2_bald() { cel = dg_skin_undercoat(cel,rest,roots,groom); }
+        if !hh2_bald() {
+            cel = hh2_anchor_undercoat(cel,anchor,s);
+            cel = dg_skin_undercoat(cel,rest,roots,groom);
+        }
         // At the endpoint even vellus should pick up the cel color.
         if style_mix>=1. { return hh2_cel(hh2_solid(cel),cel,geom,STYL_SKIN,albedo_y); }
     }
@@ -1003,7 +1098,10 @@ fn hh2_skin(v: HH2_Surface, geom: vec3f, n: vec3f, view: vec3f, dp: mat2x3f, fp_
     let nose_pore = (nose+0.8*alar)*pit;
     let cavity = hh2_cavity(rho,.46*pigment.w+.36*pit+.24*nose_pore,.68*crease);
     var body = skin.diffuse_pass*(cavity[0]*discrete+cavity[1]*scattered);
-    if !hh2_bald() { body = dg_skin_undercoat(body,rest,roots,groom); }
+    if !hh2_bald() {
+        body = hh2_anchor_undercoat(body,anchor,s);
+        body = dg_skin_undercoat(body,rest,roots,groom);
+    }
     let lip_seal = hh2_lip_seal(v.p_ao.xyz,v.weights);
     body *= nose_atten*lip_seal.rgb;
     var glint_delta = 0.;
@@ -1040,7 +1138,7 @@ fn hh2_skin(v: HH2_Surface, geom: vec3f, n: vec3f, view: vec3f, dp: mat2x3f, fp_
         sharp = mix(sharp,sm_ines_rational_clip(sharp,wet_cov*SM_INES_LIP_CLIP_K),wet_cov);
     }
     let spec_tint = mix(sm_grazing_spec_rolloff(n,view,rho,dark),vec3f(1),lip_spec);
-    let gloss = spec_tint*mix(broad,sharp,skin.narrow_share)*cav_ao*nose_atten*lip_seal.w;
+    let gloss = spec_tint*mix(broad,sharp,skin.narrow_share)*cav_ao*nose_atten*lip_seal.w*(1.-anchor.z);
     if hh2_audit()==1u { return hh2_solid(4.*gloss); }
     let veil = smoothstep(.16,.65,broad.g/(broad.g+body.g+1e-6));
     body = mix(body,SM_GRENK*dot(body,vec3f(.2126,.7152,.0722)),veil*.25*(1.-.88*dark));

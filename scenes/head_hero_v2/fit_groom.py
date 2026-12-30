@@ -77,10 +77,52 @@ def weights(s, data):
     brow = .211-.024*u-.040*u*u+.006*np.sin(33*q+.5)
     width = .043-.025*smooth(.18, 1, u)
     arch = (1-smooth(.007, width, abs(y-brow)))*(1-smooth(.19, .285, abs(x-.38)))
+    brow_base = skin*arch*face*(1-scar)*(.72+.27*(np.sin(63*q+14*y)+.51*np.cos(114*q-32*y)))
+    if s in (0, 1):
+        # Reshape density strictly inside dg_zones.brow (>0) for fuller, lower,
+        # straighter masculine brows matching s0/s1 target photos without
+        # triggering dg_bake_strands rejections.
+        dy = y-brow
+        if s == 0:
+            # Lower medial/mid-body onto the lower brow ridge and keep body evenly full.
+            target_dy = (-0.010 - 0.008*smooth(.18, .36, x)
+                         + 0.015*smooth(.42, .59, x))
+            sigma_y = 0.020 - 0.005*smooth(.42, .60, x)
+            span_w = (1.0 + 0.30*(1.-smooth(.14, .28, x))
+                      + 0.38*smooth(.22, .38, x)*(1.-smooth(.38, .48, x))
+                      + 0.22*smooth(.38, .58, x))
+            grain = .78 + .22*(np.sin(63*q+14*y)+.51*np.cos(114*q-32*y))
+        else:
+            target_dy = (-0.009 - 0.007*smooth(.19, .37, x)
+                         + 0.013*smooth(.43, .59, x))
+            sigma_y = 0.021 - 0.005*smooth(.42, .60, x)
+            span_w = (1.0 + 0.25*(1.-smooth(.15, .28, x))
+                      + 0.32*smooth(.22, .38, x)*(1.-smooth(.38, .48, x))
+                      + 0.20*smooth(.40, .58, x))
+            grain = .80 + .20*(np.sin(63*q+14*y)+.51*np.cos(114*q-32*y))
+        brow_w = skin*arch*face*(1-scar)*np.exp(-.5*((dy-target_dy)/sigma_y)**2)*span_w*grain
+    else:
+        brow_w = brow_base
     f_lo = -.8*w if s == 1 else -.5*w
     f_hi = (32, 52) if s == 1 else (8, 24)
     fade_temple = (1.+.85*temple) if s == 1 else 1.
-    if s == 1:
+    if s == 0:
+        # Concentrate more scalp & baby roots into a textured anterior fringe
+        # transition with broken azimuthal lock tufts instead of a uniform comb-back.
+        fringe_env = smooth(.12, .58, z)*(1.-smooth(22., 48., hair))
+        fringe_tufts = .42 + .58*smooth(-.45, .55, np.sin(24.*az+.4)+.62*np.cos(41.*az-1.15))
+        baby_w = skin*edge*(.28+.72*smooth(-.5, .25, z)+1.15*temple
+                            + 1.65*smooth(.22, .60, z)*fringe_tufts)
+        scalp_w = smooth(-2., 14., hair)*(.38+.48*smooth(-.35, .45, z)+.32*temple
+                                          + 1.85*fringe_env*fringe_tufts)
+        fade_w = skin*smooth(f_lo, .5*w, hair)*(1-smooth(f_hi[0], f_hi[1], hair))*fade_temple
+    elif s == 1:
+        # Smooth out s1's temple/parietal fade and square up the anterior edge-up.
+        front_edge = smooth(.25, .62, z)*(1.-smooth(6., 24., hair))
+        temple_bridge = smooth(.38, .88, x)*smooth(-.10, .42, z)*(1.-smooth(28., 50., hair))
+        baby_w = skin*edge*(.30+.70*smooth(-.5, .25, z)+1.15*temple+1.40*smooth(.25, .62, z))
+        fade_w = (skin*smooth(f_lo, .5*w, hair)*(1-smooth(f_hi[0], f_hi[1], hair))
+                  *(.85 + 1.35*temple_bridge + .95*front_edge + .55*temple))
         scalp_w = smooth(10., 28., hair)*(.55+.45*smooth(-.45, .35, z))
     elif s == 4:
         dz = pz-32.
@@ -89,15 +131,21 @@ def weights(s, data):
         part_break = .52+.48*np.sin(.37*dz+1.1)
         part_gap = (1.-smooth(.6, 4.2, np.abs(px-part_c)))*smooth(-35., 25., dz)*part_break
         thin = .52+.48*smooth(-.6, .5, np.sin(.14*px+.09*dz)+.55*np.cos(.21*px-.17*dz))
+        baby_w = skin*edge*(.32+.68*smooth(-.5, .25, z)+1.85*temple)
+        fade_w = skin*smooth(f_lo, .5*w, hair)*(1-smooth(f_hi[0], f_hi[1], hair))*fade_temple
         scalp_w = smooth(-2., 12., hair)*(.50+.50*smooth(-.35, .45, z))*(1.-.55*part_gap)*thin*(1.-.30*temple)
     elif s == 2:
+        baby_w = skin*edge*(.32+.68*smooth(-.5, .25, z)+1.15*temple)
+        fade_w = skin*smooth(f_lo, .5*w, hair)*(1-smooth(f_hi[0], f_hi[1], hair))*fade_temple
         scalp_w = smooth(-2., 12., hair)*(.42+.58*smooth(-.35, .45, z)+.45*temple)
     else:
+        baby_w = skin*edge*(.32+.68*smooth(-.5, .25, z)+1.15*temple)
+        fade_w = skin*smooth(f_lo, .5*w, hair)*(1-smooth(f_hi[0], f_hi[1], hair))*fade_temple
         scalp_w = smooth(-2., 14., hair)*(.45+.55*smooth(-.35, .45, z)+.35*temple)
     result = {
-        BABY: skin*edge*(.32+.68*smooth(-.5, .25, z)+(1.85 if s == 4 else 1.15)*temple),
-        FADE: skin*smooth(f_lo, .5*w, hair)*(1-smooth(f_hi[0], f_hi[1], hair))*fade_temple,
-        BROW: skin*arch*face*(1-scar)*(.72+.27*(np.sin(63*q+14*y)+.51*np.cos(114*q-32*y))),
+        BABY: baby_w,
+        FADE: fade_w,
+        BROW: brow_w,
         SCALP: skin*scalp_w,
         VELLUS: live & (bare | (ear > .5)),
     }

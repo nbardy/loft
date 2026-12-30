@@ -14,8 +14,8 @@
 @group(1) @binding(1) var<storage,read> HeadTopo: array<vec2u>;
 // Slot 2 is the shared KM spectral table.
 @group(1) @binding(3) var<storage,read> LidCurves: array<vec4f>;
-// Slot 4 is DreadMesh; Slot 5 is distilled 104x104 Lurtz PhotoSkin++ field.
-@group(1) @binding(5) var<storage,read> LurtzSkinField: array<vec4f>;
+// Slot 4 is DreadMesh; Slot 5 is packed 256x256 Lurtz PhotoSkin++ field (262,144 B).
+@group(1) @binding(5) var<storage,read> LurtzSkinField: array<u32>;
 @group(3) @binding(0) var DfgLut: texture_2d<f32>;
 @group(3) @binding(1) var KeyZ: texture_depth_2d;
 @group(3) @binding(2) var RimZ: texture_depth_2d;
@@ -37,6 +37,7 @@ struct UR_Vertex {
     @location(5) grad_x: vec4f,
     @location(6) grad_y: vec4f,
     @location(7) grad_z: vec4f,
+    @location(8) wrinkle: f32,
 }
 
 // Four children of each triangle. Evaluate the shared Phong midpoint
@@ -58,10 +59,13 @@ fn ur_face(i: u32) -> UR_Vertex {
     let n = .5*(na+nb);
     let rest = .5*(HeadPosed[a+2u].xyz+HeadPosed[b+2u].xyz);
     let masks = .5*(HeadPosed[a+3u]+HeadPosed[b+3u]);
+    let wa = select(0.0, pa.w, u32(pa.w) == 0u);
+    let wb = select(0.0, pb.w, u32(pb.w) == 0u);
     return UR_Vertex(vec4f(0),p,n,rest,masks,u32(pa.w),
         .5*(HeadPosed[a+4u]+HeadPosed[b+4u]),
         .5*(HeadPosed[a+5u]+HeadPosed[b+5u]),
-        .5*(HeadPosed[a+6u]+HeadPosed[b+6u]));
+        .5*(HeadPosed[a+6u]+HeadPosed[b+6u]),
+        .5*(wa+wb));
 }
 
 fn ur_vertex(i: u32) -> UR_Vertex {
@@ -69,16 +73,16 @@ fn ur_vertex(i: u32) -> UR_Vertex {
     if i<UR_CAGE+GORGET_COUNT {
         let g = gorget_vertex(i-UR_CAGE);
         return UR_Vertex(vec4f(0),g.p,vec4f(g.n,1),g.p,vec4f(g.chart,0),6u,
-                         vec4f(0),vec4f(0),vec4f(0));
+                         vec4f(0),vec4f(0),vec4f(0),0.0);
     }
     if i<UR_COAT {
         let g = gorget_plate_vertex(i-UR_CAGE-GORGET_COUNT);
         return UR_Vertex(vec4f(0),g.p,vec4f(g.n,1),g.p,vec4f(g.chart,0),8u,
-                         vec4f(0),vec4f(0),vec4f(0));
+                         vec4f(0),vec4f(0),vec4f(0),0.0);
     }
     let h = dread_vertex(i-UR_COAT);
     return UR_Vertex(vec4f(0),h.p,vec4f(h.n,1),h.tangent,h.fiber,7u,
-                     vec4f(0),vec4f(0),vec4f(0));
+                     vec4f(0),vec4f(0),vec4f(0),0.0);
 }
 
 struct UR_Rig {
@@ -426,7 +430,8 @@ fn ur_frown(p: vec3f, dp: mat2x3f, snarl: f32) -> vec4f {
 fn ur_paint(p: vec3f, dp: mat2x3f, contact: f32, wear: f32, flex: f32,
             hide_crack: vec4f, hide_crack_grad: vec3f) -> ClayPaint {
     if contact<=0. || p.y<194. { return ClayPaint(); }
-    let stencil = clay_hand_mm(p.xy);
+    // Seat the White Hand slightly lower & rightward off the bald crown toward brow/cheek.
+    let stencil = clay_hand_mm(p.xy + vec2f(-4.0, 9.5));
     if stencil.x < -10. { return ClayPaint(); }
     let x = abs(p.x);
     let tip = uruk_bell(x/16.)*uruk_bell((p.y-262.)/11.);
@@ -434,32 +439,94 @@ fn ur_paint(p: vec3f, dp: mat2x3f, contact: f32, wear: f32, flex: f32,
     // allow the crisp +X brow/temple thumb patch above y=300, and keep the two
     // -X diagonal finger bars starkly opaque right through their ragged lower tips.
     let skip = smoothstep(34.,48.,p.x)*(1.-smoothstep(296.,314.,p.y));
+    let crown_taper = smoothstep(346.,368.,p.y);
     let shadow_keep = smoothstep(-2.,-24.,p.x)*smoothstep(206.,332.,p.y);
-    let rub = saturate(wear*(1.-.68*shadow_keep)+.28*tip+.42*skip);
-    return war_paint_clay_coupled(p,dp,stencil,contact*(1.-.62*skip),rub,flex,
+    let rub = saturate(wear*(1.-.68*shadow_keep)+.28*tip+.42*skip+.55*crown_taper);
+    return war_paint_clay_coupled(p,dp,stencil,contact*(1.-.62*skip)*(1.-.50*crown_taper),rub,flex,
                                   hide_crack,hide_crack_grad,431u);
 }
 
-fn ur_sample_lurtz_skin(rest_mm: vec3f) -> vec4f {
-    if arrayLength(&LurtzSkinField) < 10816u { return vec4f(0.0); }
-    let u = (rest_mm.x + 92.0) / 184.0;
-    let v = (rest_mm.y - 180.0) / 212.0;
-    if u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0 { return vec4f(0.0); }
-    let fx = clamp(u * 103.0, 0.0, 102.999);
-    let fy = clamp(v * 103.0, 0.0, 102.999);
+const UR_SKIN_DIM = 256u;
+const UR_SKIN_COUNT = 65536u;
+const UR_SKIN_MEL_SCALE = 0.45;
+const UR_SKIN_RED_SCALE = 0.55;
+const UR_SKIN_RELIEF_SCALE = 0.35;
+
+fn ur_skin_unpack_i8(b: u32) -> f32 {
+    let v = b & 255u;
+    return select(f32(v), f32(v) - 256.0, v >= 128u);
+}
+
+fn ur_lurtz_skin_texel(ix: u32, iy: u32) -> vec4f {
+    let w = LurtzSkinField[iy * UR_SKIN_DIM + ix];
+    return vec4f(
+        f32(w & 255u) / 255.0,
+        (ur_skin_unpack_i8(w >> 8u) / 127.0) * UR_SKIN_MEL_SCALE,
+        (ur_skin_unpack_i8(w >> 16u) / 127.0) * UR_SKIN_RED_SCALE,
+        (ur_skin_unpack_i8(w >> 24u) / 127.0) * UR_SKIN_RELIEF_SCALE
+    );
+}
+
+fn ur_lurtz_skin_bilerp(fx_raw: f32, fy_raw: f32) -> vec4f {
+    let fx = clamp(fx_raw, 0.0, 254.999);
+    let fy = clamp(fy_raw, 0.0, 254.999);
     let ix = u32(floor(fx));
     let iy = u32(floor(fy));
     let tx = fx - f32(ix);
     let ty = fy - f32(iy);
-    let r0 = iy * 104u + ix;
-    let r1 = (iy + 1u) * 104u + ix;
-    let c00 = LurtzSkinField[r0];
-    let c10 = LurtzSkinField[r0 + 1u];
-    let c01 = LurtzSkinField[r1];
-    let c11 = LurtzSkinField[r1 + 1u];
+    let c00 = ur_lurtz_skin_texel(ix, iy);
+    let c10 = ur_lurtz_skin_texel(ix + 1u, iy);
+    let c01 = ur_lurtz_skin_texel(ix, iy + 1u);
+    let c11 = ur_lurtz_skin_texel(ix + 1u, iy + 1u);
+    return mix(mix(c00, c10, tx), mix(c01, c11, tx), ty);
+}
+
+fn ur_sample_lurtz_skin(rest_mm: vec3f) -> vec4f {
+    if arrayLength(&LurtzSkinField) < UR_SKIN_COUNT { return vec4f(0.0); }
+    let u = (rest_mm.x + 92.0) / 184.0;
+    let v = (rest_mm.y - 180.0) / 212.0;
+    if u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0 { return vec4f(0.0); }
     let edge = min(min(u, 1.0 - u), min(v, 1.0 - v));
     let w = smoothstep(0.0, 0.05, edge) * smoothstep(62.0, 90.0, rest_mm.z);
-    return w * mix(mix(c00, c10, tx), mix(c01, c11, tx), ty);
+    return w * ur_lurtz_skin_bilerp(u * 255.0, v * 255.0);
+}
+
+// Central finite-difference spatial gradient of LurtzSkin256.a (bald clay high-pass relief)
+// in rest mm so sculpted brow furrows, cheek scars, and crow's feet catch raking light.
+fn ur_lurtz_relief_grad(rest_mm: vec3f) -> vec3f {
+    if arrayLength(&LurtzSkinField) < UR_SKIN_COUNT { return vec3f(0.0); }
+    let u = (rest_mm.x + 92.0) / 184.0;
+    let v = (rest_mm.y - 180.0) / 212.0;
+    if u <= 0.004 || u >= 0.996 || v <= 0.004 || v >= 0.996 { return vec3f(0.0); }
+    let fx = u * 255.0;
+    let fy = v * 255.0;
+    let dx_mm = 184.0 / 255.0;
+    let dy_mm = 212.0 / 255.0;
+    let a_xm = ur_lurtz_skin_bilerp(fx - 1.0, fy).w;
+    let a_xp = ur_lurtz_skin_bilerp(fx + 1.0, fy).w;
+    let a_ym = ur_lurtz_skin_bilerp(fx, fy - 1.0).w;
+    let a_yp = ur_lurtz_skin_bilerp(fx, fy + 1.0).w;
+    let edge = min(min(u, 1.0 - u), min(v, 1.0 - v));
+    let w = smoothstep(0.0, 0.05, edge) * smoothstep(62.0, 90.0, rest_mm.z);
+    return w * vec3f((a_xp - a_xm) / (2.0 * dx_mm), (a_yp - a_ym) / (2.0 * dy_mm), 0.0);
+}
+
+fn ur_expr_frown_gain() -> f32 {
+    let ew = ur_expr_weight();
+    let em = ur_expr_mode();
+    let gains = array<f32, 4>(0.65, 1.25, 1.15, 1.55);
+    let s0 = u32(floor(em));
+    let s1 = min(s0 + 1u, 3u);
+    return mix(1.0, mix(gains[s0], gains[s1], fract(em)), ew);
+}
+
+fn ur_expr_exertion() -> f32 {
+    let ew = ur_expr_weight();
+    let em = ur_expr_mode();
+    let vals = array<f32, 4>(0.55, 1.15, 1.35, 1.55);
+    let s0 = u32(floor(em));
+    let s1 = min(s0 + 1u, 3u);
+    return mix(0.0, mix(vals[s0], vals[s1], fract(em)), ew);
 }
 
 fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
@@ -495,6 +562,9 @@ fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
     let oil_zone = saturate(.72*nose+.62*zygoma+.10*front+.32*crest+.40*sweat_patch+.55*tear);
     let fire_oil = select(0.,.24*smoothstep(-8.,38.,p.x)*front,ur_light()==1u);
     let snarl = ur_snarl();
+    let wr = saturate(v.wrinkle);
+    let frown_gain = ur_expr_frown_gain();
+    let exert = ur_expr_exertion();
     let expr = SHPM_Expression(0,.67,0,.91,snarl,.18);
     let form = SHPM_Archetype(vec3f(0,1.14,3.94),vec3f(.19,-.01,.03),.8,1,1,.15,0,1);
     var folds: SHPM_Mesoscale;
@@ -502,7 +572,15 @@ fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
     if front>0. && p.y>179. {
         let rest_n = safely(cross(dp[1],dp[0]),n);
         folds = shpm_eval_micro_folds(p,rest_n,form,45.,expr,fp_major);
-        frown = front*ur_frown(p,dp,snarl);
+        frown = front*ur_frown(p,dp,snarl)*frown_gain*(1.0+0.65*wr);
+        // Dynamic nose-bridge bunny-line scrunches driven by ExprDeltas wrinkle tension & exertion.
+        let bridge_zone = uruk_bell(x/16.0)*uruk_bell((p.y-289.0)/14.0)*front;
+        let scrunch_w = bridge_zone*(0.45*exert+0.90*wr);
+        if scrunch_w>0.005 {
+            let b0 = hide_crease(vec4f(p.y-296.0+0.03*p.x*p.x,0.06*p.x,1.0,0.0),dp,1.25,0.68);
+            let b1 = hide_crease(vec4f(p.y-287.0+0.02*p.x*p.x,0.04*p.x,1.0,0.0),dp,1.35,0.54);
+            frown += scrunch_w*(b0+b1);
+        }
     }
     let scar = shpm_scar_mm(p,vec2f(57,305),vec2f(45,252));
     let ps_skin = ur_sample_lurtz_skin(p);
@@ -510,22 +588,37 @@ fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
     var detail = hide.detail;
     // Fuse measured PhotoSkin++ hide mottling & oxblood scars cleanly into KM chromophores.
     let ps_guard = (1. - lip_base) * (1. - .80 * lid) * front;
-    let mel = .245*exp(clamp(detail.log_mel_blood.x + .55*ps_guard*ps_skin.y, -1.6, 1.2));
-    let hb = .044*exp(clamp(detail.log_mel_blood.y+.30*zygoma+.45*lid + .55*ps_guard*ps_skin.z, -1.6, 1.4));
+    let ps_relief_mask = ps_guard * (1. - smoothstep(.02, .22, pocket)) * (1. - smoothstep(356., 372., p.y));
+    detail.gradient += 0.55 * ps_relief_mask * clamp(ur_lurtz_relief_grad(p), vec3f(-0.30), vec3f(0.30));
+    let mel = .272*exp(clamp(detail.log_mel_blood.x + .55*ps_guard*ps_skin.y, -1.6, 1.2));
+    let hb = .068*exp(clamp(detail.log_mel_blood.y+.30*zygoma+.45*lid + .55*ps_guard*ps_skin.z, -1.6, 1.4));
     let base = skm_sample_albedo(mel,hb,.16,1.);
     let jaw = (1.-smoothstep(214.,258.,p.y))*smoothstep(13.,44.,x);
-    let tone = mix(vec3f(1),vec3f(.68,.55,.56),lid)*mix(vec3f(1),vec3f(.88,.90,.92),jaw);
+    // Warm burnt-umber / mahogany Weta hide calibration (avoids cool ash-slate cast).
+    let tone = mix(vec3f(1),vec3f(.72,.54,.50),lid)*mix(vec3f(1),vec3f(1.02,.90,.80),jaw);
     let forehead = smoothstep(306.,352.,p.y)*front;
-    let cold = mix(vec3f(1),vec3f(.88,.90,.92),forehead);
-    // Localized earthy oxblood cheek patch over smoky charcoal-slate hide.
+    let cold = mix(vec3f(1),vec3f(.97,.89,.82),forehead);
+    // Localized earthy oxblood cheek patch over warm dark umber hide.
     let damaged = zygoma*(.34+.66*hide.abrasion)*smoothstep(0.,32.,p.x);
-    let malar = mix(vec3f(1),vec3f(1.16,.82,.76),damaged);
+    let malar = mix(vec3f(1),vec3f(1.22,.82,.72),damaged);
     var rho = hide_4k_albedo(hide,base)*tone*cold*malar;
     let mucosa = mix(vec3f(.042,.010,.011),vec3f(.018,.006,.007),smoothstep(.25,.92,pocket));
     rho = mix(rho,mucosa,smoothstep(.02,.28,pocket));
     var oil = mix(hide.wet,.88,smoothstep(.02,.22,pocket));
     var alpha = mix(hide.alpha,vec2f(.11,.28),smoothstep(.03,.28,pocket));
     detail.gradient = basis*detail.gradient;
+    // Dynamic platysma neck cords deepen on Howl and Angry Yell via ExprDeltas wrinkle tension.
+    var platysma = 0.0;
+    let neck_band = (1.-smoothstep(190.,218.,p.y))*smoothstep(138.,162.,p.y)
+                  * smoothstep(36.,74.,p.z)*(1.-lip_base);
+    let cord_w = neck_band*max(0.0,0.65*max(0.0,exert-0.70)+1.15*wr);
+    if cord_w>0.005 {
+        let band = uruk_bell((x-24.)/19.);
+        let wave = cos((x-19.)*0.34);
+        let d_wave = -0.34*sin((x-19.)*0.34)*sign(p.x);
+        detail.gradient += basis*vec3f(cord_w*band*0.42*d_wave,0.0,0.0);
+        platysma = cord_w*band*saturate(0.5-0.5*wave);
+    }
     // Gate lip noise strictly by mouth-ring proximity so ring-0 cheek skin never gets corner wetness.
     let lip_prox = smoothstep(.08,.85,v.attrib.w);
     var lip = 0.;
@@ -560,7 +653,7 @@ fn ur_skin(v: UR_Vertex, n: vec3f, view: vec3f, light: UR_Light,
     }
     let relief = .53*(1.-lip)*front;
     let deep = normalize(n+relief*(basis*folds.d_normal));
-    let flex = saturate(folds.crease_sharpness-1.27*frown.x-.21*scar.x);
+    let flex = saturate(folds.crease_sharpness-1.27*frown.x-.21*scar.x+0.38*platysma+0.22*wr*front);
     let groove = 1.-.29*flex*(1.-lip);
     // Apply lighting-mode sweat gleam solely to specular film after crack/paint inputs are fixed.
     let fire_gleam = fire_oil*(1.-lip)*(1.-smoothstep(.02,.22,pocket));
