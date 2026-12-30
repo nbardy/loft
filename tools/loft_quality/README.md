@@ -162,3 +162,40 @@ short infill answers are much smaller than a complete scene. Compare the retaine
 and a fork with this supplement on paired Generate and Improve prompts at fixed budgets.
 Track validity, visual wins, material changes and regression on unchanged subjects. A lower
 code loss alone is insufficient to replace the parent.
+
+## Direct development conversations
+
+Keep human-led engine and scene discussions separate from both the code infills above and
+the corrective training loop. The development extractor takes a private scope JSON file
+containing a direct map from verified root session IDs to project labels and an exclude
+array of root IDs. Include the corrective thread in exclude. Descendants follow parent
+links. Unlinked CLI sessions and expedition workers never become direct examples just
+because they ran in the same checkout.
+
+~~~bash
+cd ~/git/loft/out/loft-hill-climb-01/tournament
+source environment.sh
+export PYTHONPATH="$L/tools:$PYTHONPATH"
+run_python -m loft_quality.development "$L" "$L/out/quality-replay-01" \
+  "$L/out/chat-midtrain-01" "$L/out/loft-development-next" \
+  "$L/out/loft-development-01/scope.json"
+~~~
+
+Run bulk recovery under agent-build. Supply a new output path. Keep the output and
+the scope private. The index refers to earlier vault artifacts by path and SHA-256,
+so preserve those vaults as well. The Gemini database supplies visible steps before
+the exported transcript starts. When comparing a different Gemini version, cross-check
+the message fields against transcript_full before accepting the capture.
+
+Each direct-review.jsonl row includes a request, a visible reply, the source range
+and counts of matching tool calls. Ranges are inclusive, with zero-based visible
+event indices in the Codex snapshots and original step indices in Gemini. The base
+commit is the session or expedition starting point when known. It does not prove
+which revision produced a particular image. Matching engine or scene paths can
+mean a read, an edit or a test. The row itself omits tool bodies and images.
+
+All rows remain private review candidates. Exclude unsupported claims, logistics
+and private material. Match revisions to actual files and frames before teaching
+visual critique. Split by related project and thread before generating examples
+so a follow-up cannot leak a held-out answer. Never train on an unsupported claim
+of having run a tool.
